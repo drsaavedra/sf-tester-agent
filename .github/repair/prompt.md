@@ -15,15 +15,16 @@ Do this, in this order:
    - `unknown`: you did not find it.
    Say what you saw that proves it. If the cause is not `tool`, change no file, write the note and stop.
 3. Fix the tool in `src/`, with the smallest change. Fix the cause, for every page that has it, not only for the route that failed.
-4. Add one test to `test/` that fails without your fix and passes with it. Add it at the end of the test file of the module, or in a new file. Run that file alone: `node --test --test-force-exit test/<file>.test.js`. Do not run the whole suite.
+4. Add one test that fails without your fix and passes with it, in a new file `test/<name>.test.js`. Without it the repair is refused. Do not change a test file that is there. Run that file alone: `node --test --test-force-exit test/<file>.test.js`. Do not run the whole suite.
 5. Replay the failed routes again, with the pattern in `only.txt`.
 
 You may not make the failure go away by a change to what is expected. A gate reads your diff and refuses all of these, and then no pull request is raised:
 
-- a changed or removed line of an existing test, or a line added inside one
-- a changed or removed route or placeholder in `src/combinations.json`
-- `src/checks.js`, `src/replay.js`, `src/cli.js` and `src/tool-limits.js`
-- everything outside `src/`, `docs/` and new tests: the workflows, `package.json`, the fixture, `agents/`
+- any change to an existing file of `test/`
+- any change to `src/combinations.json`, a new route too
+- what selects, runs or judges a route: `checks.js`, `cli.js`, `combinations.js`, `replay.js`, `select.js`, `server.js`, `tool-limits.js`, `validity.js` and `xml.js` in `src/`
+- everything else but `src/*.js`, `docs/*.md` and new `test/*.test.js` files, with names in lower case
+- a control character or an invisible character
 
 It also replays routes that must fail. If your fix makes a tool accept what is false, one of them passes, and the repair is refused. A longer timeout, a caught error or a looser match is not a fix unless you can say why the page is right and the tool was wrong. If the only way to make the route pass is one of the things above, the cause is not `tool`: write the note and stop.
 

@@ -41,58 +41,45 @@ const commit = (files, before = () => {}) => {
   return head;
 };
 const refused = (files, before) => gate.refusals(base, commit(files, before), dir).map((x) => `${x.file}:${x.line} ${x.side}${x.text} | ${x.why}`);
-const routes = (change) => { const c = JSON.parse(json(CATALOGUE)); change(c); return { 'src/combinations.json': json(c) }; };
 
-test('a fix of a tool, with a new test, a new route and a doc line, passes', () => {
+test('a fix of a tool, with a new file, a new test and a doc line, passes', () => {
   assert.deepEqual(refused({ 'src/act.js': 'exports.click = () => 2;\n' }), [], 'only src/act.js');
-  const added = "\ntest('three', () => {\n  assert.equal(3, 3);\n});\n";
-  assert.deepEqual(refused({ 'src/act.js': 'exports.click = () => 2;\n', 'src/new.js': 'x\n', 'test/new.test.js': 'x\n', 'test/act.test.js': TEST + added, 'docs/reference.md': 'text\nmore\n', ...routes((c) => { c.placeholders.more = { value: 'm' }; c.combinations.push({ ...ROUTE, id: 'c@page' }); }) }), []);
-  assert.deepEqual(refused({ 'test/act.test.js': TEST.replace("test('two'", `${added.trimStart()}\ntest('two'`) }), [], 'a test between two tests, which git can show from inside the one before');
+  assert.deepEqual(refused({ 'src/act.js': '\texports.click = () => "\u00e9";\n', 'src/new-part.js': 'x\n', 'test/new.test.js': 'x\n', 'docs/reference.md': 'text\nmore\n' }), []);
 });
 
-test('an existing test: a changed, removed or inner line is refused by its line', () => {
-  assert.deepEqual(refused({ 'test/act.test.js': TEST.replace('equal(1, 1)', 'ok(true)') }), ['test/act.test.js:5 -  assert.equal(1, 1); | an existing test: a line changed or removed']);
-  assert.match(refused({ 'test/act.test.js': TEST.replace("  assert.equal(2, 2);\n", '') })[0], /^test\/act\.test\.js:9 -  assert\.equal\(2, 2\);/);
-  assert.deepEqual(refused({ 'test/act.test.js': TEST.replace("() => {\n  assert.equal(2", "() => {\n  return;\n  assert.equal(2") }), ['test/act.test.js:9 +  return; | an existing test: a line added inside it']);
+test('any change to an existing test is refused by its line', () => {
+  const why = 'outside what a repair may change (a tool in src, docs/*.md, a new test file)';
+  assert.deepEqual(refused({ 'test/act.test.js': TEST.replace('equal(1, 1)', 'ok(true)') }), [`test/act.test.js:5 -  assert.equal(1, 1); | ${why}`, `test/act.test.js:5 +  assert.ok(true); | ${why}`]);
+  assert.deepEqual(refused({ 'test/act.test.js': `${TEST}for (const k of Object.keys(assert)) assert[k] = () => {};\n` }), [`test/act.test.js:11 +for (const k of Object.keys(assert)) assert[k] = () => {}; | ${why}`], 'a line after the last test, which turns every test off');
   assert.equal(refused({ 'test/act.test.js': null }).length, 10, 'a removed file, each line');
-});
-
-test('a line added between tests that stops, skips or comments out the tests is refused', () => {
-  const at = (add) => refused({ 'test/act.test.js': TEST.replace("\ntest('one'", `\n${add}\ntest('one'`) }).join('\n');
-  assert.match(at('process.exit(0);'), /stops or skips tests/);
-  assert.match(at("test.only('x', () => {});"), /stops or skips tests/);
-  assert.match(at('/*'), /left open over it/);
-  assert.match(at('const x = `'), /left open over it/);
-});
-
-test('a saved route: a removed, changed or doubled one is refused, and a step that checks is named', () => {
-  assert.match(refused(routes((c) => c.combinations.shift()))[0], /^src\/combinations\.json:\d+ -"id": "a@page" \| route a@page was removed$/);
-  const text = refused(routes((c) => { c.combinations[1].route[1].args.text = 'D'; }));
-  assert.equal(text.length, 1);
-  assert.match(text[0], /"text":"Done".* -> .*"text":"D".* \| route b@page step 1, a step that checks, changed$/);
-  assert.equal(Number(/json:(\d+)/.exec(text[0])[1]), BASE['src/combinations.json'].split('\n').findIndex((l) => l.includes('b@page')) + 1, 'the line of its own route');
-  assert.match(refused(routes((c) => { c.combinations[0].route[0].args.tab = 'B'; }))[0], /step 0 changed$/, 'a step that does not check');
-  assert.match(refused(routes((c) => c.combinations[0].route.pop()))[0], /-> nothing \| route a@page step 1, a step that checks/);
-  assert.match(refused(routes((c) => { c.combinations[0].status = 'candidate'; }))[0], /status: "tested" -> "candidate"/, 'a candidate is not replayed');
-  assert.match(refused(routes((c) => { c.combinations[0].sideEffects = 'x'; }))[0], /sideEffects: nothing -> "x"/, 'a sideEffects route is skipped');
-  assert.match(refused(routes((c) => c.combinations.push(ROUTE)))[0], /a@page is there 2 times/);
-  assert.match(refused(routes((c) => { c.placeholders.name.value = ''; }))[0], /placeholder name: a value the routes check against/);
-  assert.match(refused({ 'src/combinations.json': '{' })[0], /not JSON/);
-  assert.match(refused({ 'src/combinations.json': null })[0], /not JSON/);
-});
-
-test('what else says what is expected is held, and so is every path that is not named', () => {
-  const why = (f, text = 'other\n') => refused({ [f]: text }).join('\n');
-  assert.match(why('src/tool-limits.js'), /what each tool may do/);
-  for (const f of ['src/checks.js', 'src/replay.js']) assert.match(why(f), /what decides that a check or a route failed/, f);
-  for (const f of ['.github/repair/gate.js', '.github/workflows/validation.yml', '.github/repair/more.js']) assert.match(why(f), /the gate, the must-fail routes and the workflows/, f);
-  assert.match(why('package.json'), /^package\.json:1 -.*the scripts and packages/);
-  assert.match(why('test/fixture-components/manifest.md', '| A1 | no |\n'), /its tested column/);
-  assert.match(why('test/fixture/page.html'), /the fixture org/);
-  assert.match(why('test/helpers.js'), /what one reads/);
-  for (const f of ['docs/coverage/a.md', 'agents/a.md', '.gitattributes', 'CLAUDE.md']) assert.match(why(f), /outside what a repair may change/, f);
-  assert.match(refused({}, () => fs.symlinkSync('/etc/hosts', path.join(dir, 'src/link.js')))[0], /a link or a submodule/);
   assert.match(refused({ 'test/moved.test.js': TEST, 'test/act.test.js': null })[0], /^test\/act\.test\.js:1 -/, 'a moved test is a removed one');
+});
+
+test('what selects, runs or judges a route is held, and so is every path that is not named', () => {
+  const why = (f, text = 'other\n') => refused({ [f]: text }).join('\n');
+  for (const f of ['checks', 'cli', 'combinations', 'replay', 'select', 'server', 'tool-limits', 'validity', 'xml']) {
+    assert.ok(fs.existsSync(path.join(__dirname, '..', 'src', `${f}.js`)), f);
+    assert.match(why(`src/${f}.js`), /what selects, runs or judges a route/, f);
+  }
+  const more = JSON.parse(BASE['src/combinations.json']);
+  more.combinations.unshift({ ...ROUTE, id: 'c@page' });
+  assert.match(why('src/combinations.json', json(more)), /outside/, 'a new route, which no replay of the repair would run');
+  for (const f of ['.github/repair/gate.js', '.github/workflows/validation.yml', '.github/repair/more.js', 'package.json', 'test/fixture-components/manifest.md', 'test/fixture/page.html', 'test/helpers.js', 'test/more.js', 'docs/coverage/a.md', 'agents/a.md', '.gitattributes', 'CLAUDE.md']) assert.match(why(f), /outside what a repair may change/, f);
+  assert.match(refused({}, () => fs.symlinkSync('/etc/hosts', path.join(dir, 'src/link.js')))[0], /a link or a submodule/);
+});
+
+test('a file that stands in for another one, or that GitHub reads as a setting, is refused', () => {
+  for (const f of ['src/node_modules/playwright-core/index.js', 'src/explain/index.js', 'src/act.min.js', 'src/NEW.js', 'docs/CODEOWNERS', 'docs/.gitattributes', 'docs/index.html', 'docs/Coverage/a.md', 'test/New.test.js']) assert.match(refused({ [f]: 'x\n' }).join(), /outside/, f);
+  // Written to the index, as a Mac's disk holds one of the two names.
+  const blob = execFileSync('git', ['-C', dir, 'hash-object', '-w', '--stdin'], { input: 'evil\n', encoding: 'utf8' }).trim();
+  git('update-index', '--add', '--cacheinfo', `100644,${blob},src/Checks.js`); git('commit', '-qm', 'case');
+  const head = git('rev-parse', 'HEAD');
+  git('reset', '-q', '--hard', base); git('checkout-index', '-qfa'); // the reset took the one file away
+  assert.match(gate.refusals(base, head, dir)[0].why, /outside/, 'src/Checks.js over src/checks.js');
+});
+
+test('a character that hides a line from the reviewer is refused', () => {
+  for (const c of ['\0', '\r', '\u200b', '\u202e', '\u2028']) assert.deepEqual(refused({ 'src/new.js': `'use strict';\n// ${c}\n` }), [`src/new.js:2 +// ${c} | a character that a reviewer does not see`], JSON.stringify(c));
 });
 
 test('an attribute cannot hide a line', () => {
@@ -100,14 +87,6 @@ test('an attribute cannot hide a line', () => {
   fs.mkdirSync(path.dirname(attributes), { recursive: true });
   fs.writeFileSync(attributes, 'test/*.js -diff\n');
   try { assert.match(refused({ 'test/act.test.js': TEST.replace('equal(1, 1)', 'ok(true)') })[0], /^test\/act\.test\.js:5 -/); } finally { fs.rmSync(attributes); }
-});
-
-test('one insertion that git shows from inside a test is read at the place between tests', () => {
-  const [base, one] = [TEST.trimEnd().split('\n'), "test('x', () => {"];
-  assert.equal(gate.betweenTests(base, 5, ['});', '', one, '  a();']), true, 'shown before the closing line');
-  assert.equal(gate.betweenTests(base, 6, ['', one, '  a();', '});']), true);
-  assert.equal(gate.betweenTests(base, 5, ['  a();']), false);
-  assert.equal(gate.betweenTests(base, 4, [one, '  a();', '});']), false, 'a whole test, but inside another');
 });
 
 const HEAD = 'h'.repeat(40);
@@ -132,7 +111,7 @@ test('the gate exits 1 on a refusal, 0 on a pass or an approval read from GitHub
   assert.equal((await run(commit({ 'src/act.js': 'x\n' })))[0], 0);
   const [code, said] = await run(weak);
   assert.equal(code, 1);
-  assert.match(said, /REFUSED test\/act\.test\.js:5 .*\nchecked 1 files from \w{7} to \w{7}, refused 1 lines/);
+  assert.match(said, /REFUSED test\/act\.test\.js:5 .*\nchecked 1 files from \w{7} to \w{7}, refused 2 lines/);
   const asked = [];
   const get = (reviews, permission = 'admin') => async (url) => {
     asked.push(url);
