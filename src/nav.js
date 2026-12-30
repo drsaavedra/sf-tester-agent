@@ -8,6 +8,7 @@ const A = require('./anchors');
 const { unxml } = require('./xml');
 const { floored } = require('./wait');
 const windows = require('./window');
+const { knowCustomHome } = require('./act');
 
 // A tool argument that goes into a page URL is one path segment: a slash or a ? would open another page.
 const segment = (...values) => { for (const v of values) if (v !== undefined && !/^\w+$/.test(v)) throw new SfUiError('BAD_ARGS', `not an id or an API name: ${v}`, { value: v }); };
@@ -109,6 +110,7 @@ async function listLoaded(s, what, timeout, gridName, listViews, home) {
     if (!(await main.first().isVisible())) throw new SfUiError('LIST_UNAVAILABLE', `${what} did not load`, { what, url: s.page.url() }); // the error card
     await main.getByRole('heading').or(main.getByRole('button')).first().waitFor({ timeout: Math.max(1, Math.min(CUSTOM_MS, end - Date.now())) }).catch((e) => { if (e.name !== 'TimeoutError') throw e; });
     if (await main.getByRole('heading', { name: 'Something went wrong' }).first().isVisible()) throw new SfUiError('LIST_UNAVAILABLE', `${what} did not load`, { what, url: s.page.url() }); // the card in main
+    knowCustomHome(s.page);
     return Object.assign(main, { customHome: true, warning: `the home of ${home.object} is a custom page and not a list: the snapshot is that page; go on with sf_click and sf_fill` });
   }
   await listShown(s, what, Math.max(1, end - Date.now()), gridName).catch((e) => {

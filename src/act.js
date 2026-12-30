@@ -364,13 +364,16 @@ async function toasts(page, { timeout = 5_000 } = {}) {
 }
 
 // An object's home swaps its address for its list's 0.4 to 1.4 s after it opens, and Lightning drops the page that a press opened
-// just before that (4 of 10 measured), so a press waits for the swap: once a visit on a home that is no list, which has none.
+// just before that (4 of 10 measured), so a press waits for the swap: once a visit on a home that is no list, which has none,
+// and not on one that the session knows is a custom page.
 const HOME_MS = 3_000;
 const homes = new WeakMap(); // page -> the home address that did not change
+const customHomes = new WeakMap(); // context -> the addresses of those custom pages
+const knowCustomHome = (page) => customHomes.set(page.context(), (customHomes.get(page.context()) ?? new Set()).add(page.url()));
 async function pastHome(page) {
   const at = page?.url() ?? ''; // a frame's own locator names no page
   if (!/\/lightning\/o\/\w+\/home$/.test(at)) return void (page && homes.delete(page));
-  if (homes.get(page) !== at) await page.waitForURL((u) => u.href !== at, { timeout: HOME_MS, waitUntil: 'commit' }).catch((e) => { if (e.name !== 'TimeoutError') throw e; homes.set(page, at); });
+  if (homes.get(page) !== at && !customHomes.get(page.context())?.has(at)) await page.waitForURL((u) => u.href !== at, { timeout: HOME_MS, waitUntil: 'commit' }).catch((e) => { if (e.name !== 'TimeoutError') throw e; homes.set(page, at); });
 }
 
 async function click(scope, { name, role = 'button', text, row, partRow, column, nth, download = false, pressing, timeout = 10_000 } = {}) {
@@ -1049,4 +1052,4 @@ async function waitFor(scope, { text, gone = false, any, timeout = WAIT_MS, stop
   throw new SfUiError('TIMEOUT', `none of ${what.join(', ')} within ${timeout} ms`, { conditions: conds, timeout, toasts: raised(page), snapshot: await snapshot(scope) });
 }
 
-module.exports = { SECRET, lost, near, coverOver, click, hover, oneAim, press, refuseTabKey, fill, within, openRich, richGroup, replaceText, boxValue, readBack, NUMBER, hostNumber, plainNumber, typeNumber, WAIT_MS, TOAST_TYPES, conditions, waitFor, toasts, armToasts, forgetTexts, recordToasts, raised, mainOf, ariaOf, snapshot, marked, cut, DIALOG_MAX, resolve, rowsOf };
+module.exports = { SECRET, lost, near, coverOver, click, hover, oneAim, knowCustomHome, press, refuseTabKey, fill, within, openRich, richGroup, replaceText, boxValue, readBack, NUMBER, hostNumber, plainNumber, typeNumber, WAIT_MS, TOAST_TYPES, conditions, waitFor, toasts, armToasts, forgetTexts, recordToasts, raised, mainOf, ariaOf, snapshot, marked, cut, DIALOG_MAX, resolve, rowsOf };

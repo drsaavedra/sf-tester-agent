@@ -26,6 +26,7 @@ const STATUS = '<div role="status" aria-label="All">1 item</div>';
 const SPLIT_PANE = `<table role="grid" aria-label="${nav.SPLIT}"><tr><th role="rowheader"><a href="/lightning/r/${ID}/view">probe one</a></th></tr></table>`;
 const KANBAN = '<h2>Fruit (1)</h2><ul><li>probe one</li></ul>';
 const list = require('../src/list');
+const act = require('../src/act');
 const window = require('../src/window');
 const c = { s: {}, objectApiName: 'SfUiProbe__c' }; // confirmField reads only api.call
 
@@ -1382,6 +1383,21 @@ const describeStub = (t, answer) => {
   t.after(() => { api.call = REAL; });
   return asked;
 };
+
+test('a click on an object home that the session knows is a custom page does not wait for a list, no org', { timeout: 40_000 }, async (t) => {
+  describeStub(t, async () => overrides(['Tab']));
+  const s = await page(t, '<div role="main"><h1>My home</h1><button>Go</button></div>');
+  const click = async () => { const from = Date.now(); await act.click(s.page, { name: 'Go' }); return Date.now() - from; };
+  const home = `${ORIGIN}/lightning/o/ns__Thing__c/home`;
+  await s.page.goto(home);
+  assert.ok(await click() >= 3_000, 'control: not known yet');
+  await nav.openList(s, 'ns__Thing__c', undefined, { timeout: 10_000 });
+  await s.page.goto(`${ORIGIN}/lightning/page/home`);
+  await click();
+  await s.page.goto(home); // by its own tab
+  const ms = await click();
+  assert.ok(ms < 2_500, `${ms} ms`);
+});
 
 test('sf_open_list on a custom object home returns main with a warning at once, no org', { timeout: 40_000 }, async (t) => {
   stub(t);
