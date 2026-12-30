@@ -134,6 +134,15 @@ test('sf_run_route refuses those steps before anything runs, and lets a step thr
   assert.equal((await plan({ tool: 'sf_api', args: { path: '{{step0.url}}' } })).evidence.code, 'NO_SESSION', 'a value only a run can fill is left to the step');
 });
 
+// A role on sf_wait was dropped without a word, so a wait for a heading passed on any text (2026-12-30).
+test('a tool refuses an argument that it does not have, and names it', { timeout: 30_000 }, async () => {
+  const ask = async (args) => (await client.callTool({ name: 'sf_wait', arguments: args })).content[0].text;
+  assert.match(await ask({ text: 'x', role: 'heading' }), /Unrecognized key: "role"/);
+  assert.match(await ask({ text: 'x' }), /^\{"code":"NO_SESSION"/, 'control: the same call without it reaches the tool');
+  const { tools: listed } = await client.listTools();
+  assert.deepEqual(listed.filter((x) => x.inputSchema.additionalProperties !== false).map((x) => x.name), []);
+});
+
 test('no tool takes an HTTP method or a body, and only the replay writes through the API', { timeout: 30_000 }, async () => {
   const { tools: listed } = await client.listTools();
   assert.equal(listed.length, tools.length);

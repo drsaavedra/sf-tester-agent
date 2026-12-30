@@ -400,7 +400,8 @@ function tool(name, description, shape, handler) {
   const checking = name in checks.FAIL ? checks.recorded(ledgers, () => state.id, name, run) : run;
   const recording = NOT_CAPTURED.includes(name) ? checking : captured(name, checking);
   handlers.set(name, { run: recording, schema: z.object(shape).strict() });
-  server.registerTool(name, { description, inputSchema: { session: sessionInput, ...shape } }, (args = {}, extra = {}) => {
+  // Strict, as a route step is: an argument the tool does not have (a role on sf_wait) would be dropped, and a weaker check would pass.
+  server.registerTool(name, { description, inputSchema: z.object({ session: sessionInput, ...shape }).strict() }, (args = {}, extra = {}) => {
     const entry = sessions.get(args.session || 'default') || { id: args.session || 'default' };
     const start = new Date();
     entry.used = start.getTime();
