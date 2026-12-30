@@ -57,14 +57,19 @@ function refusals(base, head, dir = process.cwd()) {
   });
 }
 
-// The person who approved this exact commit, or undefined: a User (never a Bot), not the author, who can write to the
-// repository, and whose last approving, refusing or dismissed review is this approval.
-async function approver({ reviews, author, head, canWrite }) {
+// The person who approved this exact commit: a User (never a Bot) who can write to the repository. Nobody, while the last
+// review of one who can write asks for changes.
+async function approver({ reviews, head, canWrite }) {
   const last = new Map();
-  for (const r of reviews) if (['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(r.state)) last.set(r.user?.login, r);
+  for (const r of reviews) if (r.user?.type === 'User' && ['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(r.state)) last.set(r.user.login, r);
+  let by;
   for (const [login, r] of last) {
-    if (r.state === 'APPROVED' && r.commit_id === head && r.user?.type === 'User' && login !== author && await canWrite(login)) return login;
+    const asks = r.state === 'CHANGES_REQUESTED';
+    if (!(asks || (r.state === 'APPROVED' && r.commit_id === head)) || !await canWrite(login)) continue;
+    if (asks) return undefined;
+    by ??= login;
   }
+  return by;
 }
 
 async function approvalOf(pr, head, { repo = process.env.GITHUB_REPOSITORY, token = process.env.GITHUB_TOKEN, get = fetch } = {}) {
@@ -73,7 +78,6 @@ async function approvalOf(pr, head, { repo = process.env.GITHUB_REPOSITORY, toke
     if (!r.ok) throw new Error(`GitHub answered ${r.status} for ${at}`);
     return r.json();
   };
-  const { user } = await api(`pulls/${pr}`);
   const reviews = [];
   for (let page = 1; ; page++) {
     const some = await api(`pulls/${pr}/reviews?per_page=100&page=${page}`);
@@ -82,7 +86,7 @@ async function approvalOf(pr, head, { repo = process.env.GITHUB_REPOSITORY, toke
   }
   // permission is admin, write, read or none; maintain reads as write.
   const canWrite = async (login) => ['admin', 'write'].includes((await api(`collaborators/${encodeURIComponent(login)}/permission`)).permission);
-  return approver({ reviews, author: user.login, head, canWrite });
+  return approver({ reviews, head, canWrite });
 }
 
 async function main([base, head, flag, pr], { log = console.log, dir, ...inject } = {}) {
