@@ -443,7 +443,7 @@ async function reap(id) {
 
 // The page's app when none was asked for is only information: a failure answers app null and why, never an error.
 const appNow = (s, list) => lib.session.currentApp(s, list).then(
-  ({ reason, ...app }) => (app.id ? { app, ...(reason && { appReason: reason }) } : { app: null, appReason: 'the page shows no Lightning app' }),
+  ({ reason, ...app }) => (app.id ? { app, ...(reason && { appReason: reason }) } : { app: null, appReason: reason || 'the page shows no Lightning app' }),
   (e) => ({ app: null, appReason: String(e.message || e).slice(0, 300) }));
 
 // A dialog that opens with the page hides its main from assistive tech, so main finds nothing: read then as sf_page_snapshot reads.

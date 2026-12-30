@@ -254,6 +254,15 @@ test('the org tests stop on a production org before any test runs', { timeout: 3
 });
 
 // A local page with no Aura (a Classic or Visualforce page): no app, read at once instead of after 15 s.
+test('currentApp never gives an app the user cannot open, though the page still names it, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.setContent(`<script>window.$A = { get: () => '06mBEFORE' }</script>`);
+  const none = await session.currentApp({ page }, []);
+  assert.deepEqual([none.id, none.reason], [undefined, 'this user can open no Lightning app']);
+  const other = await session.currentApp({ page }, [{ id: '06mOWN', label: 'Own', developerName: 'Own' }]);
+  assert.deepEqual([other.id, /06mBEFORE/.test(other.reason)], [undefined, true]);
+});
+
 test('currentApp answers no app at once on a page without Aura', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   await page.goto('data:text/html,<p>no aura</p>');
