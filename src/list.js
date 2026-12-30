@@ -11,6 +11,7 @@ const { MORE } = require('./action');
 const { composed } = require('./composed');
 const A = require('./anchors');
 const windows = require('./window');
+const { left } = require('./wait');
 
 // The list the page shows, from its URL (a split view record keeps the list in its sv parameter).
 function listOf(url) {
@@ -82,6 +83,7 @@ const statusOf = async (c) => counts(await c.status.innerText({ timeout: 10_000 
 const idOf = (href) => nav.recordIdOf(href || '');
 const PAGE = 50; // the rows of one server page
 const REDRAW_MS = 300; // a list drew its new rows 8 to 16 ms after the response (measured on a scratch org)
+const DRAW_MS = 3_000; // a board draws its next cards within 1 s of a scroll
 const ASKED_MS = 3_000; // it asks 10 ms after a search, up to 1.3 s after a Save or a Refresh, or not at all
 // The record ids of the rows drawn, in page order (the first page of them), and below: the last of them is still out of view, under a scroll.
 // Lightning draws a batch by the window's height (22 rows at 956 px) and the next one only when the user scrolls down.
@@ -239,7 +241,8 @@ const idIn = async (line) => idOf(await line.getByRole('rowheader').getByRole('l
 
 // Every data row, and every card, though it has no name link or cannot be moved.
 const rowsDrawn = (c, grid = c.grid) => grid.getByRole('row').filter({ hasNot: c.s.page.getByRole('columnheader') }).count();
-const cardsDrawn = (c) => c.main.getByRole('listitem').filter({ has: c.s.page.locator('a[href*="/lightning/r/"]') }).count();
+const cardsOf = (c) => c.main.getByRole('listitem').filter({ has: c.s.page.locator('a[href*="/lightning/r/"]') });
+const cardsDrawn = (c) => cardsOf(c).count();
 // What a miss must say when the page counts more rows than it drew, or gives no count: the row can be one the user
 // scrolls to.
 async function undrawn(c, n, what, next) {
@@ -735,6 +738,17 @@ async function confirmMoved(c, recordId, picklists, before, to, timeout, each = 
   return moved(await until(async () => { await each(); return readPicklists(c, recordId, picklists); }, moved, { timeout, code: 'NOT_MOVED', message: () => `no picklist of ${recordId} took the value ${to}` }));
 }
 
+// Scrolls each column to its end, which draws its next cards, until the card shows, no more come or the time is over.
+const toEnd = composed((els) => { for (const n of new Set(els.flatMap(chain))) if (n.nodeType === 1 && n.scrollHeight > n.clientHeight && /auto|scroll/.test(getComputedStyle(n).overflowY)) n.scrollTop = n.scrollHeight; });
+async function drawTo(c, card, end) {
+  while (!(await card.count()) && Date.now() < end) {
+    const had = await cardsDrawn(c);
+    if (!had) return;
+    await cardsOf(c).evaluateAll(toEnd);
+    if (!(await act.within(c.s.page, Math.min(DRAW_MS, left(end)), async () => (await cardsDrawn(c)) > had))) return;
+  }
+}
+
 // Moves a Kanban card to another column through its "Change column for" menu, as the keyboard does (no drag). The
 // server must then hold the column's value in the picklist that changed; a dependent picklist's dialog is closed with Done.
 async function move(s, { row, to, timeout = 15_000 }) {
@@ -743,10 +757,16 @@ async function move(s, { row, to, timeout = 15_000 }) {
   const change = `Change column for ${row}.`;
   const card = c.main.getByRole('listitem').filter({ has: s.page.getByRole('button', { name: change, exact: true }) });
   // Refresh first: a board shown earlier in the session keeps its old cards across a reload (a new record is missing).
+  // It draws every card anew (measured), so the old ones are waited out: one would be named, and gone when it is read.
+  const end = Date.now() + timeout;
+  const old = (await cardsDrawn(c)) ? await cardsOf(c).first().elementHandle({ timeout }) : null;
   await act.click(c.main, { name: 'Refresh' });
-  await card.first().waitFor({ timeout }).catch(() => {}); // a miss is counted below
+  const late = (e) => { if (e.name !== 'TimeoutError') throw e; }; // a miss is counted below
+  await old?.waitForElementState('hidden', { timeout: left(end) }).catch(late);
+  await card.or(cardsOf(c)).first().waitFor({ timeout: left(end) }).catch(late);
+  await drawTo(c, card, end);
   const n = await card.count();
-  // Kanban drops a search, and the Refresh above drops the cards a scroll drew: only the sort order reaches further.
+  // Kanban drops a search: past the cards drawn in time, only the sort order reaches further.
   const part = n ? '' : await undrawn(c, await cardsDrawn(c), 'cards', 'sort the Table so that it comes first');
   if (n !== 1) throw new SfUiError(n ? 'AMBIGUOUS_ROW' : 'ROW_NOT_FOUND', `${n} Kanban cards ${part && 'drawn '}are named "${row}" (a card is named in full)${part}`, { row, snapshot: await act.snapshot(c.main) });
   const recordId = idOf(await card.getByRole('link').first().getAttribute('href'));

@@ -504,10 +504,13 @@ test('select throws when the status line cannot be read, not a count of 0 select
   await assert.rejects(list.ACTIONS.select[0](s, { rows: ['probe one'], timeout: 500 }), (e) => e.name === 'TimeoutError' && /status/.test(e.message));
 });
 
+// Refresh draws every card of a board anew, as on the org.
+const REDRAWS = `<button onclick="const u = this.parentElement.querySelector('ul'); u.outerHTML = String(u.outerHTML)">Refresh</button>`;
+
 test('move names no card ROW_NOT_FOUND and two cards of one name AMBIGUOUS_ROW', { timeout: 30_000 }, async (t) => {
   stub(t);
   const card = (n) => `<li><a href="/lightning/r/${ID}/view">${n}</a><button>Change column for ${n}.</button></li>`;
-  const s = await page(t, `<div role="main">${STATUS}<button>Refresh</button><h2>Fruit (2)</h2><ul>${card('twin')}${card('twin')}</ul></div>`);
+  const s = await page(t, `<div role="main">${STATUS}${REDRAWS}<h2>Fruit (2)</h2><ul>${card('twin')}${card('twin')}</ul></div>`);
   await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`);
   await assert.rejects(list.ACTIONS.move[0](s, { row: 'twin', to: 'Tool', timeout: 500 }), { code: 'AMBIGUOUS_ROW' });
   await assert.rejects(list.ACTIONS.move[0](s, { row: 'nobody', to: 'Tool', timeout: 500 }), { code: 'ROW_NOT_FOUND' });
@@ -705,7 +708,7 @@ test('an edit whose reads all fail on the network still cancels its draft', { ti
 
 // A Kanban card whose "Tool" menu item loses its first click (the NOT_MOVED flake's likeliest cause, gate question 1):
 // window.moved is the server's Kind__c, read through the stubbed api.call.
-const BOARD = `<div role="main">${STATUS}<button>Refresh</button><h2>Fruit (1)</h2><ul><li><a href="/lightning/r/${ID}/view">card</a>
+const BOARD = `<div role="main">${STATUS}${REDRAWS}<h2>Fruit (1)</h2><ul><li><a href="/lightning/r/${ID}/view">card</a>
 <button>Change column for card.</button></li></ul></div>
 <div role="menu"><div role="menuitem" tabindex="0" onclick="window.clicks = (window.clicks || 0) + 1; if (window.clicks > 1 && !window.never) window.moved = true">Tool</div></div>`;
 const boardApi = (s) => async (_s, p) => {
@@ -726,9 +729,30 @@ test('move clicks the column once more when neither a dialog nor a saved value f
   assert.equal(await s.page.evaluate(() => window.clicks), 2, 'once more, not again and again');
 });
 
+// Each column draws two cards, and two more on a scroll to its end; Refresh answers in 1 s with the first two again
+// (measured on a scratch org, 2026-12-30: a card that a hover drew was found, and gone at its click).
+test('move waits out the cards that its Refresh takes away, and scrolls each column on to the card', { timeout: 60_000 }, async (t) => {
+  const s = await page(t, `<div role="main">${STATUS.replace(/\d+ items?/, '12 items')}<button onclick="window.stale = true; setTimeout(draw, 1000)">Refresh</button><h2>Fruit (12)</h2><div id="board"></div></div>
+<div role="menu"><div role="menuitem" tabindex="0" onclick="window.moved = window.row">Tool</div></div>
+<script>const draw = () => { window.stale = false; board.innerHTML = ''; for (const col of ['a', 'b']) {
+  const u = board.appendChild(document.createElement('ul')); u.style = 'height:40px;overflow-y:auto;margin:0'; let n = 0;
+  const more = () => { for (const to = Math.min(6, n + 2); n < to;) { n += 1; u.insertAdjacentHTML('beforeend', '<li style="height:40px"><a href="/lightning/r/${ID}/view">' + col + n + '</a><button onclick="if (!window.stale) window.row = \\'' + col + n + '\\'">Change column for ' + col + n + '.</button></li>'); } };
+  more(); u.onscroll = () => { if (u.scrollTop + u.clientHeight >= u.scrollHeight - 2) setTimeout(more, 200); }; } }; draw();</script>`);
+  stub(t, boardApi(s));
+  await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`);
+  await s.page.evaluate(() => { document.querySelector('ul').scrollTop = 1_000; });
+  await s.page.getByRole('link', { name: 'a4' }).waitFor(); // drawn by a scroll, as a hover does
+  for (const row of ['a4', 'b6']) {
+    await s.page.evaluate(() => { window.moved = undefined; window.row = undefined; });
+    assert.equal((await list.ACTIONS.move[0](s, { row, to: 'Tool', timeout: 8_000 })).to, 'Tool');
+    assert.equal(await s.page.evaluate(() => window.moved), row);
+  }
+  await assert.rejects(list.ACTIONS.move[0](s, { row: 'c1', to: 'Tool', timeout: 20_000 }), { code: 'ROW_NOT_FOUND' });
+});
+
 // The retry still running when NOT_MOVED is thrown: a Tool item that hides on its click (the retry's click waits 10 s,
 // then fails), or a Change column button that hides for 5 s (the retry clicks it after the throw).
-const LATE = (tool, change) => `<div role="main">${STATUS}<button>Refresh</button><h2>Fruit (1)</h2><ul><li><a href="/lightning/r/${ID}/view">card</a>
+const LATE = (tool, change) => `<div role="main">${STATUS}${REDRAWS}<h2>Fruit (1)</h2><ul><li><a href="/lightning/r/${ID}/view">card</a>
 <button onclick="window.changes = (window.changes || 0) + 1; ${change}">Change column for card.</button></li></ul></div>
 <div role="menu"><div role="menuitem" tabindex="0" onclick="window.clicks = (window.clicks || 0) + 1; ${tool}">Tool</div></div>
 <script>document.addEventListener('keydown', (e) => { if (e.key === 'Escape') window.esc = true; });</script>`;
@@ -752,7 +776,7 @@ test('once move has thrown NOT_MOVED, its retry clicks no menu item and presses 
 });
 
 // A card whose Tool item opens Edit Dependencies loading for 800 ms: a Done before its picklists show saves nothing.
-const DEPS = `<div role="main">${STATUS}<button>Refresh</button><h2>Fruit (1)</h2><ul><li><a href="/lightning/r/${ID}/view">card</a>
+const DEPS = `<div role="main">${STATUS}${REDRAWS}<h2>Fruit (1)</h2><ul><li><a href="/lightning/r/${ID}/view">card</a>
 <button>Change column for card.</button></li></ul></div>
 <div role="menu"><div role="menuitem" tabindex="0" onclick="open_()">Tool</div></div>
 <script>function open_() { document.body.insertAdjacentHTML('beforeend', '<div role=dialog aria-modal=true id=dd><h1>Edit Dependencies</h1><div role=status id=ld>Loading</div><button onclick=done()>Done</button></div>');
@@ -1582,7 +1606,7 @@ test('a row the page has not drawn is not reported as absent from the list', { t
   const noLink = await longList(t, { n: 5, rows: upTo(5) });
   await noLink.page.evaluate(() => document.querySelector('tbody a').replaceWith('no link'));
   await assert.rejects(select(noLink, 'probe 30'), missed(/no row is named "probe 30"$/), 'a row with no name link is drawn too');
-  const board = async (status, more = '') => { const s = await page(t, `<div role="main"><div role="status" aria-label="All">${status}</div><button>Refresh</button><h2>Fruit (2)</h2><ul><li><a href="/lightning/r/${ID}/view">probe 1</a><button>Change column for probe 1.</button></li>${more}</ul></div>`); await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`); return s; };
+  const board = async (status, more = '') => { const s = await page(t, `<div role="main"><div role="status" aria-label="All">${status}</div>${REDRAWS}<h2>Fruit (2)</h2><ul><li><a href="/lightning/r/${ID}/view">probe 1</a><button>Change column for probe 1.</button></li>${more}</ul></div>`); await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`); return s; };
   await assert.rejects(list.ACTIONS.move[0](await board('2 items'), { row: 'probe 2', to: 'x', timeout: 500 }), missed(/0 Kanban cards drawn are named "probe 2".*drew 1 of 2 cards: sort the Table/));
   await assert.rejects(list.ACTIONS.move[0](await board('1 item'), { row: 'probe 2', to: 'x', timeout: 500 }), missed(/0 Kanban cards are named "probe 2" \(a card is named in full\)$/));
   const fixed = await board('2 items', `<li><a href="/lightning/r/${ID2}/view">probe 2</a></li>`);
