@@ -1270,7 +1270,7 @@ tool('sf_drag', 'Drag an element, aimed as sf_click aims, with the mouse: to ano
     const scope = await scopeOf(need(), at);
     const { lwcApiName, flexiPageApiName, inModal, frame, ...target } = to || {};
     const toScope = lwcApiName || inModal || frame ? await scopeOf(need(), { recordId: at.recordId, lwcApiName, flexiPageApiName, inModal, frame }) : scope;
-    if (state.form) state.form.touched = true; // as a click
+    if (formHere()) state.form.touched = true; // as a click
     return lib.drag.drag(scope, { source: { name, role, text, row, column, nth }, to: to && target, toScope, by });
   });
 
