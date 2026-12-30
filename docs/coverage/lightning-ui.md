@@ -4,7 +4,7 @@
 - Break run date: 2026-11-14; the rows left open after it: 2026-12-30
 - Break run users: admin (all rows); Probe Breaker (115 of the 506 deployed rows); Probe Platform (50 of the 200 in fixture rows); on 2026-12-30 the admin, and Probe Breaker for a few rows
 
-308 driven, 30 seen, of 492 components.
+308 driven, 30 seen, of 510 components.
 
 Generated from `test/fixture-components/manifest.md`. A box is ticked only when a break run has driven the component with sf-tester's tools; `seen` means it was only seen on the page. `Tool` names the tools that worked or read the component, not those that only opened its page.
 
@@ -88,6 +88,21 @@ Generated from `test/fixture-components/manifest.md`. A box is ticked only when 
 | [EmailTemplatePage (Metadata API only)](https://developer.salesforce.com/docs/atlas.en-us.api_meta.meta/api_meta/meta_flexipage.htm) | [ ] | none | limitation | You don't have the right to create Lightning pages of type EmailTemplatePage. |
 | [RecordPreview (Metadata API only)](https://developer.salesforce.com/docs/atlas.en-us.api_meta.meta/api_meta/meta_flexipage.htm) | [ ] | none | limitation | This org does not have access to Lightning pages of type RecordPreview. |
 | [VoiceExtension (Metadata API only)](https://developer.salesforce.com/docs/atlas.en-us.api_meta.meta/api_meta/meta_flexipage.htm) | [ ] | none | limitation | unsure: VoiceExtension likely needs Service Cloud Voice; This org does not have access to Lightning pages of type VoiceExtension. |
+| [ObjectPage](https://developer.salesforce.com/docs/platform/api-tooling/references/tooling-objects/v68.0/tooling-flexipage.html) | [ ] | none | limitation | only the Tooling API lists this type; the Metadata API cannot deploy it, and the fixture org holds no page of it (API 68.0) |
+| [ApplicationLayout](https://developer.salesforce.com/docs/platform/api-tooling/references/tooling-objects/v68.0/tooling-flexipage.html) | [ ] | none | limitation | only the Tooling API lists this type; the Metadata API cannot deploy it, and the fixture org holds no page of it (API 68.0) |
+| [CommElectronicSignaturePage](https://developer.salesforce.com/docs/platform/api-tooling/references/tooling-objects/v68.0/tooling-flexipage.html) | [ ] | none | limitation | only the Tooling API lists this type; the Metadata API cannot deploy it, and the fixture org holds no page of it (API 68.0) |
+| [CommContractDocumentsPage](https://developer.salesforce.com/docs/platform/api-tooling/references/tooling-objects/v68.0/tooling-flexipage.html) | [ ] | none | limitation | only the Tooling API lists this type; the Metadata API cannot deploy it, and the fixture org holds no page of it (API 68.0) |
+| [ServiceDocument](https://developer.salesforce.com/docs/platform/api-tooling/references/tooling-objects/v68.0/tooling-flexipage.html) | [ ] | none | limitation | only the Tooling API lists this type; the Metadata API cannot deploy it, and the fixture org holds no page of it (API 68.0) |
+| [LandingPage](https://developer.salesforce.com/docs/platform/api-tooling/references/tooling-objects/v68.0/tooling-flexipage.html) | [ ] | none | limitation | only the Tooling API lists this type; the Metadata API cannot deploy it, and the fixture org holds no page of it (API 68.0) |
+| [SlackAppHome](https://developer.salesforce.com/docs/platform/api-tooling/references/tooling-objects/v68.0/tooling-flexipage.html) | [ ] | none | limitation | only the Tooling API lists this type; the Metadata API cannot deploy it, and the fixture org holds no page of it (API 68.0) |
+| [SlackMessage](https://developer.salesforce.com/docs/platform/api-tooling/references/tooling-objects/v68.0/tooling-flexipage.html) | [ ] | none | limitation | only the Tooling API lists this type; the Metadata API cannot deploy it, and the fixture org holds no page of it (API 68.0) |
+| [SlackModal](https://developer.salesforce.com/docs/platform/api-tooling/references/tooling-objects/v68.0/tooling-flexipage.html) | [ ] | none | limitation | only the Tooling API lists this type; the Metadata API cannot deploy it, and the fixture org holds no page of it (API 68.0) |
+| [SlackNotification](https://developer.salesforce.com/docs/platform/api-tooling/references/tooling-objects/v68.0/tooling-flexipage.html) | [ ] | none | limitation | only the Tooling API lists this type; the Metadata API cannot deploy it, and the fixture org holds no page of it (API 68.0) |
+| [EasyHomePage](https://developer.salesforce.com/docs/platform/api-tooling/references/tooling-objects/v68.0/tooling-flexipage.html) | [ ] | none | limitation | only the Tooling API lists this type; the Metadata API cannot deploy it, and the fixture org holds no page of it (API 68.0) |
+| [CardPage](https://developer.salesforce.com/docs/platform/api-tooling/references/tooling-objects/v68.0/tooling-flexipage.html) | [ ] | none | limitation | only the Tooling API lists this type; the Metadata API cannot deploy it, and the fixture org holds no page of it (API 68.0) |
+| [ConfiguratorAppPage](https://developer.salesforce.com/docs/platform/api-tooling/references/tooling-objects/v68.0/tooling-flexipage.html) | [ ] | none | limitation | only the Tooling API lists this type; the Metadata API cannot deploy it, and the fixture org holds no page of it (API 68.0) |
+| [MobileAppPage](https://developer.salesforce.com/docs/platform/api-tooling/references/tooling-objects/v68.0/tooling-flexipage.html) | [ ] | none | limitation | only the Tooling API lists this type; the Metadata API cannot deploy it, and the fixture org holds no page of it (API 68.0) |
+| [CCShellPage](https://developer.salesforce.com/docs/platform/api-tooling/references/tooling-objects/v68.0/tooling-flexipage.html) | [ ] | none | limitation | only the Tooling API lists this type; the Metadata API cannot deploy it, and the fixture org holds no page of it (API 68.0) |
 
 ## page template (names are not on the Help page; from the App Builder picker, unverified)
 
@@ -649,3 +664,11 @@ Generated from `test/fixture-components/manifest.md`. A box is ticked only when 
 | Field Service dispatcher console | [ ] | none | limitation | needs a Field Service licence; unverified: no doc page found (2026-11-14), the name is from memory |
 | Salesforce CPQ quote line editor (a managed package page) | [ ] | none | limitation | needs the Salesforce CPQ managed package and licence; unverified: no doc page found (2026-11-14), the name is from memory |
 | Lightning Knowledge sidebar and article page | [ ] | none | limitation | needs Lightning Knowledge; unverified: no doc page found (2026-11-14), the name is from memory |
+
+## lightning ui: quick action type
+
+| Component | Can be tested | Tool | In the fixture | Note |
+|---|---|---|---|---|
+| [MobileExtension](https://developer.salesforce.com/docs/platform/api-tooling/references/tooling-objects/v68.0/tooling-quickactiondefinition.html) | [ ] | none | limitation | only the Tooling API lists this type; the Metadata API cannot deploy it, and the fixture org holds no action of it (API 68.0) |
+| [Quip](https://developer.salesforce.com/docs/platform/api-tooling/references/tooling-objects/v68.0/tooling-quickactiondefinition.html) | [ ] | none | limitation | only the Tooling API lists this type; the Metadata API cannot deploy it, and the fixture org holds no action of it (API 68.0) |
+| [SendConversationMessage](https://developer.salesforce.com/docs/platform/api-tooling/references/tooling-objects/v68.0/tooling-quickactiondefinition.html) | [ ] | none | limitation | only the Tooling API lists this type; the Metadata API cannot deploy it, and the fixture org holds no action of it (API 68.0) |
