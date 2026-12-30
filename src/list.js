@@ -73,14 +73,27 @@ async function until(read, ok, { timeout, code, message }) {
 
 const statusOf = async (c) => counts(await c.status.innerText({ timeout: 10_000 }));
 const idOf = (href) => nav.recordIdOf(href || '');
-// The record ids of the grid's rows, in page order (the first 50 a page loads).
-async function gridIds(c) {
-  const links = c.grid.getByRole('rowheader').getByRole('link');
-  return (await links.evaluateAll((as) => as.map((a) => a.getAttribute('href')))).map(idOf).slice(0, 50);
+const PAGE = 50; // the rows of one server page
+const REDRAW_MS = 300; // a list drew its new rows 8 to 16 ms after the response (measured on a scratch org)
+const ASKED_MS = 3_000; // it asks 10 ms after a search, up to 1.3 s after a Save or a Refresh, or not at all
+// The record ids of the rows drawn, in page order (the first page of them), and below: the last of them is still out of view, under a scroll.
+// Lightning draws a batch by the window's height (22 rows at 956 px) and the next one only when the user scrolls down.
+async function drawn(c) {
+  const { hrefs, below } = await c.grid.getByRole('rowheader').getByRole('link').evaluateAll((as) => {
+    const tree = document.createTreeWalker(document); // the composed parent, as in layer.js
+    const up = (n) => { tree.currentNode = n; return n.assignedSlot || tree.parentNode() || (n.nodeType === 11 ? n.host : null); };
+    const scrolls = (x) => x.nodeType === 1 && /auto|scroll/.test(getComputedStyle(x).overflowY) && x.scrollHeight > x.clientHeight;
+    let n = as.at(-1);
+    while (n && !scrolls(n)) n = up(n);
+    const bottom = (el) => el.getBoundingClientRect().bottom;
+    return { hrefs: as.map((a) => a.getAttribute('href')), below: !!n && bottom(as.at(-1)) > bottom(n) };
+  });
+  return { ids: hrefs.map(idOf).slice(0, PAGE), below };
 }
+const gridIds = async (c) => (await drawn(c)).ids;
 // The ids the server lists for this list view, sorted and searched as given, first page.
 async function serverIds(c, { sortBy, searchTerm } = {}) {
-  const q = new URLSearchParams({ pageSize: '50', ...(sortBy && { sortBy }), ...(searchTerm && { searchTerm }) });
+  const q = new URLSearchParams({ pageSize: String(PAGE), ...(sortBy && { sortBy }), ...(searchTerm && { searchTerm }) });
   const r = await api.call(c.s, `/ui-api/list-records/${c.objectApiName}/${c.listView}?${q}`);
   return r.records.map((x) => x.id);
 }
@@ -90,14 +103,47 @@ const searchOf = (c) => c.main.getByRole('searchbox', { name: 'Search this list.
 const termOf = async (c) => ((await c.main.getByRole('searchbox', { name: 'Search this list...' }).count()) ? searchOf(c) : undefined);
 const sortOf = (c) => (c.info.orderedByInfo || []).map((o) => `${o.isAscending ? '' : '-'}${o.fieldApiName}`).join(',') || undefined;
 
-// The grid shows what the server lists for that sort and search, row for row: LIST_MISMATCH when it never does.
+// How many rows the page has loaded, drawn or not. A status line that cannot be read now (a re-render) gives no count.
+// With rows ticked it counts only those: the header's checkbox then has the number ("Select 50 items"), else hidden.
+// The checkbox has no "+": a full page or more of them can be all there is or not.
+async function loadedOf(c) {
+  const now = (read) => read.catch((e) => { if (e.name !== 'TimeoutError') throw e; return ''; });
+  const status = counts(await now(c.status.innerText({ timeout: 1_000 })));
+  if (!status.selected) return status;
+  const box = c.grid.getByRole('checkbox', { name: /^Select \d+ items?$/ });
+  const all = (await box.count()) && /"Select (\d+) items?"/.exec(await now(box.ariaSnapshot({ timeout: 1_000 })));
+  return all ? { ...status, items: Number(all[1]), more: all[1] % PAGE === 0 } : { ...status, hidden: true };
+}
+// The grid beside the server's page, with the status line's count when only part of that page is drawn.
+async function compare(c, server) {
+  const { ids: grid, below } = await drawn(c);
+  return { grid, server, ...(grid.length < server.length && { below, ...(below && { status: await loadedOf(c) }) }) };
+}
+// Every row of the server's page in its order; or its first rows, the last one out of view, while the page counts
+// the rest as loaded. A count hidden by ticked rows does not fail it: the result then says countHidden.
+function agrees({ grid, server, below, status }) {
+  if (same(grid, server)) return true;
+  const loaded = () => status.hidden || (server.length < PAGE ? status.items === server.length && !status.more : status.items >= PAGE);
+  return !!below && same(grid, server.slice(0, grid.length)) && loaded();
+}
+// Why they do not agree: the first row that differs, or a page that drew too few.
+function differs({ grid, server, below, status }) {
+  const i = grid.findIndex((id, k) => id !== server[k]);
+  if (i >= 0) return `row ${i + 1} differs`;
+  if (!below) return 'the list did not draw the rest';
+  return status.items === null ? 'the page gives no count' : `the page counts ${status.items}${status.more ? '+' : ''}`;
+}
+// serverRows only when the page has drawn fewer than the server's page: the rows past them are not checked.
+const rowsOut = ({ grid, server, status }) => ({ rows: grid.length, ...(grid.length < server.length && { serverRows: server.length }), ...(status?.hidden && { countHidden: true }) });
+
+// The grid shows what the server lists for that sort and search (agrees): LIST_MISMATCH when it never does.
 async function confirmRows(c, { sortBy, searchTerm, timeout = 15_000, code = 'LIST_MISMATCH', what = 'the list' }) {
   let want = await serverIds(c, { sortBy, searchTerm });
   let reads = 0;
   return until(async () => {
     if ((reads += 1) % 8 === 0) want = await serverIds(c, { sortBy, searchTerm }); // a search index can lag a new record
-    return { grid: await gridIds(c), server: want };
-  }, (x) => same(x.grid, x.server), { timeout, code, message: (x) => `${what} does not show what the server lists (${x.grid.length} rows on the page, ${x.server.length} from the server)` });
+    return compare(c, want);
+  }, agrees, { timeout, code, message: (x) => `${what} does not show what the server lists (${x.grid.length} rows on the page, ${x.server.length} from the server; ${differs(x)})` });
 }
 
 // A column of the list by its header label: its field and its header cell.
@@ -120,8 +166,27 @@ async function sort(s, { column, direction = 'ascending', timeout = 15_000 }) {
   const sorted = await header.getAttribute('aria-sort');
   if (sorted !== direction) throw new SfUiError('SORT_NOT_APPLIED', `the ${column} header shows ${sorted}, not ${direction}`, { column, direction, sorted });
   const sortBy = `${direction === 'descending' ? '-' : ''}${field}`;
-  const { grid } = await confirmRows(c, { sortBy, searchTerm: await termOf(c), timeout, what: `the list sorted by ${column} ${direction}` });
-  return { column, field, direction, rows: grid.length };
+  const seen = await confirmRows(c, { sortBy, searchTerm: await termOf(c), timeout, what: `the list sorted by ${column} ${direction}` });
+  return { column, field, direction, ...rowsOut(seen) };
+}
+
+// The old rows stay, and can agree, until the reload that press starts ends: the page asks for the list's records, then
+// draws them. True once it did; false when it asked for none (it has them), or on a list in full view, matched row for row.
+async function reload(c, press, { left, code, what, searchTerm }) {
+  const { page } = c.s;
+  const none = (e) => { if (e.name !== 'TimeoutError') throw e; return null; };
+  const holds = searchTerm === undefined ? '' : `"searchTerm":${JSON.stringify(String(searchTerm))}`;
+  const asks = (r) => /ListUi\.\w*ListRecords/.test(r.url()) && (new URLSearchParams(r.postData() || '').get('message') || '').includes(holds);
+  const asked = page.waitForRequest(asks, { timeout: Math.min(ASKED_MS, left()) }).catch(none);
+  asked.catch(() => {}); // not waited for on a list in full view, or when press throws
+  await press();
+  if (!(await drawn(c)).below) return false;
+  const request = await asked;
+  if (!request) return false;
+  const answered = await Promise.race([request.response().then(Boolean), page.waitForTimeout(left()).then(() => false)]);
+  if (!answered) throw new SfUiError(code, `${what} did not finish loading`);
+  await page.waitForTimeout(REDRAW_MS);
+  return true;
 }
 
 // Two empty lists agree, so a search with no row fails unless the caller says with noRow that none is expected.
@@ -135,25 +200,25 @@ async function search(s, { text, noRow = false, timeout = 15_000 }) {
     // Refresh first: without it a search can run over rows loaded before a record was made (catalogue route list-search@list-view).
     await act.click(c.main, { name: 'Refresh' });
     await act.fill(c.main, { role: 'searchbox', name: 'Search this list...', value: text });
-    await act.press(s.page, { key: 'Enter' });
-    return (await confirmRows(c, { ...want, timeout, code: 'SEARCH_NOT_APPLIED', what })).grid;
+    await reload(c, () => act.press(s.page, { key: 'Enter' }), { left: () => timeout, code: 'SEARCH_NOT_APPLIED', what, searchTerm: text });
+    return confirmRows(c, { ...want, timeout, code: 'SEARCH_NOT_APPLIED', what });
   };
   const expected = (ids) => (ids.length === 0) === noRow;
   const code = noRow ? 'ROW_STILL_SHOWN' : 'RECORD_NOT_SHOWN';
   const message = (ids) => (noRow ? `${what} still shows ${ids.length} row(s), and noRow expects none` : `${what} shows no row (noRow: true is for a search that must find none)`);
-  let grid = await apply();
-  if (!expected(grid)) {
+  let seen = await apply();
+  if (!expected(seen.grid)) {
     // A search index can lag a new or a deleted record: search again once the server's answer changes.
     await until(() => serverIds(c, want), expected, { timeout: Math.max(2_000, end - Date.now()), code, message });
-    grid = await apply();
-    if (!expected(grid)) throw new SfUiError(code, message(grid), { seen: grid });
+    seen = await apply();
+    if (!expected(seen.grid)) throw new SfUiError(code, message(seen.grid), { seen: seen.grid });
   }
   // A grid still loading is empty too: the status line must count no rows beside it.
   if (noRow) await until(() => statusOf(c), (x) => !x.items, { timeout, code: 'SEARCH_NOT_APPLIED', message: (x) => `${what} has no row on the server, and the status line still counts ${x.items}` });
   const box = await searchOf(c);
   if (box !== String(text)) throw new SfUiError('SEARCH_NOT_APPLIED', `the search box holds "${box}", not "${text}"`, { text, box });
   const { items, more } = await statusOf(c);
-  return { text, ...(noRow && { noRow }), items, ...(more && { more }), rows: grid.length };
+  return { text, ...(noRow && { noRow }), items, ...(more && { more }), ...rowsOut(seen) };
 }
 
 // The grid's rows whose name cell holds that link: found again at each use, so a re-render does not lose the row.
@@ -167,6 +232,17 @@ function rowsNamed(c, row) {
   return nav.isId(row) && /\d/.test(row) ? named.or(rowsWith(c, (cell) => cell.locator(`a[href*="/${row}"]`))) : named;
 }
 const idIn = async (line) => idOf(await line.getByRole('rowheader').getByRole('link').first().getAttribute('href'));
+
+// Every data row, and every card, though it has no name link or cannot be moved.
+const rowsDrawn = (c, grid = c.grid) => grid.getByRole('row').filter({ hasNot: c.s.page.getByRole('columnheader') }).count();
+const cardsDrawn = (c) => c.main.getByRole('listitem').filter({ has: c.s.page.locator('a[href*="/lightning/r/"]') }).count();
+// What a miss must say when the page counts more rows than it drew, or gives no count: the row can be one the user
+// scrolls to.
+async function undrawn(c, n, what, next) {
+  const { items, more } = await loadedOf(c).catch(() => ({ items: null })); // the miss is the answer, with or without a count
+  if (items === null) return `; the page drew ${n} ${what} and gives no count of them all: ${next}`;
+  return more || items > n ? `; the page drew ${n} of ${items}${more ? '+' : ''} ${what}: ${next}` : '';
+}
 
 // The one row of that name or Id, and its record id. Refused with the candidates: the rows of that name, or else those
 // that only hold the text.
@@ -184,8 +260,9 @@ async function rowOf(c, row, timeout = 10_000) {
     const link = line.getByRole('rowheader').getByRole('link').first();
     if (await link.count()) candidates.push({ recordId: await idIn(line), name: (await link.textContent()).trim(), row: act.cut((await line.innerText()).replace(/\s+/g, ' ').trim(), 120) });
   }
+  const part = n ? '' : await undrawn(c, await rowsDrawn(c), 'rows', 'search for it, or sf_hover the last one to draw more');
   throw new SfUiError(n ? 'AMBIGUOUS_ROW' : 'ROW_NOT_FOUND', n ? `${n} rows are named "${row}": give the record Id`
-    : `no row is named "${row}"${candidates.length ? '; the candidates only hold the text: give the full name or the record Id' : ''}`, { row, candidates,
+    : `no row ${part && 'drawn '}is named "${row}"${part}${candidates.length ? '; the candidates only hold the text: give the full name or the record Id' : ''}`, { row, candidates,
     ...(!candidates.length && { near: await act.near(row, (re) => c.grid.getByRole('row').filter({ hasText: re })), snapshot: await act.snapshot(c.grid) }) });
 }
 const tick = (line) => act.click(line, { role: 'checkbox', name: /^/ }); // named by position ("Select Item 2"): any name
@@ -566,7 +643,6 @@ async function filter(s, { field, operator, value, timeout = 15_000 }) {
     await act.fill(pop, { name: 'Value', value });
     await act.click(pop, { name: 'Save' });
   });
-  await act.click(c.main, { name: 'Save' });
   return { ...(await filtered(c, field, operator, value, before + 1, timeout)), ...(reloaded && { reloaded }) };
 }
 
@@ -586,18 +662,22 @@ async function removeFilter(s, { field, operator, value, timeout = 15_000 }) {
     reloaded = await filtersPanel(c);
     await act.click(c.main, { name: `Remove filter: "${field} ${operator} ${value}"` });
   });
-  await act.click(c.main, { name: 'Save' });
   return { ...(await filtered(c, field, operator, value, before - 1, timeout)), ...(reloaded && { reloaded }) };
 }
 
-// Second signals for a filter change: the saved list-info, then the rows the server lists under it.
+// The panel's Save, then second signals for the change: the saved list-info, then the rows the server lists under it.
 async function filtered(c, field, operator, value, n, timeout) {
-  const info = await confirmFilters(c, field, operator, value, n, timeout);
+  const end = Date.now() + timeout;
+  const wait = { left: () => Math.max(1, end - Date.now()), code: 'LIST_MISMATCH', what: 'the filtered list' };
+  const loaded = await reload(c, () => act.click(c.main, { name: 'Save' }), wait);
+  const info = await confirmFilters(c, field, operator, value, n, wait.left());
   const want = { sortBy: sortOf(c), searchTerm: await termOf(c) };
-  // The grid can keep its old rows after the panel's Save until its Refresh (replay 1 in 6): one Refresh on a mismatch.
-  if (!same(await gridIds(c), await serverIds(c, want))) await act.click(c.main, { name: 'Refresh' });
-  const { grid } = await confirmRows({ ...c, info }, { ...want, timeout, what: 'the filtered list' });
-  return { field, value, filters: (info.filteredByInfo || []).length, rows: grid.length };
+  // The Save reloads the grid, but can leave its old rows until a Refresh (replay 1 in 6): one Refresh when they do not
+  // agree, or no reload was seen, since old rows can begin as the filtered ones do.
+  const now = await compare(c, await serverIds(c, want));
+  if (!(loaded ? agrees(now) : same(now.grid, now.server))) await reload(c, () => act.click(c.main, { name: 'Refresh' }), wait);
+  const seen = await confirmRows({ ...c, info }, { ...want, timeout: wait.left(), what: 'the filtered list' });
+  return { field, value, filters: (info.filteredByInfo || []).length, ...rowsOut(seen) };
 }
 
 // What each display shows once it renders, with rows or none (nav.displays).
@@ -649,7 +729,9 @@ async function move(s, { row, to, timeout = 15_000 }) {
   await act.click(c.main, { name: 'Refresh' });
   await card.first().waitFor({ timeout }).catch(() => {}); // a miss is counted below
   const n = await card.count();
-  if (n !== 1) throw new SfUiError(n ? 'AMBIGUOUS_ROW' : 'ROW_NOT_FOUND', `${n} Kanban cards are named "${row}" (a card is named in full)`, { row, snapshot: await act.snapshot(c.main) });
+  // Kanban drops a search, and the Refresh above drops the cards a scroll drew: only the sort order reaches further.
+  const part = n ? '' : await undrawn(c, await cardsDrawn(c), 'cards', 'sort the Table so that it comes first');
+  if (n !== 1) throw new SfUiError(n ? 'AMBIGUOUS_ROW' : 'ROW_NOT_FOUND', `${n} Kanban cards ${part && 'drawn '}are named "${row}" (a card is named in full)${part}`, { row, snapshot: await act.snapshot(c.main) });
   const recordId = idOf(await card.getByRole('link').first().getAttribute('href'));
   const picklists = await picklistsOf(c);
   const before = await readPicklists(c, recordId, picklists);
@@ -681,7 +763,13 @@ async function move(s, { row, to, timeout = 15_000 }) {
 async function open(s, { row, timeout = 30_000 }) {
   await display(s, { display: 'Split View', timeout });
   const pane = nav.splitPane(s.page); // in main or not by app
-  const recordId = idOf(await (await act.resolve(pane, { row, partRow: true, role: 'link', timeout: 10_000 })).getAttribute('href'));
+  const link = await act.resolve(pane, { row, partRow: true, role: 'link', timeout: Math.min(10_000, timeout) }).catch(async (e) => {
+    // The pane draws 50 rows and the next ones on a scroll.
+    const hint = async (c) => undrawn(c, await rowsDrawn(c, pane), 'rows', 'sf_hover the last one to draw more');
+    if (e.code === 'ROW_NOT_FOUND') await context(s).then(hint).then((h) => { e.message += h; }, (x) => { e.evidence = { ...e.evidence, hintUnread: x.message }; });
+    throw e;
+  });
+  const recordId = idOf(await link.getAttribute('href'));
   await act.click(pane, { row, partRow: true, role: 'link', timeout: 10_000 });
   await confirmSplit(s, recordId, timeout);
   return { recordId, url: s.page.url() };

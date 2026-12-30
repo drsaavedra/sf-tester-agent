@@ -490,7 +490,16 @@ test('open finds the split view row through act.resolve: no row ROW_NOT_FOUND, t
   const s = await page(t, `<div role="main">${STATUS}<h3>No record selected</h3></div><table role="grid" aria-label="${nav.SPLIT}">${r('probe 1')}${r('probe 10')}</table>`);
   await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`);
   await assert.rejects(list.ACTIONS.open[0](s, { row: 'probe 1', timeout: 500 }), { code: 'AMBIGUOUS_ROW' });
-  await assert.rejects(list.ACTIONS.open[0](s, { row: 'nobody', timeout: 500 }), { code: 'ROW_NOT_FOUND' });
+  const miss = (re) => (e) => e.code === 'ROW_NOT_FOUND' && re.test(e.message);
+  await assert.rejects(list.ACTIONS.open[0](s, { row: 'nobody', timeout: 500 }), miss(/rows contain "nobody"$/));
+  await s.page.evaluate(() => { document.querySelector('[role=status]').textContent = '50+ items'; });
+  await assert.rejects(list.ACTIONS.open[0](s, { row: 'nobody', timeout: 500 }), miss(/rows contain "nobody"; the page drew 2 of 50\+ rows: sf_hover the last one/));
+  await s.page.evaluate(() => { document.querySelector('[role=status]').textContent = '3 items'; document.querySelector('table').insertAdjacentHTML('afterbegin', '<thead><tr><th role="columnheader">Name</th></tr></thead>'); });
+  await assert.rejects(list.ACTIONS.open[0](s, { row: 'nobody', timeout: 500 }), miss(/the page drew 2 of 3 rows/), 'a header row is not a row drawn');
+  let infos = 0;
+  stub(t, async () => { if ((infos += 1) > 1) throw Object.assign(new Error('API_ERROR 503'), { code: 'API_ERROR' }); return INFO; });
+  await assert.rejects(list.ACTIONS.open[0](s, { row: 'nobody', timeout: 500 }), (e) => miss(/rows contain "nobody"$/)(e) && e.evidence.hintUnread === 'API_ERROR 503' && !!e.evidence.snapshot, 'the miss outlives a hint that fails');
+  stub(t);
   // It writes nothing, so a text in the row is enough: the link is pressed, and no record page follows here.
   await s.page.evaluate(() => document.querySelectorAll('a').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); window.hit = a.textContent; })));
   await assert.rejects(list.ACTIONS.open[0](s, { row: 'be 10', timeout: 500 }), { code: 'RECORD_NOT_SHOWN' });
@@ -1427,4 +1436,166 @@ test('sf_open_list with a list view named never reads the overrides, whatever th
   const s = await page(t, CUSTOM);
   await assert.rejects(nav.openList(s, 'ns__Thing__c', 'All', { timeout: 6_000 }), (e) => e.name === 'TimeoutError');
   assert.equal(asked.length, 0);
+});
+
+// A list of n records at the size measured on an org: the server's page holds 50, the page draws 22 rows of 38 px in a
+// 598 px scroller and the next 22 on a scroll to its end. rows: the ids drawn; more: false draws no more; spacer: px of blank.
+const idAt = (i) => `a03${String(i).padStart(12, '0')}AAA`;
+const upTo = (n) => Array.from({ length: n }, (_, i) => idAt(i + 1));
+const longList = async (t, { n = 68, rows = upTo(22), status = n > 50 ? '50+ items' : `${n} items`, more = true, spacer = 0, box = true, extra = '' } = {}) => {
+  stub(t, async (_s, p) => (p.startsWith('/ui-api/list-records') ? { records: upTo(Math.min(n, 50)).map((id) => ({ id })) } : INFO));
+  const s = await page(t, `<div role="main"><div role="status" aria-label="All">${status}</div>${extra}<button onclick="window.refreshes = (window.refreshes || 0) + 1">Refresh</button><input type="search" aria-label="Search this list...">
+<div id="view" style="height:598px;overflow-y:auto"><table role="grid" aria-label="All" style="border-spacing:0"><thead style="position:sticky;top:0"><tr><th role="columnheader" aria-label="Kind" aria-sort="none" id="h">
+<button onclick="document.getElementById('h').setAttribute('aria-sort', 'ascending')">Sort by: Kind</button></th><td>${box ? `<input type="checkbox" aria-label="Select ${Math.min(n, 50)} items">` : ''}</td></tr></thead><tbody></tbody></table><div style="height:${spacer}px"></div></div></div>
+<script>const all = ${JSON.stringify(upTo(n))}; const view = document.getElementById('view');
+const draw = (ids) => { document.querySelector('tbody').innerHTML = ids.map((id) => '<tr style="height:38px"><th role="rowheader"><a href="/lightning/r/SfUiProbe__c/' + id + '/view">probe ' + Number(id.slice(3, 15)) + '</a></th><td><input type="checkbox" aria-label="Select Item" onclick="tick()"></td></tr>').join(''); };
+const tick = () => { document.querySelector('[role=status]').textContent = document.querySelectorAll('tbody :checked').length + ' items selected'; };
+let shown = ${JSON.stringify(rows)}; draw(shown);
+if (${more}) view.onscroll = () => { if (view.scrollTop + view.clientHeight >= view.scrollHeight - 1) draw(shown = all.slice(0, shown.length + 22)); };</script>`);
+  await s.page.route(/aura\?/, async (r) => { if (/never/.test(r.request().url())) return; if (/slow/.test(r.request().url())) await new Promise((ok) => { setTimeout(ok, 1_200); }); await r.fulfill({ body: '{}' }); });
+  await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`);
+  // As Lightning asks for a list's records: the rows are drawn once the answer is there.
+  await s.page.evaluate(() => { window.ask = (searchTerm) => fetch('/aura?slow&aura.ListUi.postListRecordsByName=1', { method: 'POST', body: new URLSearchParams({ message: JSON.stringify({ params: { searchTerm } }) }) }).then(() => { window.reloaded = true; draw(shown); }); });
+  return s;
+};
+const sortLong = (s) => list.ACTIONS.sort[0](s, { column: 'Kind', timeout: 1_000 });
+const mismatch = (why) => (e) => e.code === 'LIST_MISMATCH' && why.test(e.message);
+
+test('sort passes a list longer than the rows drawn, and says how many of the server\'s rows it checked', { timeout: 60_000 }, async (t) => {
+  const s = await longList(t);
+  assert.deepEqual(await sortLong(s), { column: 'Kind', field: 'Kind__c', direction: 'ascending', rows: 22, serverRows: 50 });
+  await s.page.evaluate(() => { document.getElementById('view').scrollTop = 1e6; });
+  await s.page.getByText('probe 44', { exact: true }).waitFor();
+  assert.deepEqual([(await sortLong(s)).rows, (await sortLong(s)).serverRows], [44, 50], 'after one scroll');
+  const mid = await longList(t, { n: 32 });
+  assert.deepEqual([(await sortLong(mid)).rows, (await sortLong(mid)).serverRows], [22, 32]);
+});
+
+test('sort fails a long list whose drawn rows are out of order or lack one', { timeout: 30_000 }, async (t) => {
+  const rows = upTo(22);
+  await assert.rejects(sortLong(await longList(t, { rows: [...rows.slice(0, 20), rows[21], rows[20]] })), mismatch(/22 rows on the page, 50 from the server; row 21 differs/));
+  await assert.rejects(sortLong(await longList(t, { rows: upTo(23).filter((id) => id !== idAt(5)) })), mismatch(/row 5 differs/));
+});
+
+test('sort fails a long list that drew too few rows: none, a part of the view, or no more at the end of the scroll', { timeout: 30_000 }, async (t) => {
+  await assert.rejects(sortLong(await longList(t, { rows: [] })), mismatch(/0 rows on the page, 50 from the server; the list did not draw the rest/));
+  await assert.rejects(sortLong(await longList(t, { rows: upTo(8), spacer: 900 })), mismatch(/the list did not draw the rest/), 'blank below row 8, though it scrolls');
+  const stuck = await longList(t, { more: false });
+  await stuck.page.evaluate(() => { document.getElementById('view').scrollTop = 1e6; });
+  await assert.rejects(sortLong(stuck), mismatch(/22 rows on the page, 50 from the server; the list did not draw the rest/));
+});
+
+test('sort fails a long list whose status line does not count the rows not drawn', { timeout: 30_000 }, async (t) => {
+  await assert.rejects(sortLong(await longList(t, { status: '22 items' })), mismatch(/the page counts 22\)/));
+  await assert.rejects(sortLong(await longList(t, { n: 32, status: '50+ items' })), mismatch(/the page counts 50\+\)/), 'rows of a wider list');
+});
+
+test('a status line gone during the wait is read again: the sort passes once it is back, and ends LIST_MISMATCH when it is not', { timeout: 60_000 }, async (t) => {
+  const back = await longList(t);
+  await back.page.evaluate(() => { const st = document.querySelector('[role=status]'); const main = st.parentElement; st.remove(); setTimeout(() => main.prepend(st), 2_000); });
+  assert.equal((await list.ACTIONS.sort[0](back, { column: 'Kind', timeout: 6_000 })).rows, 22);
+  await back.page.evaluate(() => document.querySelector('[role=status]').remove());
+  await assert.rejects(list.ACTIONS.sort[0](back, { column: 'Kind', timeout: 2_500 }), mismatch(/the page gives no count/));
+  await back.page.evaluate(() => document.querySelector('[role=main]').insertAdjacentHTML('afterbegin', '<div role="status" aria-label="All">50+ items</div>'.repeat(2)));
+  await assert.rejects(sortLong(back), /strict mode violation/, 'only a timeout means no count');
+});
+
+// With rows ticked the status line counts those only; the header's checkbox still counts every row loaded.
+test('a ticked row does not hide the count of a long list, and a result says when the count was hidden', { timeout: 60_000 }, async (t) => {
+  const status = '1 item selected';
+  const ticked = await sortLong(await longList(t, { status }));
+  assert.deepEqual([ticked.rows, ticked.serverRows, ticked.countHidden], [22, 50, undefined]);
+  const wide = await longList(t, { n: 32, status });
+  await wide.page.evaluate(() => document.querySelector('thead input').setAttribute('aria-label', 'Select 50 items'));
+  await assert.rejects(sortLong(wide), mismatch(/the page counts 50\+\)/), 'rows of a wider list');
+  assert.equal((await sortLong(await longList(t, { status, box: false }))).countHidden, true);
+});
+
+test('select of a drawn row and then one not drawn says that the second may not be drawn', { timeout: 60_000 }, async (t) => {
+  const both = (s) => list.ACTIONS.select[0](s, { rows: ['probe 1', 'probe 30'], timeout: 1_000 });
+  await assert.rejects(both(await longList(t, { n: 32 })), (e) => e.code === 'ROW_NOT_FOUND' && /no row drawn is named "probe 30"; the page drew 22 of 32 rows/.test(e.message));
+  await assert.rejects(both(await longList(t, { rows: upTo(50).filter((id) => id !== idAt(30)).concat(idAt(51)) })), (e) => /the page drew 50 of 50\+ rows/.test(e.message), 'the whole first page is drawn, and there is more');
+  await assert.rejects(both(await longList(t, { n: 32, box: false })), (e) => e.code === 'ROW_NOT_FOUND' && /no row drawn is named "probe 30"; the page drew 22 rows and gives no count of them all: search/.test(e.message));
+});
+
+test('search passes a result longer than the rows drawn and fails one out of order', { timeout: 30_000 }, async (t) => {
+  assert.deepEqual(await searchList(await longList(t)), { text: 'probe', items: 50, more: true, rows: 22, serverRows: 50 });
+  await assert.rejects(searchList(await longList(t, { rows: upTo(22).reverse() })), (e) => e.code === 'SEARCH_NOT_APPLIED' && /row 1 differs/.test(e.message));
+});
+
+test('a row the page has not drawn is not reported as absent from the list', { timeout: 60_000 }, async (t) => {
+  const select = (s, row) => list.ACTIONS.select[0](s, { rows: [row], timeout: 500 });
+  const missed = (re) => (e) => e.code === 'ROW_NOT_FOUND' && re.test(e.message);
+  await assert.rejects(select(await longList(t, { n: 32 }), 'probe 30'), missed(/no row drawn is named "probe 30"; the page drew 22 of 32 rows: search for it, or sf_hover the last one/));
+  await assert.rejects(select(await longList(t), 'probe 60'), missed(/drew 22 of 50\+ rows/));
+  await assert.rejects(select(await longList(t, { n: 22 }), 'probe 30'), missed(/no row is named "probe 30"$/), 'every row is drawn');
+  await assert.rejects(select(await longList(t, { status: '' }), 'probe 60'), missed(/no row drawn is named "probe 60"; the page drew 22 rows and gives no count of them all: search/), 'a blank status line');
+  const noLink = await longList(t, { n: 5, rows: upTo(5) });
+  await noLink.page.evaluate(() => document.querySelector('tbody a').replaceWith('no link'));
+  await assert.rejects(select(noLink, 'probe 30'), missed(/no row is named "probe 30"$/), 'a row with no name link is drawn too');
+  const board = async (status, more = '') => { const s = await page(t, `<div role="main"><div role="status" aria-label="All">${status}</div><button>Refresh</button><h2>Fruit (2)</h2><ul><li><a href="/lightning/r/${ID}/view">probe 1</a><button>Change column for probe 1.</button></li>${more}</ul></div>`); await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`); return s; };
+  await assert.rejects(list.ACTIONS.move[0](await board('2 items'), { row: 'probe 2', to: 'x', timeout: 500 }), missed(/0 Kanban cards drawn are named "probe 2".*drew 1 of 2 cards: sort the Table/));
+  await assert.rejects(list.ACTIONS.move[0](await board('1 item'), { row: 'probe 2', to: 'x', timeout: 500 }), missed(/0 Kanban cards are named "probe 2" \(a card is named in full\)$/));
+  const fixed = await board('2 items', `<li><a href="/lightning/r/${ID2}/view">probe 2</a></li>`);
+  await assert.rejects(list.ACTIONS.move[0](fixed, { row: 'probe 2', to: 'x', timeout: 500 }), missed(/\(a card is named in full\)$/), 'a card that cannot be moved is drawn too');
+});
+
+// The grid keeps its old rows after the panel's Save, and the first 22 are the filtered list's too: only Refresh shows that.
+test('filter and removeFilter on a long list wait for the reload of the Save, else of one Refresh, though the old rows drawn begin as the new ones do', { timeout: 60_000 }, async (t) => {
+  const option = (x) => `<div role="option" tabindex="0">${x}</div>`;
+  const panel = `<button aria-pressed="true">Filters</button><button onclick="document.querySelector('[role=dialog]').hidden = false">Add Filter</button>
+<button onclick="window.touched = true">Remove filter: "Kind equals x"</button><button onclick="window.saved = window.touched">Save</button>
+<div role="dialog" aria-label="Edit Filter" hidden><div role="combobox" tabindex="0" aria-label="Field">Kind</div>${option('Kind')}<div role="combobox" tabindex="0" aria-label="Operator">equals</div>${option('equals')}
+<input aria-label="Value"><button onclick="window.touched = true; this.parentElement.hidden = true">Save</button></div>`;
+  for (const action of ['filter', 'removeFilter']) {
+    const s = await longList(t, { extra: panel });
+    const KIND = [{ label: 'Kind', operator: 'Equals', operandLabels: ['x'] }];
+    stub(t, async (_s, p) => {
+      const saved = Boolean(await s.page.evaluate(() => window.saved));
+      if (p.startsWith('/ui-api/list-records')) return { records: [...upTo(22), ...upTo(90).slice(40, 68)].map((id) => ({ id })) };
+      return { ...INFO, filteredByInfo: saved === (action === 'filter') ? KIND : [] };
+    });
+    // As on an org, the Save asks for the records and is answered 1.2 s later; quiet leaves that to the Refresh.
+    const asks = (text) => s.page.evaluate((b) => [...document.querySelectorAll('button')].filter((x) => x.textContent === b && !x.closest('[role=dialog]'))[0].addEventListener('click', () => { if (window.asker === b) setTimeout(() => ask(''), 300); }), text);
+    await asks('Save');
+    await asks('Refresh');
+    for (const [asker, refreshes] of [['Save', undefined], ['Refresh', 1]]) {
+      await s.page.evaluate((x) => { window.asker = x; window.saved = window.touched = window.reloaded = false; }, asker);
+      const r = await list.ACTIONS[action][0](s, { field: 'Kind', operator: 'equals', value: 'x', timeout: 8_000 });
+      assert.deepEqual([action, asker, r.rows, r.serverRows, ...(await s.page.evaluate(() => [window.refreshes, window.reloaded]))], [action, asker, 22, 50, refreshes, true]);
+    }
+    if (action === 'removeFilter') {
+      await s.page.evaluate(() => { window.asker = 'Save'; window.ask = () => fetch('/aura?never&aura.ListUi.postListRecordsByName=1', { method: 'POST', body: new URLSearchParams({ message: '' }) }); window.saved = window.touched = false; });
+      await assert.rejects(list.ACTIONS.removeFilter[0](s, { field: 'Kind', operator: 'equals', value: 'x', timeout: 2_000 }), (e) => e.code === 'LIST_MISMATCH' && /did not finish loading/.test(e.message));
+    }
+  }
+});
+
+test('search on a long list waits for its reload, though the old rows drawn begin as the found ones do', { timeout: 30_000 }, async (t) => {
+  const s = await longList(t);
+  stub(t, async (_s, p) => (p.startsWith('/ui-api/list-records') ? { records: [...upTo(22), ...upTo(90).slice(40, 68)].map((id) => ({ id })) } : INFO));
+  await s.page.evaluate(() => document.querySelector('input[type=search]').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    fetch('/aura?aura.ListUi.postListRecordsByName=1', { method: 'POST', body: new URLSearchParams({ message: '{"searchTerm":"older"}' }) }); // the Refresh's own, still under way
+    if (window.asks !== false) setTimeout(() => ask(e.target.value), 100);
+  }));
+  const search = (text) => list.ACTIONS.search[0](s, { text, timeout: 5_000 });
+  const r = await search('probe "5"');
+  assert.deepEqual([r.rows, r.serverRows, await s.page.evaluate(() => window.reloaded)], [22, 50, true]);
+  await s.page.evaluate(() => { window.asks = false; });
+  assert.equal((await search('probe "5"')).rows, 22, 'a search the page answers from its cache asks for nothing');
+});
+
+test('a row that is not there is ROW_NOT_FOUND though the count beside it cannot be read', { timeout: 30_000 }, async (t) => {
+  const s = await longList(t);
+  await s.page.evaluate(() => { setTimeout(() => document.querySelector('[role=status]').insertAdjacentHTML('afterend', '<div role="status" aria-label="All">twice</div>'), 200); });
+  await assert.rejects(list.ACTIONS.select[0](s, { rows: ['nobody'], timeout: 500 }), (e) => e.code === 'ROW_NOT_FOUND' && /gives no count of them all/.test(e.message));
+});
+
+// On an org the grid and its links sit in shadow roots, the scroller outside them.
+test('sort reads a long list whose grid is in a shadow root', { timeout: 30_000 }, async (t) => {
+  const s = await longList(t);
+  await s.page.evaluate(() => { const table = document.querySelector('table'); const host = document.createElement('div'); table.replaceWith(host); host.attachShadow({ mode: 'open' }).append(table);
+    window.sorted = () => table.querySelector('#h').setAttribute('aria-sort', 'ascending'); table.querySelector('#h button').setAttribute('onclick', 'sorted()'); });
+  assert.deepEqual([(await sortLong(s)).rows, (await sortLong(s)).serverRows], [22, 50]);
 });

@@ -1268,7 +1268,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `INVALID_VALUE` | 7 | `api.js`, `form.js` | q holds a lone surrogate, which no URL can carry |
 | `KANBAN_NOT_SET` | 1 | `list.js` | this list has no Kanban grouping for this user: set a Group By in the list's Kanban Settings (Salesforce asks for it the first time a user shows the list as Kanban, and keeps it per user) |
 | `LIST_EMPTY` | 1 | `list.js` | the list {c.info.label} has no rows |
-| `LIST_MISMATCH` | 1 | `list.js` | {what} does not show what the server lists ({x.grid.length} rows on the page, {x.server.length} from the server) |
+| `LIST_MISMATCH` | 2 | `list.js` | {what} does not show what the server lists ({x.grid.length} rows on the page, {x.server.length} from the server; {differs(x)}) |
 | `LIST_UNAVAILABLE` | 7 | `nav.js` | {what} did not load |
 | `LOCATOR_TIMEOUT` | 1 | `form.js` | {field.label}: {e.message} |
 | `LOGIN_AS_DISABLED` | 1 | `session.js` | tick "Administrators Can Log in as Any User" in Setup > Login Access Policies |
@@ -1356,6 +1356,12 @@ Some codes have cases that their message in the table does not show:
   `ROW_STILL_SHOWN` is `delete`, when the row stays.
 - `ROW_NOT_FOUND` and `AMBIGUOUS_ROW` from `sf_list`: a `row` is the full name of the record or its Id. A part of a name finds no row. `move` takes only the full name of the card.
   `candidates` in the evidence gives the Id and the name of each row that has the name or holds the text, to a maximum of 10. `open` also takes a part of the text.
+  If the message says that the page drew only some of the rows, or that it gives no count of them, the record can be in the list. Search for the row, or use `sf_hover` on
+  the last row to draw more. For `move`, sort the Table so that the card comes first, because Kanban does not keep a search.
+  A second record of the same name that the page did not draw gives no `AMBIGUOUS_ROW` (L44 in `docs/known-limits.md`). Give the record Id, but not to `move` or `open`: they take only a text.
+- `rows` in an `sf_list` result is the number of drawn rows, to a maximum of 50. Lightning draws the next rows when the user scrolls.
+  `sort`, `search`, `filter` and `removeFilter` do a check of these rows only. They add `serverRows`, the number of rows in the first page
+  of the server (maximum 50), when it is more than `rows`. `countHidden` shows that ticked rows hid the number of rows in the list, thus that number had no check.
 - `ROW_NOT_FOUND` from `sf_click`, `sf_fill`, `sf_hover`, `sf_on_top` and `sf_measure`: `row` is the full text of a cell, or of cells side by
   side. Thus "BK-1" does not find BK-10. `rows` in the evidence lists the rows that hold the text only as a part of a cell, with the text as the page shows it.
 - `VALUE_NOT_SET` for a number, from `sf_set_fields` and from the `edit` and `massEdit` actions of `sf_list`: give the number with a point, for
