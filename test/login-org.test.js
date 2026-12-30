@@ -61,6 +61,7 @@ test('the weekly run replays the org routes only, and with no secret it fails an
   const job = (name) => yml.match(new RegExp(`^  ${name}:\\n[\\s\\S]*?(?=^  \\S|(?![\\s\\S]))`, 'm'))[0];
   assert.ok(/^on:\n(?: {2,}.*\n)*? {2}schedule:\n {4}- cron: '0 16 \* \* 0'\n/m.test(yml), 'the weekly run is off');
   assert.match(job('npm-tests'), /github\.event_name != 'schedule' &&/);
+  assert.match(job('replay-routes'), /\n {4}if: >-\n {6}!cancelled\(\) && github\.event_name != 'push'\n {6}&& \(github\.event_name != 'pull_request' \|\| /, 'a schedule reaches the replay');
   assert.doesNotMatch(job('replay-routes'), /schedule'|secrets\.\w+ *[!=]=|continue-on-error/, 'nothing skips the replay on a schedule');
   const r = login(t, { reply: '', url: '' });
   assert.deepEqual([r.status, r.shown.startsWith('Set the SF_TESTER_VALIDATION_AUTH_URL secret')], [1, true], r.shown);

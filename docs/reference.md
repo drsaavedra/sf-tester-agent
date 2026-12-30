@@ -863,7 +863,8 @@ which it does not pass `--side-effects` for, and then runs the fixture's Apex te
 After the replay, the workflow compares the release with the component list in `test/fixture-components/manifest.md`:
 
 - `list-components.js` reads the component reference, the Salesforce Help sitemap, and the page types and quick action
-  types of the org. It fails, and names each component that has no row. It also fails when a source gives no component.
+  types of the org. It fails, and names each component that has no row. It also fails when a source gives no component,
+  fewer than a whole answer holds, or a line of a shape that it does not know.
   No API lists the components of the App Builder and Flow Builder palettes. The script prints these surfaces as
   `NOT CHECKED`: compare them by hand. The documentation can be behind the release of the org.
 - `replayed-rows.js` prints the rows whose route passed, failed or did not run. It also prints the number of driven rows

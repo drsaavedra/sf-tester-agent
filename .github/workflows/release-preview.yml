@@ -56,7 +56,8 @@ jobs:
           if-no-files-found: ignore
       # After the replay, so that a new component fails the run by its name and does not stop the routes.
       - name: Name each component of the release that the manifest has no row for
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        # It reads only the org, so a fixture that the release broke does not stop it.
+        if: ${{ !cancelled() && steps.create.outcome == 'success' }}
         run: node test/fixture-components/list-components.js --org preview
       # Only a row whose note names a route is driven again; the step prints how many are not.
       - name: Say which manifest rows the replay covered

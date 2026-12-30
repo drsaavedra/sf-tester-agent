@@ -4,7 +4,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { check, rows } = require('./fixture-components/list-components');
+const { check, rows, LEAST } = require('./fixture-components/list-components');
 
 const GUIDE = 'https://developer.salesforce.com/docs/platform/lightning-component-reference/guide';
 const ARTICLE = 'https://help.salesforce.com/s/articleView?id=platform.flow_ref_elements_screencmp';
@@ -44,13 +44,13 @@ const ROWS = {
 };
 const manifest = ({ without = [] } = {}) => `# M\n\n| row | tool | id | group | doc URL | note | tested |\n|---|---|---|---|---|---|---|\n${Object.entries(ROWS).filter(([k]) => !without.includes(k)).map(([, r]) => r).join('\n')}\n`;
 
-async function run(text = manifest(), { answers = {}, types = {} } = {}) {
+async function run(text = manifest(), { answers = {}, types = {}, least = [3, 2, 2, 2, 2] } = {}) {
   const lines = [];
   const all = { ...ANSWERS, ...answers };
   const failed = await check(text, {
     read: async (url) => all[url] ?? assert.fail(`${url} answered 404`),
     describe: async (s) => ({ fields: [{ name: 'Type', picklistValues: ({ ...TYPES, ...types })[s].map((value) => ({ value, active: true })) }] }),
-  }, (l) => lines.push(l));
+  }, (l) => lines.push(l), least);
   return { failed, lines, out: lines.join('\n') };
 }
 
@@ -95,6 +95,31 @@ test('a surface with an empty or a failed answer fails', async () => {
     const r = await run(undefined, { answers });
     assert.equal(r.failed, 1, why);
     assert.ok(r.lines.includes(`FAIL Flow screen components: checked 0, ${why}`), r.out);
+  }
+});
+
+test('a source that was cut short fails, though each component in it has a row', async () => {
+  const r = await run(undefined, { least: LEAST });
+  assert.equal(r.failed, 5, r.out);
+  assert.match(r.out, /^FAIL Flow screen components: checked 2, 0 with no row; a whole answer holds at least 62$/m);
+});
+
+test('a line or an article of another shape fails its surface and is named', async () => {
+  const [index] = Object.keys(ANSWERS);
+  for (const l of [`- [New](${GUIDE}/lightning-new.html)`, `- [New](${GUIDE}/lightning-new.md#x)`, `* [New](${GUIDE}/lightning-new.md)`, `  - [New](${GUIDE}/lightning-new.md)`]) {
+    const r = await run(undefined, { answers: { [index]: `${INDEX}${l}\n` } });
+    assert.equal(r.failed, 2, l);
+    assert.ok(r.lines.includes(`FAIL LWC base components and modules: checked 0, the index has a line of another shape: ${l.trim()}`), r.out);
+  }
+  for (const id of ['platform.flow_ref_elements_screen_component_new', 'platform.flow_ref_elements_screencmp-new', 'platform.flow_ref_elements_screen_cmp_new']) {
+    const r = await run(undefined, { answers: { [PAGE(2)]: map(id) } });
+    assert.ok(r.lines.includes(`FAIL Flow screen components: checked 0, Help has an article of another shape: ${id}`), r.out);
+  }
+});
+
+test('a new type is not taken for an old one by a word in a row', async () => {
+  for (const [s, names] of [['FlexiPage', ['Page', 'App', 'Enhanced']], ['QuickActionDefinition', ['Record', 'quick', 'screen']]]) {
+    for (const name of names) assert.match((await run(undefined, { types: { [s]: [...TYPES[s], name] } })).out, new RegExp(`NO ROW: ${name},`), name);
   }
 });
 
