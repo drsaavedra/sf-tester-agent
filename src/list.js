@@ -321,6 +321,12 @@ const saveErrors = async (c) => [
 const editorOf = (c, column) => c.s.page.getByRole('dialog', { name: `Edit ${column}`, exact: true });
 async function fillCell(c, { line, column, field, value, n = 1 }) {
   const editor = editorOf(c, column);
+  // A list of several record types, among others, has no pencil in any row, and its header button says why.
+  const lock = c.main.getByRole('button', { name: /^Inline Edit is disabled/ });
+  if ((await lock.count()) && !(await line.getByRole('button', { name: `Edit ${column}`, exact: true }).count())) {
+    const [says] = /Inline Edit is disabled[^"]*/.exec(await act.ariaOf(lock.first(), { timeout: 2_000 })) ?? ['Inline Edit is disabled']; // its name: the title says only Edit List
+    throw new SfUiError('LIST_LOCKED', `no cell of this list can be edited in place; the list says: ${says}`, { column, says });
+  }
   await closing(c.s, editor, async () => {
     await act.click(line, { name: `Edit ${column}` });
     await editor.waitFor({ timeout: 10_000 });

@@ -626,6 +626,26 @@ const deApi = (s, dataType) => async (_s, p) => {
   return { fields: { Count__c: { value: !w ? 1 : dataType === 'Double' ? Number(w[1]) : w[0], displayValue: null } } };
 };
 
+// A list of two record types draws no pencil, and a button in its header says why (scratch org, 2026-12-30).
+test('edit on a locked list is LIST_LOCKED with the list\'s own words, and a lock beside a pencil is none', { timeout: 30_000 }, async (t) => {
+  let reads = -99; // the server holds 1 until the last run's second read
+  stub(t, async (_s, p) => (p.startsWith('/ui-api/list-info') ? COUNT : { fields: { Count__c: { value: (reads += 1) < 2 ? 1 : 5, displayValue: null } } }));
+  const lock = '<button title="Edit List"><span class="slds-assistive-text">Inline Edit is disabled. To edit, filter by one record type.</span></button>';
+  const pencil = /<button onclick="[^"]*">Edit Count<\/button>/;
+  const run = async (html) => {
+    const s = await page(t, html);
+    await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`);
+    return list.ACTIONS.edit[0](s, { row: 'probe one', column: 'Count', value: 5, timeout: 2_000 });
+  };
+  const locked = EDIT.replace('<table', `${lock}<table`);
+  const start = Date.now();
+  await assert.rejects(run(locked.replace(pencil, '')), (e) => e.code === 'LIST_LOCKED' && /the list says: Inline Edit is disabled\. To edit, filter by one record type\.$/.test(e.message));
+  assert.ok(Date.now() - start < 9_000, 'at once, with no wait for a pencil');
+  await assert.rejects(run(EDIT.replace(pencil, '')), { code: 'NOT_FOUND' }, 'control: no pencil and no lock');
+  reads = 0;
+  assert.equal((await run(locked)).value, '5');
+});
+
 test('edit types a number in the user\'s own format, and a text cell as given', { timeout: 30_000 }, async (t) => {
   for (const [dataType, typed] of [['Double', '1500,5'], ['String', '1500.5']]) {
     const s = await page(t, EDIT_DE());
