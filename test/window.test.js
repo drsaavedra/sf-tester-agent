@@ -39,6 +39,17 @@ test('a link to a new window puts every tool in it, and its own Close button goe
   assert.equal(await heading(call), 'First');
 });
 
+test('a step in a dialog says when none is open, takes the time sf_wait gives, and finds one that opens late', { timeout: 90_000 }, async (t) => {
+  const call = await server(t);
+  const [none, ms] = await timed(() => call('sf_wait', { text: 'Go late', inModal: true, timeoutMs: 1_000 }));
+  assert.deepEqual([none.code, none.message], ['NO_DIALOG', 'NO_DIALOG: no dialog is open, and none opened within 1 s: open it first, or look on the page without inModal']);
+  assert.ok(ms < 10_000, `${ms} ms`);
+  assert.equal((await call('sf_wait', { text: 'Go late', inModal: true, timeoutMs: 0 })).message, 'NO_DIALOG: no dialog is open: open it first, or look on the page without inModal');
+  await call('sf_click', { name: 'Late dialog' });
+  assert.equal((await call('sf_click', { name: 'Go late', inModal: true })).ok, true);
+  assert.equal((await call('sf_wait', { text: 'Not in it', inModal: true, timeoutMs: 500 })).code, 'TIMEOUT', 'control: a dialog without the text');
+});
+
 test('settle waits for a window that says it is closed before Playwright hears it', async () => {
   const page = (url, says) => { let closed = false; return { url: () => url, isClosed: () => closed, evaluate: async () => says, waitForEvent: async () => { closed = true; } }; };
   const [first, second] = [page('first', false), page('second', true)];
@@ -293,7 +304,7 @@ test('an error of a tool that closed the window itself keeps its own code', { ti
   const recordId = '001000000000001';
   await call('sf_click', { recordId, role: 'link', name: 'Open second' });
   const r = await call('sf_click', { recordId, name: 'Quiet soon' }); // disabled, on the record under the window
-  assert.deepEqual([r.code, /Call log/.test(r.message), r.evidence?.windowClosed], ['LOCATOR_TIMEOUT', true, ['http://org.test/second']], JSON.stringify(r));
+  assert.deepEqual([r.code, r.evidence?.windowClosed], ['CONTROL_DISABLED', ['http://org.test/second']], JSON.stringify(r));
   for (const [id, message] of [['closes it', /has been closed/], ['has a bug', /a bug/]]) {
     await call('sf_click', { recordId, role: 'link', name: 'Open second' });
     const own = await call('sf_actions', { recordId: id });
@@ -350,6 +361,24 @@ test('a scenario that ends after its window closed itself is judged on the page 
   const { route } = await call('sf_scenario', { end: 'Goes on', result: 'PASS' });
   assert.notEqual(route?.reason ?? 'none', 'NO_ENTRY', JSON.stringify(route)); // the record page is still its entry
   assert.ok(route, 'a route was tried');
+});
+
+test('a wait in a dialog that had not opened yet, and passed when sent again, is saved with the time the page had', { timeout: 60_000 }, async (t) => {
+  const call = await server(t);
+  const catalogue = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-window-')), 'routes.json');
+  await call('sf_start', { org: 'stub', saveRoutes: true, catalogue });
+  await call('sf_scenario', { plan: [{ title: 'Late', kind: 'positive' }] });
+  await call('sf_scenario', { start: 'Late' });
+  await call('sf_open_tab', { tab: 'First' });
+  await call('sf_click', { name: 'Late dialog' });
+  const wait = (timeoutMs) => call('sf_wait', { text: 'Go late', inModal: true, timeoutMs });
+  assert.equal((await wait(500)).code, 'NO_DIALOG');
+  assert.equal((await wait(5_000)).ok, true);
+  const end = await call('sf_scenario', { end: 'Late', result: 'PASS' });
+  assert.equal(end.route?.saved, true, JSON.stringify(end));
+  const { combinations, candidates } = JSON.parse(fs.readFileSync(catalogue, 'utf8'));
+  const ms = [...combinations, ...candidates][0].route.find((x) => x.tool === 'sf_wait').args.timeoutMs;
+  assert.ok(ms >= 5_500, `the first wait's time counts: ${ms}`);
 });
 
 test('a click or a key that closed its own window is ok, and one sent to a closed window is not', { timeout: 30_000 }, async (t) => {
@@ -518,7 +547,7 @@ test('the user, the app and the API as the user are read on the first window, wh
 });
 
 test('a list step in a window leaves the console page under it held to the list it opened last', async () => {
-  const page = (born) => ({ evaluate: async () => ({ born, reload: false }) });
+  const page = (born) => ({ on: () => {}, evaluate: async () => ({ born, reload: false }) });
   const [console_, over] = [page(1), page(2)];
   const s = { page: console_ };
   await nav.hold(s, { title: 'Accounts All' });
@@ -535,4 +564,38 @@ test('an Apex call in a window is heard', { timeout: 30_000 }, async (t) => {
   assert.deepEqual(heard, ['requestfinished']);
   rec.stop();
   assert.deepEqual(heard, []);
+});
+
+test('a page opens though the one before it is still reloading', { timeout: 60_000 }, async (t) => {
+  const browser = await chromium.launch({ channel: session.browserChannel(), headless: true });
+  t.after(() => browser.close());
+  const context = await browser.newContext();
+  let asked = 0;
+  await context.route('**/*', async (r) => {
+    const { pathname } = new URL(r.request().url());
+    if (pathname === '/next') { asked += 1; await new Promise((ok) => { setTimeout(ok, 500); }); }
+    await r.fulfill({ contentType: 'text/html', body: `<h1>${pathname}</h1>` }).catch(() => {}); // a cancelled one takes no answer
+  });
+  const page = await context.newPage();
+  await page.goto('http://org.test/first');
+  await page.evaluate(() => { setTimeout(() => window.location.reload(), 150); });
+  await window.visit({ page }, 'http://org.test/next');
+  assert.equal(await page.locator('h1').innerText(), '/next');
+  assert.equal(asked, 2, 'the reload cancelled the first try');
+});
+
+test('a load that is cancelled every time ends coded, and any other failure at once', async () => {
+  let tries = 0;
+  const failing = (message) => ({ page: { url: () => 'http://org.test/now', waitForLoadState: async () => {}, goto: async () => { tries += 1; throw new Error(message); } } });
+  await assert.rejects(window.visit(failing('page.goto: net::ERR_ABORTED at x'), 'x'), (e) => e.code === 'PAGE_NOT_OPENED' && e.evidence.url === 'http://org.test/now' && /or the address gives no page/.test(e.message));
+  assert.equal(tries, 3);
+  await assert.rejects(window.visit(failing('page.goto: net::ERR_NAME_NOT_RESOLVED at x'), 'x'), /NAME_NOT_RESOLVED/);
+  assert.equal(tries, 4);
+});
+
+test('a tab whose page opens a dialog on load answers with that dialog', { timeout: 60_000 }, async (t) => {
+  const call = await server(t);
+  const r = await call('sf_open_tab', { tab: 'Greets' });
+  assert.match(r.snapshot ?? JSON.stringify(r), /dialog "New Order":\n\s*- button "Save"/);
+  assert.match((await call('sf_open_tab', { tab: 'First' })).snapshot, /^- main:/, 'a page with no dialog is still its main area');
 });

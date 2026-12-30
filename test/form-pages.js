@@ -1,6 +1,6 @@
 'use strict';
 
-// Local pages of Aura lookups that more than one form test file renders, measured on scratch orgs (see each note).
+// Local pages that more than one form test renders, measured on scratch orgs (see each note).
 // No org: a Task's Name is an Aura lookup (measured on sfui-s4-flow, 2026-11-12): its choice is a pill in a list
 // "Name - Current Selection: …", its listbox has no name, and its record rows are <a role=option> with no record id.
 const AURA_REMOVE = 'To remove the selected record, press Backspace or Del.';
@@ -28,4 +28,28 @@ const switcherLookup = (rows) => `<div role="dialog"><ul><li><span>Name</span>
     window.pill = (n) => { document.getElementById('rows').innerHTML = ''; document.querySelector('li').insertAdjacentHTML('beforeend', '<ul role="list" aria-label="Name - Current Selection: ' + n + '"><li><div>' + n + '</div></li></ul>'); };
   </script>`;
 
-module.exports = { AURA_REMOVE, auraLookup, auraRow, switcherLookup };
+// No org: a New form whose Save runs onSave, with the popover of a duplicate rule as measured. pop(name, text) draws it and
+// aria-hides the form, as over the New modal; with window.bare it does not, as over an inline edit or a console's New.
+const ALERT_ID = '001C100000XVXrEIAX';
+const underAlert = async (t, page) => {
+  const { form, api, nav } = require('..');
+  await page.route('https://x.lightning.force.com/**', (r) => r.fulfill({ contentType: 'text/html', body: '<main><button>New</button></main>' }));
+  t.mock.method(api, 'call', async (s, path) => (path.includes('/records/') ? { fields: { Name: { value: 'Stored' } } } : { createable: true, label: 'Account', recordTypeInfos: {}, fields: {} }));
+  t.mock.method(nav, 'openList', async () => {});
+  t.mock.method(require('../src/discover'), 'formModel', async () => ({ objectApiName: 'Account', fields: [] }));
+  const pops = `const edit = document.getElementById('edit');
+    window.pop = (name, text) => { if (!window.bare) edit.setAttribute('aria-hidden', 'true'); const d = document.createElement('div'); d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', name);
+      d.innerHTML = '<button>Close error dialog</button><h2>' + name + '</h2><p>' + text + '</p><a href="#">View Duplicates</a>'; d.style.cssText = 'position:fixed;bottom:60px;width:300px;background:#fff';
+      d.querySelector('button').onclick = () => { window.shutAt = Date.now(); d.remove(); edit.removeAttribute('aria-hidden'); if (window.again) { window.again -= 1; window.pop(name, text); } }; document.body.append(d); return d; };
+    window.land = () => history.pushState({}, '', '/lightning/r/Account/${ALERT_ID}/view');`;
+  return async (onSave) => {
+    await page.goto('https://x.lightning.force.com/lightning/o/Account/home');
+    await page.evaluate((js) => document.querySelector('button').addEventListener('click', () => {
+      document.body.insertAdjacentHTML('beforeend', '<div role="dialog" aria-modal="true" id="edit" aria-label="New Account" style="position:fixed;inset:0"><input aria-label="Name" value="Typed"><button id="save">Save</button></div>');
+      document.getElementById('save').addEventListener('click', new Function(js));
+    }), `${pops} ${onSave}`);
+    return form.createRecord({ page }, 'Account', { timeout: 3_000 });
+  };
+};
+
+module.exports = { AURA_REMOVE, auraLookup, auraRow, switcherLookup, ALERT_ID, underAlert };

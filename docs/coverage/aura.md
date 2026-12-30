@@ -1,10 +1,10 @@
 # Aura: what sf-tester can test
 
-- Break run sha: 87463b99d83930d28df8dfecc4809be3e3a27c6e
-- Break run date: 2026-11-14
-- Break run users: admin (all rows); Probe Breaker (115 of the 506 deployed rows); Probe Platform (50 of the 200 in fixture rows)
+- Break run sha: 87463b99d83930d28df8dfecc4809be3e3a27c6e; the rows left open after it: 0344da3 and the commits before it on the same branch
+- Break run date: 2026-11-14; the rows left open after it: 2026-12-30
+- Break run users: admin (all rows); Probe Breaker (115 of the 506 deployed rows); Probe Platform (50 of the 200 in fixture rows); on 2026-12-30 the admin, and Probe Breaker for a few rows
 
-120 driven, 45 seen, of 273 components.
+155 driven, 11 seen, of 273 components.
 
 Generated from `test/fixture-components/manifest.md`. A box is ticked only when a break run has driven the component with sf-tester's tools; `seen` means it was only seen on the page.
 
@@ -14,7 +14,7 @@ Generated from `test/fixture-components/manifest.md`. A box is ticked only when 
 |---|---|---|---|
 | [lightning:accordionSection](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-accordion-section) | [x] | deployed |  |
 | [lightning:accordion](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-accordion) | [x] | deployed |  |
-| [lightning:alert](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-alert) | [ ] | deployed |  |
+| [lightning:alert](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-alert) | [x] | deployed |  |
 | [lightning:avatar](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-avatar) | [x] | deployed |  |
 | [lightning:badge](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-badge) | [x] | deployed |  |
 | [lightning:breadcrumb](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-breadcrumb) | [x] | deployed |  |
@@ -22,19 +22,19 @@ Generated from `test/fixture-components/manifest.md`. A box is ticked only when 
 | [lightning:buttonGroup](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-button-group) | [x] | deployed |  |
 | [lightning:buttonIconStateful](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-button-icon-stateful) | [x] | deployed |  |
 | [lightning:buttonIcon](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-button-icon) | [x] | deployed |  |
-| [lightning:buttonMenu](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-button-menu) | [ ] | deployed |  |
+| [lightning:buttonMenu](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-button-menu) | [x] | deployed |  |
 | [lightning:buttonStateful](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-button-stateful) | [x] | deployed |  |
 | [lightning:button](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-button) | [x] | deployed |  |
 | [lightning:card](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-card) | [ ] | deployed |  |
-| [lightning:carouselImage](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-carousel-image) | [ ] | deployed |  |
-| [lightning:carousel](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-carousel) | [ ] | deployed |  |
+| [lightning:carouselImage](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-carousel-image) | [x] | deployed |  |
+| [lightning:carousel](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-carousel) | [x] | deployed |  |
 | [lightning:checkboxGroup](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-checkbox-group) | [x] | deployed |  |
 | [lightning:clickToDial](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-click-to-dial) | [ ] | deployed |  |
 | [lightning:combobox](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-combobox) | [x] | deployed |  |
-| [lightning:confirm](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-confirm) | [ ] | deployed |  |
+| [lightning:confirm](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-confirm) | [x] | deployed |  |
 | [lightning:container](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-container) | [x] | deployed |  |
 | [lightning:conversationToolkitAPI](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-conversation-toolkit-api) | [ ] | not UI | conversation API component, renders nothing |
-| [lightning:datatable](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-datatable) | [ ] | deployed |  |
+| [lightning:datatable](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-datatable) | [x] | deployed |  |
 | [lightning:dualListbox](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-dual-listbox) | [x] | deployed |  |
 | [lightning:dynamicIcon](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-dynamic-icon) | [x] | deployed |  |
 | [lightning:empApi](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-emp-api) | [ ] | not UI | data-only component (streaming API), renders nothing |
@@ -52,29 +52,29 @@ Generated from `test/fixture-components/manifest.md`. A box is ticked only when 
 | [lightning:formattedRichText](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-formatted-rich-text) | [x] | deployed |  |
 | [lightning:formattedText](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-formatted-text) | [x] | deployed |  |
 | [lightning:formattedTime](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-formatted-time) | [x] | deployed |  |
-| [lightning:formattedUrl](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-formatted-url) | [ ] | deployed |  |
+| [lightning:formattedUrl](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-formatted-url) | [x] | deployed |  |
 | [lightning:helptext](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-helptext) | [x] | deployed |  |
 | [lightning:icon](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-icon) | [x] | deployed |  |
-| [lightning:inputAddress](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-input-address) | [ ] | deployed |  |
+| [lightning:inputAddress](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-input-address) | [x] | deployed |  |
 | [lightning:inputField](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-input-field) | [x] | deployed |  |
-| [lightning:inputLocation](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-input-location) | [ ] | deployed |  |
-| [lightning:inputName](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-input-name) | [ ] | deployed |  |
-| [lightning:inputRichText](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-input-rich-text) | [ ] | deployed |  |
+| [lightning:inputLocation](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-input-location) | [x] | deployed |  |
+| [lightning:inputName](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-input-name) | [x] | deployed |  |
+| [lightning:inputRichText](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-input-rich-text) | [x] | deployed |  |
 | [lightning:input](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-input) | [x] | deployed |  |
-| [lightning:insertImageButton](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-insert-image-button) | [ ] | deployed |  |
+| [lightning:insertImageButton](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-insert-image-button) | [x] | deployed |  |
 | [lightning:layoutItem](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-layout-item) | [ ] | deployed |  |
 | [lightning:layout](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-layout) | [ ] | deployed |  |
-| [lightning:listView](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-list-view) | [ ] | deployed |  |
+| [lightning:listView](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-list-view) | [x] | deployed |  |
 | [lightning:map](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-map) | [x] | deployed |  |
 | [lightning:menuDivider](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-menu-divider) | [ ] | deployed |  |
-| [lightning:menuItem](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-menu-item) | [ ] | deployed |  |
+| [lightning:menuItem](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-menu-item) | [x] | deployed |  |
 | [lightning:menuSubheader](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-menu-subheader) | [ ] | deployed |  |
 | [lightning:messageChannel](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-message-channel) | [ ] | not UI | data-only component (Lightning Message Service), renders nothing |
 | [lightning:navigationItemAPI](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-navigation-item-api) | [ ] | not UI | API component, renders nothing |
 | [lightning:navigation](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-navigation) | [x] | deployed |  |
-| [lightning:notificationsLibrary](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-notifications-library) | [ ] | deployed |  |
+| [lightning:notificationsLibrary](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-notifications-library) | [x] | deployed |  |
 | [lightning:omniToolkitAPI](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-omni-toolkit-api) | [ ] | not UI | Omni-Channel API component, renders nothing |
-| [lightning:outputField](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-output-field) | [ ] | deployed |  |
+| [lightning:outputField](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-output-field) | [x] | deployed |  |
 | [lightning:overlayLibrary](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-overlay-library) | [x] | deployed |  |
 | [lightning:pageReferenceUtils](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-page-reference-utils) | [ ] | not UI | utility component, renders nothing |
 | [lightning:path](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-path) | [x] | deployed |  |
@@ -83,33 +83,33 @@ Generated from `test/fixture-components/manifest.md`. A box is ticked only when 
 | [lightning:pill](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-pill) | [x] | deployed |  |
 | [lightning:progressBar](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-progress-bar) | [x] | deployed |  |
 | [lightning:progressIndicator](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-progress-indicator) | [x] | deployed |  |
-| [lightning:progressRing](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-progress-ring) | [ ] | deployed |  |
-| [lightning:progressStep](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-progress-step) | [ ] | deployed |  |
+| [lightning:progressRing](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-progress-ring) | [x] | deployed |  |
+| [lightning:progressStep](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-progress-step) | [x] | deployed |  |
 | [lightning:prompt](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-prompt) | [x] | deployed |  |
 | [lightning:quickActionAPI](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-quick-action-api) | [ ] | not UI | API component, renders nothing |
 | [lightning:quipCard](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-quip-card) | [x] | deployed |  |
 | [lightning:radioGroup](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-radio-group) | [x] | deployed |  |
 | [lightning:recordEditForm](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-record-edit-form) | [x] | deployed |  |
 | [lightning:recordForm](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-record-form) | [x] | deployed |  |
-| [lightning:recordViewForm](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-record-view-form) | [ ] | deployed |  |
+| [lightning:recordViewForm](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-record-view-form) | [x] | deployed |  |
 | [lightning:relativeDateTime](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-relative-date-time) | [x] | deployed |  |
-| [lightning:select](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-select) | [ ] | deployed |  |
+| [lightning:select](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-select) | [x] | deployed |  |
 | [lightning:slider](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-slider) | [x] | deployed |  |
 | [lightning:spinner](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-spinner) | [x] | deployed |  |
 | [lightning:tab](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-tab) | [x] | deployed |  |
 | [lightning:tabset](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-tabset) | [x] | deployed |  |
-| [lightning:textarea](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-textarea) | [ ] | deployed |  |
-| [lightning:tile](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-tile) | [ ] | deployed |  |
+| [lightning:textarea](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-textarea) | [x] | deployed |  |
+| [lightning:tile](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-tile) | [x] | deployed |  |
 | [lightning:treeGrid](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-tree-grid) | [x] | deployed |  |
 | [lightning:tree](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-tree) | [x] | deployed |  |
 | [lightning:unsavedChanges](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-unsaved-changes) | [x] | deployed |  |
 | [lightning:utilityBarAPI](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-utility-bar-api) | [ ] | not UI | API component, renders nothing; the utility bar is rows A2-027 to A2-044 |
 | [lightning:verticalNavigationItemBadge](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-vertical-navigation-item-badge) | [x] | deployed |  |
-| [lightning:verticalNavigationItemIcon](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-vertical-navigation-item-icon) | [ ] | deployed |  |
-| [lightning:verticalNavigationItem](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-vertical-navigation-item) | [ ] | deployed |  |
+| [lightning:verticalNavigationItemIcon](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-vertical-navigation-item-icon) | [x] | deployed |  |
+| [lightning:verticalNavigationItem](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-vertical-navigation-item) | [x] | deployed |  |
 | [lightning:verticalNavigationOverflow](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-vertical-navigation-overflow) | [x] | deployed |  |
 | [lightning:verticalNavigationSection](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-vertical-navigation-section) | [ ] | deployed |  |
-| [lightning:verticalNavigation](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-vertical-navigation) | [ ] | deployed |  |
+| [lightning:verticalNavigation](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-vertical-navigation) | [x] | deployed |  |
 | [lightning:workspaceAPI](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-workspace-api) | [ ] | not UI | API component, renders nothing; the console tabs it drives are rows A2-017 to A2-025 |
 
 ## aura: lightning events
@@ -130,7 +130,7 @@ Generated from `test/fixture-components/manifest.md`. A box is ticked only when 
 | [lightning:omniChannelWorkDeclined](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-omni-channel-work-declined) | [ ] | not UI | event: Omni-Channel, conversation or workspace tab notice, renders nothing |
 | [lightning:omniChannelWorkFlagUpdated](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-omni-channel-work-flag-updated) | [ ] | not UI | event: Omni-Channel, conversation or workspace tab notice, renders nothing |
 | [lightning:omniChannelWorkloadChanged](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-omni-channel-workload-changed) | [ ] | not UI | event: Omni-Channel, conversation or workspace tab notice, renders nothing |
-| [lightning:openFiles](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-open-files) | [ ] | deployed |  |
+| [lightning:openFiles](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-open-files) | [x] | deployed |  |
 | [lightning:sendChatterExtensionPayload](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-send-chatter-extension-payload) | [ ] | not UI | event: framework or app event, renders nothing |
 | [lightning:tabClosed](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-tab-closed) | [ ] | not UI | event: Omni-Channel, conversation or workspace tab notice, renders nothing |
 | [lightning:tabCreated](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/aura-tab-created) | [ ] | not UI | event: Omni-Channel, conversation or workspace tab notice, renders nothing |
@@ -176,16 +176,16 @@ Generated from `test/fixture-components/manifest.md`. A box is ticked only when 
 | [ui:inputRadio](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/ui-input-radio) | [x] | deployed |  |
 | [ui:inputRichText](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/ui-input-rich-text) | [ ] | deployed |  |
 | [ui:inputSecret](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/ui-input-secret) | [x] | deployed |  |
-| [ui:inputSelectOption](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/ui-input-select-option) | [ ] | deployed |  |
-| [ui:inputSelect](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/ui-input-select) | [ ] | deployed |  |
+| [ui:inputSelectOption](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/ui-input-select-option) | [x] | deployed |  |
+| [ui:inputSelect](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/ui-input-select) | [x] | deployed |  |
 | [ui:inputTextArea](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/ui-input-text-area) | [x] | deployed |  |
 | [ui:inputText](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/ui-input-text) | [x] | deployed |  |
 | [ui:inputURL](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/ui-input-url) | [x] | deployed |  |
 | [ui:menuItemSeparator](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/ui-menu-item-separator) | [x] | deployed |  |
-| [ui:menuItem](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/ui-menu-item) | [ ] | deployed |  |
+| [ui:menuItem](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/ui-menu-item) | [x] | deployed |  |
 | [ui:menuList](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/ui-menu-list) | [x] | deployed |  |
 | [ui:menuTriggerLink](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/ui-menu-trigger-link) | [x] | deployed |  |
-| [ui:menuTrigger](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/ui-menu-trigger) | [ ] | deployed |  |
+| [ui:menuTrigger](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/ui-menu-trigger) | [x] | deployed |  |
 | [ui:menu](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/ui-menu) | [x] | deployed |  |
 | [ui:message](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/ui-message) | [x] | deployed |  |
 | [ui:outputCheckbox](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/ui-output-checkbox) | [x] | deployed |  |
@@ -231,14 +231,14 @@ Generated from `test/fixture-components/manifest.md`. A box is ticked only when 
 | Component | Can be tested | In the fixture | Note |
 |---|---|---|---|
 | [force:closeQuickAction](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/force-close-quick-action) | [x] | deployed |  |
-| [force:createRecord](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/force-create-record) | [ ] | deployed |  |
-| [force:editRecord](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/force-edit-record) | [ ] | deployed |  |
+| [force:createRecord](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/force-create-record) | [x] | deployed |  |
+| [force:editRecord](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/force-edit-record) | [x] | deployed |  |
 | [force:navigateHome](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/force-navigate-home) | [x] | deployed |  |
 | [force:navigateToComponent](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/force-navigate-to-component) | [x] | deployed |  |
 | [force:navigateToList](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/force-navigate-to-list) | [x] | deployed |  |
 | [force:navigateToObjectHome](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/force-navigate-to-object-home) | [x] | deployed |  |
 | [force:navigateToRelatedList](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/force-navigate-to-related-list) | [x] | deployed |  |
-| [force:navigateToSObject](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/force-navigate-to-sobject) | [ ] | deployed |  |
+| [force:navigateToSObject](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/force-navigate-to-sobject) | [x] | deployed |  |
 | [force:navigateToURL](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/force-navigate-to-url) | [x] | deployed |  |
 | [force:recordSaveSuccess](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/force-record-save-success) | [ ] | not UI | event: a notice after a save, changes nothing a user sees |
 | [force:recordSave](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/force-record-save) | [x] | deployed |  |
@@ -261,7 +261,7 @@ Generated from `test/fixture-components/manifest.md`. A box is ticked only when 
 |---|---|---|---|
 | [forceChatter:feed](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/forceChatter-feed) | [x] | deployed |  |
 | [forceChatter:fullFeed](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/forceChatter-full-feed) | [x] | deployed |  |
-| [forceChatter:publisher](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/forceChatter-publisher) | [ ] | deployed |  |
+| [forceChatter:publisher](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/forceChatter-publisher) | [x] | deployed |  |
 
 ## aura: forceChatter events
 
@@ -388,7 +388,7 @@ Generated from `test/fixture-components/manifest.md`. A box is ticked only when 
 | Component | Can be tested | In the fixture | Note |
 |---|---|---|---|
 | An Aura component in a Visualforce page with Lightning Out ($Lightning.use) | [x] | deployed |  |
-| A standalone Aura app (.app) opened by its URL | [ ] | deployed |  |
+| A standalone Aura app (.app) opened by its URL | [x] | deployed |  |
 
 ## aura: lightningsnapin (Embedded Service)
 

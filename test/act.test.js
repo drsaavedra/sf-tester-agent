@@ -9,6 +9,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { session, act, modal, api, lwc, nav, AT } = require('..');
 const { auth, env, skip, record, probe, account, stamp, localPage, startSession } = require('./helpers');
+const windows = require('../src/window');
 
 test('act', { skip, timeout: 300_000 }, async (t) => {
   const s = await startSession(t, auth(env.org));
@@ -285,6 +286,33 @@ const dropdowns = `<main>
   }
 </script>`;
 const dropdownPage = async (t) => { const page = await localPage(t); await page.goto(`data:text/html,${encodeURIComponent(dropdowns)}`); return page; };
+
+// A lightning-input of type number is a spinbutton: a fill by name alone waited 10 s and named no reason (2026-12-30).
+test('fill with no role types into a number box or a search box, no org', { timeout: 60_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.setContent('<label>Meetings <input type="number"></label><label>Find <input type="search"></label><label>Both <input id="n" type="number"></label><label>Both <input id="t"></label>');
+  const start = Date.now();
+  await act.fill(page, { name: 'Meetings', value: '5' });
+  await act.fill(page, { name: 'Find', value: 'x' });
+  assert.ok(Date.now() - start < 3_000, `no wait for a textbox first: ${Date.now() - start} ms`);
+  assert.deepEqual([await page.getByLabel('Meetings').inputValue(), await page.getByLabel('Find').inputValue()], ['5', 'x']);
+  await act.fill(page, { name: 'Both', value: '7' }); // control: a textbox of that name goes first
+  assert.deepEqual([await page.locator('#t').inputValue(), await page.locator('#n').inputValue()], ['7', '']);
+  await assert.rejects(act.fill(page, { name: 'Meetings', value: '6', role: 'textbox', timeout: 500 }), { code: 'NOT_FOUND' }); // control: a role given is that role
+  await assert.rejects(act.fill(page, { name: 'Nope', value: '6', timeout: 500 }), { code: 'NOT_FOUND', message: /^NOT_FOUND: 0 textboxs, spinbuttons, searchboxs named "Nope"/ });
+  await assert.rejects(act.fill(page, { name: 'Meeting', value: '6', timeout: 500 }), (e) => e.code === 'NOT_FOUND' && JSON.stringify(e.evidence.near).includes('Meetings'));
+});
+
+test('fill with no role types into a cell that is itself the box, no org', { timeout: 60_000 }, async (t) => {
+  const page = await localPage(t);
+  for (const type of ['text', 'number']) {
+    await page.setContent(`<div role="grid"><div role="row"><div role="columnheader">Item</div><div role="columnheader">Qty</div></div><div role="row"><div role="cell">Pen</div><input type="${type}" aria-label="Qty"></div></div>`);
+    const start = Date.now();
+    await act.fill(page, { name: 'Qty', row: 'Pen', column: 'Qty', value: '4' });
+    assert.ok(Date.now() - start < 3_000, `${type}: ${Date.now() - start} ms`);
+    assert.equal(await page.locator('input').inputValue(), '4');
+  }
+});
 
 test('fill picks an option on a combobox button', { timeout: 30_000 }, async (t) => {
   const page = await dropdownPage(t);
@@ -786,6 +814,60 @@ test('a dialog replaced after its target was found, or while its header loads, i
   });
 });
 
+test('a miss in a list that drew only some of its rows says so, and one in a list drawn whole does not, no org', { timeout: 60_000 }, async (t) => {
+  const page = await localPage(t);
+  const list = (status) => `<main><div role="status">${status} • </div><table role="grid"><tr><th role="columnheader">Name</th></tr>
+    <tr><td><a href="#">One</a></td></tr><tr><td><a href="#">Two</a></td></tr></table><button>New</button></main>`;
+  const missed = (aim) => act.click(page.locator('main'), { ...aim, timeout: 300 }).then(() => 'clicked', (e) => `${e.code} ${/drew [^:]*/.exec(e.message)?.[0] ?? 'no hint'}`);
+  await page.setContent(list('50+ items'));
+  assert.equal(await missed({ role: 'link', name: 'Forty' }), 'NOT_FOUND drew 2 of 50+ rows');
+  assert.equal(await missed({ row: 'Forty', role: 'link' }), 'ROW_NOT_FOUND drew 2 of 50+ rows');
+  assert.equal(await missed({ name: 'Save' }), 'NOT_FOUND no hint', 'a button is not in a row that is to come');
+  await page.setContent(list('30 items'));
+  assert.equal(await missed({ text: 'Forty' }), 'NOT_FOUND drew 2 of 30 rows');
+  await page.setContent(list('3 items selected'));
+  assert.equal(await missed({ role: 'link', name: 'Forty' }), 'NOT_FOUND no hint', 'the ticked rows are not the size of the list');
+  await page.setContent('<main><div role="status">3 items • </div><ul><li><a href="#">A</a></li><li><a href="#">B</a></li><li><a href="#">C</a></li></ul></main>');
+  assert.equal(await missed({ role: 'link', name: 'Forty' }), 'NOT_FOUND no hint', 'cards are no rows');
+  await page.setContent(list('2 items'));
+  assert.equal(await missed({ role: 'link', name: 'Forty' }), 'NOT_FOUND no hint');
+  assert.equal(await missed({ row: 'Forty', role: 'link' }), 'ROW_NOT_FOUND no hint');
+});
+
+test('a 1 px checkbox with its drawn box beside it and no label is clicked there, no org', { timeout: 60_000 }, async (t) => {
+  const page = await localPage(t);
+  // As the Recycle Bin and the Add Products picker draw one.
+  const html = (cls, on = '') => `<div style="position:relative;width:24px;height:24px" onclick="${on}"><input id="c" type="checkbox" aria-label="Select item 1" style="position:absolute;width:1px;height:1px;margin:0">
+    <span class="${cls}" style="position:relative;z-index:1;display:block;width:24px;height:24px" onclick="document.getElementById('c').checked ^= 1"></span></div>`;
+  await page.setContent(html('slds-checkbox--faux slds-checkbox_faux'));
+  await act.click(page, { role: 'checkbox', name: 'Select item 1', timeout: 1_500 });
+  assert.equal(await page.locator('#c').isChecked(), true);
+  // One the page ticks a moment later is a click; one it does nothing with is none.
+  const press = () => act.click(page, { role: 'checkbox', name: 'Select item 1', timeout: 1_500 }).then(() => 'ok', (e) => `${e.code} ${/still \w+/.exec(e.message)}`);
+  const act_ = "document.getElementById('c').checked ^= 1";
+  await page.setContent(html('slds-checkbox_faux').replace(act_, `setTimeout(() => { ${act_}; }, 400)`));
+  assert.equal(await press(), 'ok');
+  await page.setContent(html('slds-checkbox_faux').replace(act_, ''));
+  assert.equal(await press(), 'CLICK_MISSED still unticked');
+  await assert.rejects(act.click(page, { role: 'checkbox', name: 'Select item 1' }), /read it again before another press, which would undo/);
+  const dialog = '<div role="dialog" aria-label="NAME" style="position:fixed;top:60px">Sure?</div>';
+  const asks = `document.body.insertAdjacentHTML('beforeend', '${dialog.replaceAll('"', '&quot;').replace('NAME', 'Confirm')}')`;
+  for (const [how, does] of [['ticks it at 1.5 s', `setTimeout(() => { ${act_}; }, 1500)`], ['asks first', asks], ['goes on', "location.hash = 'next'"],
+    ['says why not', "window.dispatchEvent(new CustomEvent('force:showToast', { detail: { title: 'Full' } }))"]]) {
+    await page.unrouteAll();
+    await page.route('http://org.test/', (r) => r.fulfill({ contentType: 'text/html', body: html('slds-checkbox_faux').replace(act_, does) }));
+    await page.goto('http://org.test/');
+    assert.equal(await press(), 'ok', how);
+  }
+  await page.setContent(html('slds-checkbox_faux').replace(act_, '') + dialog.replace('NAME', 'Before'));
+  assert.equal(await press(), 'CLICK_MISSED still unticked', 'control: a dialog that showed before is no answer');
+  await page.setContent(html('slds-radio_faux').replace(act_, '').replace('type="checkbox"', 'type="radio" checked'));
+  await act.click(page, { role: 'radio', name: 'Select item 1', timeout: 1_500 }); // chosen already: a press changes nothing
+  await page.setContent(html('spinner'));
+  await assert.rejects(act.click(page, { role: 'checkbox', name: 'Select item 1', timeout: 1_000 }), { name: 'TimeoutError' });
+  assert.equal(await page.locator('#c').isChecked(), false);
+});
+
 test('a checkbox under the box its own label draws is clicked there, and one under another layer is refused, no org', { timeout: 30_000 }, async (t) => {
   const { localPage } = require('./helpers');
   const page = await localPage(t);
@@ -802,7 +884,7 @@ test('a checkbox under the box its own label draws is clicked there, and one und
   assert.equal(await page.locator('#c').isChecked(), true);
   // A disabled one is refused, as a user finds it.
   await page.setContent(html('').replace('type="checkbox"', 'type="checkbox" disabled'));
-  await assert.rejects(act.click(page, { role: 'checkbox', name: 'My task', timeout: 1_000 }), { name: 'TimeoutError' });
+  await assert.rejects(act.click(page, { role: 'checkbox', name: 'My task', timeout: 1_000 }), { code: 'CONTROL_DISABLED' });
   // A component that takes the press on the label and passes none to the input: no CLICK_MISSED.
   await page.setContent(html(''));
   await page.evaluate(() => { document.querySelector('label').addEventListener('click', (e) => { e.preventDefault(); document.body.dataset.taken = 1; }); });
@@ -919,6 +1001,21 @@ const jump = (page) => page.evaluate(() => {
   for (const n of document.querySelectorAll('.aura')) for (const k of ['parentNode', 'parentElement']) Object.defineProperty(n, k, { get: () => document.body });
 });
 
+test('a click says what it opened beside a dialog or a menu that a patched parentElement skips, no org', { timeout: 60_000 }, async (t) => {
+  const page = await localPage(t);
+  const menu = (name, item) => `<div role="menu" aria-label="${name}" style="position:absolute;top:200px"><button role="menuitem">${item}</button></div>`;
+  for (const cls of ['', 'aura']) for (const [what, open, hidden] of [['dialog', '<div role="dialog" aria-label="Edit">Fields</div>', '<div role="dialog" style="display:none"></div>'], ['menu', menu('Old', 'Old item'), '<div role="menu" style="display:none"></div>']]) {
+    await t.test(`${what}, ${cls || 'control: no patch'}`, async () => {
+      await page.setContent(`<main><button aria-haspopup="menu" aria-expanded="false" onclick="setTimeout(() => document.body.insertAdjacentHTML('beforeend', document.querySelector('template').innerHTML), 500)">More</button>
+        <div><div class="${cls}">${open}</div></div></main>${hidden}<template>${menu('New', 'New item')}</template>`);
+      await jump(page);
+      const { opened } = await act.click(page.locator('main'), { name: 'More' });
+      assert.match(String(opened), /New item/);
+      assert.doesNotMatch(String(opened), /Old item/);
+    });
+  }
+});
+
 test('modal.find sees the hidden box over a dialog that a patched parentElement skips, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   for (const cls of ['', 'aura']) await t.test(cls || 'control: no patch', async () => {
@@ -926,6 +1023,53 @@ test('modal.find sees the hidden box over a dialog that a patched parentElement 
     await jump(page);
     assert.equal((await modal.find({ page }, { timeout: 2_000 })).hiddenBy, '<div class="viewport">');
   });
+});
+
+test('modal.find takes the modal that a patched parentElement skips, beside another dialog, no org', { timeout: 60_000 }, async (t) => {
+  const page = await localPage(t);
+  const other = { hidden: '<div role="dialog" aria-label="Panel" style="display:none"></div>', shown: '<div role="dialog" aria-label="Panel">Notes</div>', native: '<dialog open aria-label="Panel">Notes</dialog>' };
+  for (const role of ['dialog', 'alertdialog']) for (const [how, panel] of Object.entries(other)) for (const cls of ['', 'aura']) await t.test(`${role}, ${how}, ${cls || 'control: no patch'}`, async () => {
+    await page.setContent(`<main><div><div class="${cls}"><div role="${role}" aria-modal="true" aria-label="Edit"><input aria-label="Name"></div></div></div></main>${panel}`);
+    await jump(page);
+    // Its own end: the fault was a loop with none.
+    const found = await Promise.race([modal.find({ page }, { timeout: 2_000 }), new Promise((ok) => { setTimeout(ok, 5_000, null); })]);
+    assert.ok(found, 'no answer in 5 s');
+    assert.equal(await found.getAttribute('aria-label'), 'Edit');
+  });
+  await page.setContent('<main></main><dialog open aria-label="Native">Notes</dialog>');
+  assert.equal(await (await modal.find({ page }, { timeout: 2_000 })).getAttribute('aria-label'), 'Native');
+});
+
+test('modal.find ends when a dialog shows and cannot be read, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.setContent('<div role="dialog" aria-label="Edit"><input aria-label="Name"></div>');
+  const held = await modal.find({ page }, { timeout: 5_000 });
+  // The wait answers at once, so a busy machine does not turn the fault into a wait that found no dialog.
+  const locators = Object.getPrototypeOf(page.locator('a'));
+  t.mock.method(locators, 'waitFor', async () => {});
+  let misses = 1;
+  const read = locators.evaluateAll;
+  const unread = t.mock.method(locators, 'evaluateAll', function (...a) { return misses-- > 0 ? new Promise((ok) => { setTimeout(ok, 20, null); }) : read.apply(this, a); });
+  assert.equal(await held.newer(), null, 'one lost read is made again, with no time left too');
+  misses = Infinity;
+  const ended = await Promise.race([modal.find({ page }, { timeout: 500 }).catch((e) => e), new Promise((ok) => { setTimeout(ok, 5_000, 'still looking after 5 s'); })]);
+  unread.mock.restore(); // ends a loop that has no end of its own
+  assert.equal(ended.name, 'TimeoutError', String(ended));
+  assert.match(ended.message, /a dialog shows, but it could not be read within 0.5 s/);
+});
+
+test('modal.find takes the later of two dialogs when the earlier is in a shadow root, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const box = (label) => `<div role="dialog" aria-modal="true" aria-label="${label}"><input aria-label="Name"></div>`;
+  for (const [light, last] of [[`<x-f></x-f><main>${box('Light')}</main>`, 'Light'], [`<main>${box('Light')}</main><x-f></x-f>`, 'Shadow']]) {
+    await page.setContent(light);
+    await page.evaluate((html) => { document.querySelector('x-f').attachShadow({ mode: 'open' }).innerHTML = html; }, box('Shadow'));
+    assert.equal(await (await modal.find({ page }, { timeout: 2_000 })).getAttribute('aria-label'), last);
+  }
+  // One slotted into another: the inner one is the newer.
+  await page.setContent(`<x-f>${box('Inner')}</x-f>`);
+  await page.evaluate(() => { document.querySelector('x-f').attachShadow({ mode: 'open' }).innerHTML = '<div role="dialog" aria-modal="true" aria-label="Outer">Outer <slot></slot></div>'; });
+  assert.equal(await (await modal.find({ page }, { timeout: 2_000 })).getAttribute('aria-label'), 'Inner');
 });
 
 test('modal.find sees a hidden box in the shadow root a dialog is slotted into, or around the root it is in, no org', { timeout: 30_000 }, async (t) => {
@@ -1020,7 +1164,7 @@ test('a near match that goes stale or a list that throws leaves the miss NOT_FOU
   const page = await localPage(t);
   await page.goto(`data:text/html,${encodeURIComponent('<main><button class="gone">Report one</button><button>Save</button></main>')}`);
   const main = page.locator('main');
-  const scope = (list) => ({ ariaSnapshot: (o) => main.ariaSnapshot(o), getByRole: (r, o) => {
+  const scope = (list) => ({ ariaSnapshot: () => {}, locator: (css) => main.locator(css), getByRole: (r, o) => {
     const l = main.getByRole(r, o);
     if (o.name instanceof RegExp) { const all = l.all.bind(l); l.all = () => list(all); }
     return l;
@@ -1539,6 +1683,86 @@ test('waitFor any returns the first condition that holds, and toasts', { timeout
     const e = await act.waitFor(p.locator('body'), { text: 'not here', timeout: 300 }).then(() => null, (x) => x);
     assert.deepEqual([e?.code, Object.keys(e.evidence)], ['TIMEOUT', ['text', 'gone', 'timeout', 'snapshot']]);
   });
+});
+
+// No org: a chart draws its bars as svg shapes with no role, name or text, two of them the same but for their place.
+test('hover by selector reaches an svg bar with no name', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.setContent(`<svg width="200" height="100"><rect class="bar" x="10" y="20" width="30" height="80"></rect><rect class="bar" x="60" y="40" width="30" height="60"></rect></svg><p></p>
+    <script>document.querySelectorAll('.bar').forEach((b, i) => b.addEventListener('mouseenter', () => { document.querySelector('p').textContent = 'Bar ' + (i + 1); }));</script>`);
+  await act.hover(page, { selector: '.bar', nth: 2, timeout: 2_000 });
+  assert.equal(await page.locator('p').innerText(), 'Bar 2');
+  await assert.rejects(act.hover(page, { selector: '.bar', timeout: 300 }), (e) => e.code === 'AMBIGUOUS' && e.evidence.count === 2 && /give nth/.test(e.message));
+  await assert.rejects(act.hover(page, { selector: '.bar', nth: 3, timeout: 300 }), (e) => e.code === 'NOT_FOUND' && /no number 3/.test(e.message));
+  await assert.rejects(act.hover(page, { selector: '.none', timeout: 300 }), { code: 'NOT_FOUND' });
+  await assert.rejects(act.hover(page, { selector: '.bar', name: 'Go', timeout: 300 }), { code: 'BAD_ARGS' });
+});
+
+// No org: a chart lays one clear shape over a column of bars and opens its tooltip from that; a layer that is not the chart's refuses.
+test('hover by selector goes through the chart\'s own clear shape, not a layer over the chart', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.setContent(`<svg width="200" height="100"><rect class="bar" x="10" y="20" width="30" height="80"></rect><path class="arc" d="M100 90 A40 40 0 0 1 180 90 L170 90 A30 30 0 0 0 110 90 Z"></path><rect class="hit" x="0" y="0" width="200" height="100" fill="transparent"></rect></svg><p></p>
+    <script>document.querySelector('.hit').addEventListener('mousemove', (e) => { document.querySelector('p').textContent = 'At ' + Math.round(e.offsetX); });</script>`);
+  await act.hover(page, { selector: '.bar', timeout: 1_000 });
+  assert.match(await page.locator('p').innerText(), /^At \d+/);
+  await assert.rejects(act.hover(page, { selector: '.arc', timeout: 500 }), (e) => e.code === 'TARGET_COVERED', 'the centre of an arc is not on it');
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div role="dialog" aria-label="New Order" style="position:fixed;inset:0"></div>'));
+  await assert.rejects(act.hover(page, { selector: '.bar', timeout: 500 }), (e) => e.code === 'TARGET_COVERED' && e.evidence.over === 'the dialog "New Order"');
+});
+
+test('hover by selector stops at a shape of the chart that shows, and goes over one below it, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const over = async (before, after) => {
+    await page.setContent(`<svg width="300" height="200" onmouseover="document.title = event.target.id">${before}<rect class="bar" x="20" y="20" width="60" height="100" fill="blue" pointer-events="none"></rect>${after}</svg>`);
+    return act.hover(page, { selector: '.bar', timeout: 500 }).then(() => page.title(), (e) => `${e.code} ${/id="(\w+)"/.exec(e.evidence.over)?.[1]}`);
+  };
+  const rect = (id, more) => `<rect id="${id}" width="200" height="110" ${more}></rect>`;
+  assert.equal(await over('', rect('other', 'fill="red"')), 'TARGET_COVERED other');
+  assert.equal(await over('', `${rect('other', 'fill="red"')}${rect('hit', 'fill="transparent"')}`), 'TARGET_COVERED hit', 'a solid one under a clear one');
+  assert.equal(await over('', '<path id="line" d="M0 70H200" fill="none" stroke="red" stroke-width="120"></path>'), 'TARGET_COVERED line', 'the line of another series');
+  assert.equal(await over(rect('plot', 'fill="white"'), ''), 'plot', 'the plot behind the bar');
+  for (const clear of ['fill="none" pointer-events="all"', 'fill="red" fill-opacity="0"', 'fill="red" opacity="0"', 'fill="rgba(1, 2, 3, 0)"', ...['stroke-opacity="0"', 'stroke-width="0"', 'opacity="0"'].map((x) => `fill="transparent" stroke="red" ${x}`)]) assert.equal(await over('', rect('hit', clear)), 'hit', clear);
+});
+
+test('hover by selector goes past a value label to a part of the bar that shows, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const over = async (after) => {
+    await page.setContent(`<svg width="300" height="200" onmouseover="document.title = event.target.id"><rect id="bar" x="20" y="20" width="60" height="100" fill="blue"></rect>${after}</svg>`);
+    return act.hover(page, { selector: '#bar', timeout: 500 }).then(() => page.title(), (e) => e.message);
+  };
+  const label = '<text id="label" x="36" y="75">420</text>';
+  assert.equal(await over(label), 'bar');
+  assert.equal(await over('<path id="line" d="M0 70H200" fill="none" stroke="red" stroke-width="4"></path>'), 'bar', 'the line of another series');
+  assert.equal(await over(`${label}<rect id="hit" width="200" height="200" fill="transparent"></rect>`), 'hit', 'the clear shape over both');
+  assert.match(await over('<rect id="other" width="200" height="200" fill="red"></rect>'), /covered by <rect.*id="other".*: none of the points tried on it shows/);
+});
+
+test('a hover names what covers its target inside the same dialog, and a second dialog over it, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const over = async (cover) => {
+    await page.setContent(`<div role="dialog" aria-label="New Account" style="position:fixed;inset:0"><button>Help</button>${cover}</div>`);
+    return act.hover(page, { name: 'Help', timeout: 500 }).then(() => 'hovered', (e) => `${e.code} ${e.evidence.over}`);
+  };
+  assert.match(await over('<b class="spin" style="position:absolute;inset:0"></b>'), /^TARGET_COVERED <b [^>]*class="spin"/);
+  await page.setContent('<table><tr><td>Acme</td><td><button>Edit</button></td></tr></table>');
+  await assert.rejects(act.click(page, { row: 'Acme', download: true, timeout: 500 }), /"button" started no download/);
+  await page.setContent('<table><tr><td>Acme</td><td><button>Edit</button></td></tr></table><b style="position:fixed;inset:0"></b>');
+  await assert.rejects(act.hover(page, { row: 'Acme', role: 'button', timeout: 500 }), (e) => e.code === 'TARGET_COVERED' && e.message.includes('"button" is covered by <b'), 'one aimed at by its role alone');
+  assert.equal(await over('<div role="dialog" aria-label="Discard?" style="position:absolute;inset:0">Sure?</div>'), 'TARGET_COVERED the dialog "Discard?"');
+});
+
+// No org: an object home that swaps its address for its list's 700 ms after it opens, as Lightning's does, and one that keeps it.
+test('a click on an object home waits until it is its list, and once only on a home that is no list', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.route('**/*', (r) => r.fulfill({ contentType: 'text/html', body: `<button onclick="document.title = location.pathname">Go</button>
+    <script>if (/Listed/.test(location.pathname)) setTimeout(() => history.replaceState({}, '', '/lightning/o/Listed/list?filterName=__Recent'), 700);</script>` }));
+  const click = async () => { const from = Date.now(); await act.click(page, { name: 'Go' }); return [await page.title(), Date.now() - from]; };
+  await page.goto('http://org.test/lightning/o/Listed/home');
+  assert.equal((await click())[0], '/lightning/o/Listed/list');
+  await page.goto('http://org.test/lightning/o/Custom/home');
+  assert.equal((await click())[0], '/lightning/o/Custom/home');
+  const [, again] = await click();
+  assert.ok(again < 2_500, `the second click waited ${again} ms`);
 });
 
 // act.hover on a local page: a hover colour, a tooltip shown only while the mouse is over its wrapper, and a focus
@@ -2210,6 +2434,26 @@ test('fill reads the value back: a cut or refused text is VALUE_NOT_SET, a rich 
   await act.fill(page, { role: 'slider', name: 'Level', value: '7' }); // a slider is filled, never cleared first
 });
 
+// No org: a Chatter poll's form reads its boxes on keyup only, and keeps Ask disabled until each one has text.
+test('fill sends each text box a key that types nothing, so a form that listens for keys takes the text', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.setContent(`<form onsubmit="log.push('submit'); return false"><label>Question<textarea></textarea></label><label>Choice 1<input></label><label>Choice 2<input></label>
+    <label>Code<input type="password"></label><button disabled>Ask</button></form><div role="textbox" aria-label="Story" contenteditable="true"></div>
+    <input role="combobox" aria-label="Company" aria-expanded="false" oninput="found.hidden = false; this.setAttribute('aria-expanded', true)"><div role="listbox" id="found" aria-label="Company" hidden><div role="option">Acme</div></div>
+    <script>var log = [], held = new Set(), found = document.getElementById('found');
+    for (const type of ['keydown', 'keyup', 'change']) addEventListener(type, (e) => log.push(type + ' ' + (e.key ?? e.target.getAttribute('aria-label') ?? e.target.parentNode.innerText.trim())));
+    addEventListener('keydown', (e) => { if (e.key !== 'Shift') found.hidden = true; });
+    document.forms[0].addEventListener('keyup', (e) => { if (e.target.value) held.add(e.target); document.querySelector('button').disabled = held.size < 4; });</script>`);
+  const boxes = [['Question', 'Lunch?'], ['Choice 1', 'yes'], ['Choice 2', 'no'], ['Code', 'pw-1']];
+  for (const [name, value] of boxes) await act.fill(page, { name, value });
+  assert.equal(await page.getByRole('button', { name: 'Ask' }).isEnabled(), true, 'the form took each text');
+  assert.deepEqual(await page.evaluate(() => [...document.forms[0].querySelectorAll('textarea, input')].map((e) => e.value)), boxes.map(([, v]) => v), 'the key typed nothing');
+  await act.fill(page, { name: 'Story', value: 'Once' }); // each fill below reads its own text back
+  await act.fill(page, { role: 'combobox', name: 'Company', value: 'Ac' });
+  assert.equal(await page.getByRole('option', { name: 'Acme' }).isVisible(), true, 'its list stays open');
+  assert.deepEqual(await page.evaluate(() => log.filter((x) => !/^key(down|up) Shift$/.test(x))), ['Question', 'Choice 1', 'Choice 2', 'Code'].map((n) => `change ${n}`), 'no other key, no submit, and Company is not left: its change waits for that');
+});
+
 // No org: a slider that listens only for its arrow keys (a column divider), one that listens for nothing, and one with no input.
 test('fill moves a slider by its arrow keys when a typed value does not, and fails when neither does', { timeout: 60_000 }, async (t) => {
   const page = await localPage(t);
@@ -2567,6 +2811,116 @@ test('a wait does not take a copy removed mid-read as shown, no org', { timeout:
   assert.equal(r.coverUnchecked, true, 'still in the DOM by the count, never read: the pass says so');
 });
 
+// No org: Kanban Settings draws its selects empty and fills them a moment later.
+test('fill waits for a native select to load its options, and names the ones it has', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.goto(`data:text/html,${encodeURIComponent(`<select aria-label="Late"></select><select aria-label="Grows"><option>-- None --</option></select><select aria-label="Empty"></select>
+    <script>const add = (n, ms, x) => setTimeout(() => document.querySelectorAll('select')[n].add(new Option(x)), ms);</script>`)}`);
+  const at = (name, value, timeout) => act.fill(page, { role: 'combobox', name, value, timeout });
+  await page.evaluate("add(1, 1000, 'Score')");
+  await at('Grows', 'Score');
+  await page.evaluate("add(0, 3000, '-- None --'); add(0, 3100, 'Score')");
+  await at('Late', 'Score');
+  assert.deepEqual(await page.locator('select').evaluateAll((els) => els.map((e) => e.value)), ['Score', 'Score', '']);
+  const miss = (options) => (e) => e.code === 'VALUE_NOT_FOUND' && assert.deepEqual(e.evidence.options, options) === undefined;
+  const start = Date.now();
+  await assert.rejects(at('Grows', 'Size', 20_000), miss(['-- None --', 'Score']));
+  assert.ok(Date.now() - start < 10_000, 'a wrong label does not cost the whole timeout');
+  await assert.rejects(at('Empty', 'Size', 300), miss([]));
+});
+
+// No org: a List View Controls item that does nothing yet is aria-disabled, and a button a page has not enabled is disabled.
+test('a click on a control that stays disabled is CONTROL_DISABLED, and one enabled in time is pressed', { timeout: 60_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.goto(`data:text/html,${encodeURIComponent(`<div role="menu"><a role="menuitem" aria-disabled="true" href="javascript:void(0)">Reset Widths</a></div><fieldset disabled><button>Inside</button></fieldset>
+    <button disabled onclick="this.textContent = 'Pressed'">Submit</button><button>Under</button><div style="position:fixed;inset:0 0 0 auto;width:0" id="cover"></div>`)}`);
+  const off = (what) => (e) => e.code === 'CONTROL_DISABLED' && e.evidence.disabled === true && e.message.includes(`"${what}" is disabled, and stayed so for 0.5 s`);
+  await assert.rejects(act.click(page, { role: 'menuitem', name: 'Reset Widths', timeout: 500 }), off('Reset Widths'));
+  await assert.rejects(act.click(page, { name: 'Inside', timeout: 500 }), off('Inside'));
+  let pressed = false;
+  await assert.rejects(act.click(page, { text: 'Submit', timeout: 500, pressing: () => { pressed = true; } }), off('Submit'));
+  assert.equal(pressed, false, 'nothing was pressed');
+  await page.evaluate(() => { setTimeout(() => { document.querySelectorAll('button')[1].disabled = false; }, 1_500); });
+  await act.click(page, { name: 'Submit', timeout: 10_000 });
+  assert.equal(await page.getByRole('button', { name: 'Pressed' }).count(), 1);
+  // A press that was sent, whose handler disables the button and ends past the time given, was one.
+  await page.getByRole('button', { name: 'Pressed' }).evaluate((b) => { b.onclick = () => { b.disabled = true; for (const end = Date.now() + 1_800; Date.now() < end;); document.title = 'saved'; }; });
+  await assert.rejects(act.click(page, { name: 'Pressed', timeout: 1_000 }), (e) => e.name === 'TimeoutError' && /performing click action/.test(e.message));
+  assert.equal(await page.title(), 'saved');
+  await page.evaluate(() => { document.getElementById('cover').style.width = '100%'; });
+  await assert.rejects(act.click(page, { name: 'Under', timeout: 500 }), (e) => e.name === 'TimeoutError' && /intercepts pointer events/.test(e.message), 'control: a covered one is not disabled');
+});
+
+test('modal.find with no dialog names inModal only to a call that gave it, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.setContent('<main>Page</main>');
+  const said = (more) => modal.find({ page }, { timeout: 0, ...more }).then(() => 'found', (e) => e.message);
+  assert.equal(await said(), 'NO_DIALOG: no dialog is open: open it first');
+  assert.equal(await said({ inModal: true }), 'NO_DIALOG: no dialog is open: open it first, or look on the page without inModal');
+});
+
+// No org: a Close that leaves the page (a page's own error dialog, measured) takes the dialog and its document away.
+test('modal.close of a dialog whose page navigates as it closes answers closed', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.context().addInitScript(() => { window.$A = { get: () => 'en_US' }; });
+  await page.route('http://org.test/**', (r) => r.fulfill({ contentType: 'text/html', body: r.request().url().endsWith('/next') ? '<main>Next</main>'
+    : `<div role="dialog" aria-label="Gone"><button onclick="${r.request().url().endsWith('/stays') ? '' : "location.href = '/next'"}">Close</button></div>` }));
+  const close = async (at) => { await page.goto(`http://org.test${at}`); return modal.close(await modal.find({ page }, { timeout: 2_000 }), { timeout: 1_000 }); };
+  assert.equal(await close('/leaves'), undefined);
+  await page.getByText('Next').waitFor();
+  await assert.rejects(close('/stays'), { name: 'TimeoutError' }, 'control: one that stays open is not closed');
+});
+
+// No org: a text that the click itself took away was there, though no poll of the wait after it could see it.
+test('waitFor gone gives no neverSeen for a text the action before it took away', { timeout: 60_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.goto(`data:text/html,${encodeURIComponent(`<main><p>Draft kept</p><p>Draft kept</p><p id="s">Still   here</p><p id="h" style="display:none">Hidden words</p><div id="n"></div><div style="height:0;overflow:hidden">Folded words</div><iframe srcdoc="<p>Framed words</p>"></iframe>
+    <button onclick="document.querySelector('p').remove()">One</button><button onclick="for (const e of document.querySelectorAll('p, iframe')) e.remove(); n.remove()">All</button></main>
+    <script>n.attachShadow({ mode: 'open' }).innerHTML = '<p>Shadow words</p>'</script>`)}`);
+  await page.frameLocator('iframe').getByText('Framed words').waitFor();
+  const gone = async (text) => (await act.waitFor(page, { text, gone: true, timeout: 1_000 })).neverSeen;
+  assert.equal(await gone('Hidden words'), true, 'control: no action yet');
+  await act.click(page, { name: 'All' });
+  for (const text of ['draft kept', 'Still here', 'Shadow words', 'Framed words']) assert.equal(await gone(text), undefined, text);
+  for (const text of ['Hidden words', 'Folded words', 'Draft kpt']) assert.equal(await gone(text), true, text);
+  await act.click(page, { name: 'One' }).catch(() => {}); // the next action: the page had none of them before it
+  assert.equal(await gone('Still here'), true, 'gone since an earlier action');
+});
+
+test('waitFor gone says neverSeen for a text that was only on the page before, or outside the part it reads', { timeout: 60_000 }, async (t) => {
+  const page = await localPage(t);
+  const html = `<main><p>Draft</p><c-one><p>Status: Draft</p></c-one><c-two></c-two><c-three></c-three><div role="dialog" aria-label="Edit"><p>Edit me</p></div><iframe srcdoc="<p>Framed words</p>"></iframe>
+    <button onclick="for (const e of document.querySelectorAll('p')) e.remove(); document.querySelector('c-two').shadowRoot.innerHTML = ''; document.querySelector('c-three').outerHTML = '<c-three>New</c-three>'">Save</button></main>
+    <script>document.querySelector('c-two').attachShadow({ mode: 'open' }).innerHTML = '<div><b>Shadow words</b></div>'; document.querySelector('c-three').innerHTML = 'Old three'</script>`;
+  await page.route('http://org.test/**', (r) => r.fulfill({ contentType: 'text/html', body: r.request().url().endsWith('/b') ? '<main>Record B</main>' : html }));
+  await page.goto('http://org.test/a');
+  const gone = async (scope, text) => (await act.waitFor(scope, { text, gone: true, timeout: 1_000 })).neverSeen;
+  await act.click(page, { name: 'Save' });
+  const [one, two, three, dialog] = ['c-one', 'c-two', 'c-three', '[role=dialog]'].map((x) => page.locator(x));
+  for (const [scope, text] of [[page, 'Draft'], [one, 'Draft'], [two, 'Shadow words'], [three, 'Old three'], [dialog, 'Edit me']]) assert.equal(await gone(scope, text), undefined, `${text} left the part read`);
+  for (const [scope, text] of [[two, 'Draft'], [dialog, 'Draft'], [one, 'Shadow words'], [page.frameLocator('iframe').locator('body'), 'Draft']]) assert.equal(await gone(scope, text), true, `${text} was elsewhere`);
+  await page.goto('http://org.test/a');
+  const found = await modal.find({ page }, { timeout: 2_000 });
+  await page.getByRole('button').evaluate((b) => { b.addEventListener('click', () => document.querySelector('[role=dialog]').remove()); });
+  await act.click(page, { name: 'Save' });
+  assert.deepEqual([await gone(found, 'Edit me'), await gone(found, 'Shadow words')], [undefined, true], 'the dialog closed with its own text only');
+  await page.goto('http://org.test/a');
+  await act.armToasts(page);
+  await page.title(); // the page has answered what it said
+  await windows.visit({ page }, 'http://org.test/b');
+  assert.equal(await gone(page, 'Draft'), true, 'only on the page before');
+});
+
+test('waitFor gone in a standard component gives no neverSeen for a text the action before it took away', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  for (const tag of ['lst-related-list', 'runtime_sales_path-assistant', 'c-one']) {
+    await page.setContent(`<main><${tag}><p>Draft</p></${tag}><button onclick="document.querySelector('p').remove()">Save</button></main>`);
+    await act.click(page, { name: 'Save' });
+    const gone = async (text) => (await act.waitFor(page.locator(tag), { text, gone: true, timeout: 1_000 })).neverSeen;
+    assert.deepEqual([await gone('Draft'), await gone('Typo')], [undefined, true], tag);
+  }
+});
+
 // No org: gone keeps its pass for text that never showed, and says so with neverSeen; text that left has none.
 test('waitFor gone marks neverSeen when the text was at no time on the page, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
@@ -2741,7 +3095,7 @@ test('the text of a dialog hidden from assistive technology says where it was cu
 test('a snapshot has one space a level, with nothing else of it changed, and the cut counts what is left', async () => {
   const deep = ['- main:', '  - region "A":', '    - text: "x  - y"', '    - link "L":', '      - /url: /a  b', '- button "B"'].join('\n');
   const want = ['- main:', ' - region "A":', '  - text: "x  - y"', '  - link "L":', '   - /url: /a  b', '- button "B"'].join('\n');
-  const loc = (text) => ({ ariaSnapshot: async () => text, evaluate: async () => ({ covered: [] }) });
+  const loc = (text) => ({ locator() { return this; }, ariaSnapshot: async () => text, evaluate: async () => ({ covered: [] }) });
   assert.equal(await act.ariaOf(loc(deep)), want);
   assert.equal(await act.snapshot(loc(deep)), want);
   const long = Array.from({ length: 900 }, () => '      - x').join('\n'); // 9,000 characters as Playwright gives it, 6,299 as shown

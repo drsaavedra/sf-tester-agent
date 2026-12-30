@@ -5,7 +5,7 @@ const { SfUiError, fetchCoded } = require('./errors');
 const api = require('./api');
 const wait = require('./wait');
 const windows = require('./window');
-const { recordToasts } = require('./act');
+const { recordToasts, forgetTexts, newContext } = require('./act');
 const { setTimeout: sleep } = require('node:timers/promises');
 
 // The core throws at load on a Node it does not support (below 22.10: webidl.util.markAsUncloneable), so say which
@@ -152,7 +152,7 @@ async function start({ instanceUrl, accessToken, username }, { headless = true, 
   });
   try {
     keepChrome(browser);
-    const context = await browser.newContext({ viewport: VIEWPORT });
+    const context = await newContext(browser, { viewport: VIEWPORT });
     // Lightning's load event can pass Playwright's 30 s default with several browsers starting; 60 s matches its wait.
     context.setDefaultNavigationTimeout(60_000);
     const toasts = await recordToasts(context); // on from the first document, so every path's toasts are heard
@@ -227,6 +227,7 @@ async function loginAs(s, userId, { deadline = Date.now() + 60_000 } = {}) {
   // cookie jar plus frontdoor makes the page the token owner again, as sf_start does (20 of 20 on an org; no clear: 11 of 12).
   const reset = s.loggedInAs && !owner(s.loggedInAs);
   await windows.home(s);
+  forgetTexts(s.page);
   s.loggedInAs = 'unknown'; // a login that fails can leave the page on anyone
   delete s.keyPrefixes; // the objects the last user could see (discover.objectOf), not this one's
   if (reset) {
@@ -315,12 +316,15 @@ async function currentApp(s, list) {
   list ||= await apps(s);
   const found = list.find((a) => a.id === id);
   if (found) return { label: found.label, developerName: found.developerName, id };
+  // Lightning's own word for a user with no app; just after a Login As the page can still name the app of the user before.
+  if (id && !list.length) return { label: undefined, developerName: undefined, id: 'USER_HAS_NO_APPS', reason: 'this user can open no Lightning app' };
   // After a Visualforce page Lightning can leave appContextId empty while its navigation bar still names the app
   // (F-flow-29): take the app by that label, the session's own first when two apps share it.
   const bar = (await page.locator('one-appnav .appName, .slds-context-bar__app-name').first().innerText({ timeout: 1_000 }).catch(() => '')).trim();
   const named = bar ? list.filter((a) => a.label === bar) : [];
   const app = named.find((a) => a.id === s.app?.id) || (named.length === 1 && named[0]);
-  if (!app) return { label: undefined, developerName: undefined, id };
+  // After a Login As the page can still name the app of the user before; and a Classic app that shows in Lightning is on no list.
+  if (!app) return { label: undefined, developerName: undefined, ...(id ? { id: undefined, reason: `the page names the app ${id}, which is not in this user's list of Lightning apps: a Classic app, or the app of the user before a login` } : { id }) };
   return { label: app.label, developerName: app.developerName, id: app.id, reason: 'Lightning does not name the app on this page: read from its navigation bar' };
 }
 
@@ -335,8 +339,7 @@ async function openApp(s, name, { timeout = 60_000 } = {}) {
     const seen = await s.page.evaluate(() => (window.$A ? $A.get('$Global.appContextId') : null)).catch(() => null);
     return new SfUiError('APP_NOT_OPENED', `${name} did not open in ${timeout / 1000} s: the page shows app ${seen || 'none'} at ${s.page.url()}`, { app: name, id, appContextId: seen, url: s.page.url() });
   };
-  await windows.home(s);
-  await s.page.goto(`${s.origin}/lightning/app/${id}`, { timeout: wait.left(end) }).catch(async (e) => { throw e.name === 'TimeoutError' ? await notOpened() : e; });
+  await windows.visit(s, `${s.origin}/lightning/app/${id}`, { timeout: wait.left(end) }).catch(async (e) => { throw e.name === 'TimeoutError' ? await notOpened() : e; });
   // Loaded once the URL has left /lightning/app/ for the app's first page and Lightning names the app; a console
   // app stays on /lightning with no slash after it, which wait.lightning's URL test never matches.
   const loaded = (want) => !location.pathname.startsWith('/lightning/app/') && window.$A && $A.get && $A.get('$SObjectType.CurrentUser.Id') && $A.get('$Global.appContextId') === want;

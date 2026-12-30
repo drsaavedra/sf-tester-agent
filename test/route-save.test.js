@@ -358,6 +358,12 @@ test('a route whose wait has an empty text or toast is refused before its first 
   }
 });
 
+test('a route whose hover gives a selector and a name is refused before its first step', { timeout: 30_000 }, async (t) => {
+  const { call } = await serve(t);
+  const { body } = await call('sf_run_route', { steps: [opened, { tool: 'sf_hover', args: { selector: 'rect', name: 'Go' } }] });
+  assert.deepEqual([body.code, body.evidence?.step, body.evidence?.tool], ['BAD_ARGS', 1, 'sf_hover'], JSON.stringify(body));
+});
+
 test('the stored id is read from the path its reference names, not from another recordId in the answer', { timeout: 30_000 }, async (t) => {
   const { call, saved } = await serve(t);
   const echo = (id) => ({ path: `/echo/${id}`, expect: { path: 'echo', equals: `/echo/${id}` } });
@@ -1584,7 +1590,7 @@ test('a catalogue given to sf_combinations or sf_promote_route is used before th
   assert.deepEqual((await call('sf_combinations', { session: two, component: 'k@x' })).body.combinations, [], 'control: the session\'s own has none');
   // Checked as sf_start checks it.
   for (const name of ['sf_combinations', 'sf_promote_route']) {
-    const r = await call(name, { id: 'k@x', catalogue: 'routes.json' });
+    const r = await call(name, { [name === 'sf_combinations' ? 'component' : 'id']: 'k@x', catalogue: 'routes.json' });
     assert.deepEqual([r.body.code, r.body.evidence?.catalogue], ['BAD_ARGS', 'routes.json'], `${name}: ${JSON.stringify(r.body)}`);
   }
   // A route step runs around the guard hook, which judges a call's catalogue only.
@@ -2283,6 +2289,43 @@ test('route first lists the value each placeholder was saved with, so the saved 
   const bare = await serve(t, { catalogue: false }); // the bundled routes only: no saved values, and the start still opens
   const start = await firstOf(bare.call, 'Plain', 'Close a Case');
   assert.equal(start.isError, false, JSON.stringify(start.body));
+});
+
+test('end save: a password that a step typed is a placeholder with no value, in a candidate that says so', { timeout: 30_000 }, async (t) => {
+  const { call, file } = await serve(t, { env: { SF_TESTER_PROMOTE: 'auto' } });
+  const typed = (name) => ['sf_fill', { name, value: 'hunter2' }];
+  const out = (await run(call, 'Signs in', 'PASS', [open, typed('Pass phrase'), ['sf_api', check]])).body.route;
+  assert.deepEqual([out.saved, out.promoted], [true, false], JSON.stringify(out));
+  assert.match(out.note, /step 1 sf_fill typed a password, which is not kept: a replay needs a value for \{\{password_Pass_phrase\}\}/);
+  const kept = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.doesNotMatch(JSON.stringify(kept), /hunter2/);
+  assert.deepEqual([kept.candidates[0].route[1].args.value, kept.candidates[0].needs, kept.placeholders.password_Pass_phrase],
+    ['{{password_Pass_phrase}}', ['password_Pass_phrase'], { about: 'what to type in the password box "Pass phrase"; its value is not kept' }]);
+  assert.equal((await run(call, 'Types', 'PASS', [open, typed('Notes'), ['sf_api', check]])).body.route.promoted, true, 'control: a plain box');
+  assert.match(fs.readFileSync(file, 'utf8'), /hunter2/);
+});
+
+test('end save: a placeholder holds one password of one box, and never one the catalogue holds', { timeout: 30_000 }, async (t) => {
+  const { call, file } = await serve(t);
+  const typed = (name, value) => ['sf_fill', { name, value }];
+  const kept = async (title, fills) => {
+    assert.equal((await run(call, title, 'PASS', [open, ...fills, ['sf_api', check]])).body.route.saved, true);
+    const { candidates, placeholders } = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const { route, needs } = candidates.at(-1);
+    const names = route.slice(1, -1).map((x) => x.args.value.slice(2, -2));
+    assert.deepEqual([...needs].sort(), [...new Set(names)].sort());
+    return { names, about: names.map((n) => placeholders[n].about.match(/"(.*)"/)[1]) };
+  };
+  const [first, again, right] = (await kept('Wrong then right', [typed('Pass', 'wrong'), typed('Pass', 'wrong'), typed('Pass', 'right')])).names;
+  assert.equal(first, 'password_Pass');
+  assert.equal(again, first, 'control: the same password in the same box');
+  assert.notEqual(right, first, 'another password in that box');
+  const signs = await kept('Two labels', [typed('密码 pass', 'one'), typed('口令 pass', 'one')]);
+  assert.notEqual(signs.names[0], signs.names[1], 'two boxes whose labels give one name');
+  assert.deepEqual(signs.about, ['密码 pass', '口令 pass']);
+  const other = await kept('Another site', [typed('Pass', 'wrong')]);
+  assert.notEqual(other.names[0], first, 'a value given for the first route is not typed in this one');
+  assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /"(wrong|right|one)"/);
 });
 
 test('end save: under auto, a route whose Name read failed stays a candidate and says unread', { timeout: 30_000 }, async (t) => {

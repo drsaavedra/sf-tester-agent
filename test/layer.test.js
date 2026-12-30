@@ -208,6 +208,15 @@ test('layer measure, no org', { timeout: 30_000 }, async (t) => {
 
 // textBox on a local page: a label whose block is wider than its text, the same label with its last word in a span
 // (the control: the span's own box), the label wrapped onto two lines, and the text inside a shadow root.
+// No org: Chrome draws a PDF in an embed, which has no document that a tool can read.
+test('a frame that is no iframe is refused, an embed with what does show it', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.setContent('<embed type="application/pdf" src="data:application/pdf,x" width="200" height="100"><div class="box">Box</div><iframe srcdoc="<p>In</p>"></iframe>');
+  await assert.rejects(layer.oneFrame(page, 'embed', 1_000), (e) => e.code === 'BAD_ARGS' && /only sf_screenshot shows it/.test(e.message));
+  await assert.rejects(layer.oneFrame(page, '.box', 1_000), (e) => e.code === 'BAD_ARGS' && /a <div>, not an iframe/.test(e.message));
+  assert.equal(await (await layer.oneFrame(page, 'iframe', 1_000)).contentFrame().locator('p').innerText(), 'In');
+});
+
 test('layer measure textBox, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   await page.setContent(`<style>div{font:14px Arial;width:400px}</style>

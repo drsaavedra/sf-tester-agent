@@ -26,6 +26,7 @@ const STATUS = '<div role="status" aria-label="All">1 item</div>';
 const SPLIT_PANE = `<table role="grid" aria-label="${nav.SPLIT}"><tr><th role="rowheader"><a href="/lightning/r/${ID}/view">probe one</a></th></tr></table>`;
 const KANBAN = '<h2>Fruit (1)</h2><ul><li>probe one</li></ul>';
 const list = require('../src/list');
+const act = require('../src/act');
 const window = require('../src/window');
 const c = { s: {}, objectApiName: 'SfUiProbe__c' }; // confirmField reads only api.call
 
@@ -40,6 +41,10 @@ test('sf_open_list opens a list shown as Split View or as Kanban, and refuses on
 
   const none = await page(t, `<div role="main">${STATUS}<h3>No record selected</h3></div>`);
   assert.match((await nav.openList(none, 'SfUiProbe__c', 'All', { timeout: 1_000 })).warning, /list pane did not render/, 'main, and says so');
+
+  // An object home (no list view named) in Split View: the same pane, and the same warning.
+  assert.equal(await (await nav.openList(late, 'SfUiProbe__c', undefined, { timeout: 5_000 })).getAttribute('aria-label'), nav.SPLIT, 'a home shown as Split View');
+  assert.match((await nav.openList(none, 'SfUiProbe__c', undefined, { timeout: 1_000 })).warning ?? '', /list pane did not render/, 'a home with no pane says so');
 
   const k = await page(t, `<div role="main">${STATUS}${KANBAN}</div>`);
   assert.equal(await (await nav.openList(k, 'SfUiProbe__c', 'All', { timeout: 2_000 })).getAttribute('role'), 'main');
@@ -359,6 +364,33 @@ test('removeFilter reads a list with no search box as not searched', { timeout: 
   assert.deepEqual(await list.ACTIONS.removeFilter[0](s, { field: 'Kind', operator: 'equals', value: 'x', timeout: 2_000 }), { field: 'Kind', value: 'x', filters: 0, rows: 1 });
 });
 
+// The Filters panel as an org draws it for a picklist field: Value is a combobox, which stays empty and lists each value
+// picked under it. The popover's Save puts the filter in the panel's draft, the panel's Save saves it.
+const COMBO = (name, options) => `<div><input role="combobox" aria-label="${name}" aria-expanded="false" onclick="pop('${name}', true)"><div role="listbox" aria-label="${name}" hidden>
+${options.map((o) => `<div role="option" onclick="picks['${name}'] = '${o}'; pop('${name}', false)">${o}</div>`).join('')}</div></div>`;
+const FILTERS = `<div role="main"><div role="status" aria-label="All">1 item</div><button aria-pressed="true">Filters</button><button onclick="ask.hidden = false">Add Filter</button>
+<button id="keep" hidden onclick="saved = [...saved, draft]; keep.hidden = undo.hidden = true">Save</button><button id="undo" hidden onclick="draft = null; keep.hidden = undo.hidden = true">Cancel</button>
+<table role="grid" aria-label="All"><tr><th role="rowheader"><a href="/lightning/r/SfUiProbe__c/${ID}/view">probe one</a></th></tr></table></div>
+<div role="dialog" id="ask" hidden>${COMBO('Field', ['Probe Name', 'Kind'])}${COMBO('Operator', ['equals'])}${COMBO('Value', ['--None--', 'Fruit', 'Tool'])}
+<button onclick="if (picks.Value) { draft = { ...picks }; ask.hidden = true; keep.hidden = undo.hidden = false; }">Save</button></div>
+<script>var [saved, picks, draft] = [[], {}, null]; const [ask, keep, undo] = ['ask', 'keep', 'undo'].map((i) => document.getElementById(i));
+function pop(name, open) { document.querySelector('input[aria-label=' + name + ']').setAttribute('aria-expanded', open); document.querySelector('[role=listbox][aria-label=' + name + ']').hidden = !open; }
+addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; const list = document.querySelector('[role=listbox]:not([hidden])'); if (list) pop(list.getAttribute('aria-label'), false); else ask.hidden = true; });</script>`;
+
+test('filter picks a picklist value, and refuses one its list does not offer with nothing saved', { timeout: 60_000 }, async (t) => {
+  const s = await page(t, FILTERS);
+  const saved = () => s.page.evaluate(() => window.saved);
+  stub(t, async (_s, p) => (p.startsWith('/ui-api/list-records') ? { records: [{ id: ID }] }
+    : { ...INFO, filteredByInfo: (await saved()).map((f) => ({ label: f.Field, operator: 'Equals', operandLabels: [f.Value] })) }));
+  await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`);
+  const f = { field: 'Kind', operator: 'equals' };
+  await assert.rejects(list.ACTIONS.filter[0](s, { ...f, value: 'Too', timeout: 2_000 }),
+    (e) => e.code === 'VALUE_NOT_FOUND' && e.evidence.options.join() === '--None--,Fruit,Tool' && !e.evidence.cleanup);
+  assert.deepEqual([await saved(), await s.page.getByRole('dialog').count()], [[], 0], 'nothing is saved and the popover is closed');
+  assert.deepEqual(await list.ACTIONS.filter[0](s, { ...f, value: 'Tool', timeout: 2_000 }), { field: 'Kind', value: 'Tool', filters: 1, rows: 1 });
+  assert.deepEqual(await saved(), [{ Field: 'Kind', Operator: 'equals', Value: 'Tool' }]);
+});
+
 // A replay's cleanup after a red that came before the filter's save must tell "none to remove" from "could not remove".
 test('removeFilter is refused, its panel untouched, when the list view holds no such filter', { timeout: 30_000 }, async (t) => {
   const s = await page(t, `<div role="main"><div role="status" aria-label="All">1 item</div><button onclick="window.opened = true">Filters</button>
@@ -504,10 +536,13 @@ test('select throws when the status line cannot be read, not a count of 0 select
   await assert.rejects(list.ACTIONS.select[0](s, { rows: ['probe one'], timeout: 500 }), (e) => e.name === 'TimeoutError' && /status/.test(e.message));
 });
 
+// Refresh draws every card of a board anew, as on the org.
+const REDRAWS = `<button onclick="const u = this.parentElement.querySelector('ul'); u.outerHTML = String(u.outerHTML)">Refresh</button>`;
+
 test('move names no card ROW_NOT_FOUND and two cards of one name AMBIGUOUS_ROW', { timeout: 30_000 }, async (t) => {
   stub(t);
   const card = (n) => `<li><a href="/lightning/r/${ID}/view">${n}</a><button>Change column for ${n}.</button></li>`;
-  const s = await page(t, `<div role="main">${STATUS}<button>Refresh</button><h2>Fruit (2)</h2><ul>${card('twin')}${card('twin')}</ul></div>`);
+  const s = await page(t, `<div role="main">${STATUS}${REDRAWS}<h2>Fruit (2)</h2><ul>${card('twin')}${card('twin')}</ul></div>`);
   await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`);
   await assert.rejects(list.ACTIONS.move[0](s, { row: 'twin', to: 'Tool', timeout: 500 }), { code: 'AMBIGUOUS_ROW' });
   await assert.rejects(list.ACTIONS.move[0](s, { row: 'nobody', to: 'Tool', timeout: 500 }), { code: 'ROW_NOT_FOUND' });
@@ -626,6 +661,26 @@ const deApi = (s, dataType) => async (_s, p) => {
   return { fields: { Count__c: { value: !w ? 1 : dataType === 'Double' ? Number(w[1]) : w[0], displayValue: null } } };
 };
 
+// A list of two record types draws no pencil, and a button in its header says why (scratch org, 2026-12-30).
+test('edit on a locked list is LIST_LOCKED with the list\'s own words, and a lock beside a pencil is none', { timeout: 30_000 }, async (t) => {
+  let reads = -99; // the server holds 1 until the last run's second read
+  stub(t, async (_s, p) => (p.startsWith('/ui-api/list-info') ? COUNT : { fields: { Count__c: { value: (reads += 1) < 2 ? 1 : 5, displayValue: null } } }));
+  const lock = '<button title="Edit List"><span class="slds-assistive-text">Inline Edit is disabled. To edit, filter by one record type.</span></button>';
+  const pencil = /<button onclick="[^"]*">Edit Count<\/button>/;
+  const run = async (html) => {
+    const s = await page(t, html);
+    await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`);
+    return list.ACTIONS.edit[0](s, { row: 'probe one', column: 'Count', value: 5, timeout: 2_000 });
+  };
+  const locked = EDIT.replace('<table', `${lock}<table`);
+  const start = Date.now();
+  await assert.rejects(run(locked.replace(pencil, '')), (e) => e.code === 'LIST_LOCKED' && /the list says: Inline Edit is disabled\. To edit, filter by one record type\.$/.test(e.message));
+  assert.ok(Date.now() - start < 9_000, 'at once, with no wait for a pencil');
+  await assert.rejects(run(EDIT.replace(pencil, '')), { code: 'NOT_FOUND' }, 'control: no pencil and no lock');
+  reads = 0;
+  assert.equal((await run(locked)).value, '5');
+});
+
 test('edit types a number in the user\'s own format, and a text cell as given', { timeout: 30_000 }, async (t) => {
   for (const [dataType, typed] of [['Double', '1500,5'], ['String', '1500.5']]) {
     const s = await page(t, EDIT_DE());
@@ -685,7 +740,7 @@ test('an edit whose reads all fail on the network still cancels its draft', { ti
 
 // A Kanban card whose "Tool" menu item loses its first click (the NOT_MOVED flake's likeliest cause, gate question 1):
 // window.moved is the server's Kind__c, read through the stubbed api.call.
-const BOARD = `<div role="main">${STATUS}<button>Refresh</button><h2>Fruit (1)</h2><ul><li><a href="/lightning/r/${ID}/view">card</a>
+const BOARD = `<div role="main">${STATUS}${REDRAWS}<h2>Fruit (1)</h2><ul><li><a href="/lightning/r/${ID}/view">card</a>
 <button>Change column for card.</button></li></ul></div>
 <div role="menu"><div role="menuitem" tabindex="0" onclick="window.clicks = (window.clicks || 0) + 1; if (window.clicks > 1 && !window.never) window.moved = true">Tool</div></div>`;
 const boardApi = (s) => async (_s, p) => {
@@ -706,9 +761,30 @@ test('move clicks the column once more when neither a dialog nor a saved value f
   assert.equal(await s.page.evaluate(() => window.clicks), 2, 'once more, not again and again');
 });
 
+// Each column draws two cards, and two more on a scroll to its end; Refresh answers in 1 s with the first two again
+// (measured on a scratch org, 2026-12-30: a card that a hover drew was found, and gone at its click).
+test('move waits out the cards that its Refresh takes away, and scrolls each column on to the card', { timeout: 60_000 }, async (t) => {
+  const s = await page(t, `<div role="main">${STATUS.replace(/\d+ items?/, '12 items')}<button onclick="window.stale = true; setTimeout(draw, 1000)">Refresh</button><h2>Fruit (12)</h2><div id="board"></div></div>
+<div role="menu"><div role="menuitem" tabindex="0" onclick="window.moved = window.row">Tool</div></div>
+<script>const draw = () => { window.stale = false; board.innerHTML = ''; for (const col of ['a', 'b']) {
+  const u = board.appendChild(document.createElement('ul')); u.style = 'height:40px;overflow-y:auto;margin:0'; let n = 0;
+  const more = () => { for (const to = Math.min(6, n + 2); n < to;) { n += 1; u.insertAdjacentHTML('beforeend', '<li style="height:40px"><a href="/lightning/r/${ID}/view">' + col + n + '</a><button onclick="if (!window.stale) window.row = \\'' + col + n + '\\'">Change column for ' + col + n + '.</button></li>'); } };
+  more(); u.onscroll = () => { if (u.scrollTop + u.clientHeight >= u.scrollHeight - 2) setTimeout(more, 200); }; } }; draw();</script>`);
+  stub(t, boardApi(s));
+  await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`);
+  await s.page.evaluate(() => { document.querySelector('ul').scrollTop = 1_000; });
+  await s.page.getByRole('link', { name: 'a4' }).waitFor(); // drawn by a scroll, as a hover does
+  for (const row of ['a4', 'b6']) {
+    await s.page.evaluate(() => { window.moved = undefined; window.row = undefined; });
+    assert.equal((await list.ACTIONS.move[0](s, { row, to: 'Tool', timeout: 8_000 })).to, 'Tool');
+    assert.equal(await s.page.evaluate(() => window.moved), row);
+  }
+  await assert.rejects(list.ACTIONS.move[0](s, { row: 'c1', to: 'Tool', timeout: 20_000 }), { code: 'ROW_NOT_FOUND' });
+});
+
 // The retry still running when NOT_MOVED is thrown: a Tool item that hides on its click (the retry's click waits 10 s,
 // then fails), or a Change column button that hides for 5 s (the retry clicks it after the throw).
-const LATE = (tool, change) => `<div role="main">${STATUS}<button>Refresh</button><h2>Fruit (1)</h2><ul><li><a href="/lightning/r/${ID}/view">card</a>
+const LATE = (tool, change) => `<div role="main">${STATUS}${REDRAWS}<h2>Fruit (1)</h2><ul><li><a href="/lightning/r/${ID}/view">card</a>
 <button onclick="window.changes = (window.changes || 0) + 1; ${change}">Change column for card.</button></li></ul></div>
 <div role="menu"><div role="menuitem" tabindex="0" onclick="window.clicks = (window.clicks || 0) + 1; ${tool}">Tool</div></div>
 <script>document.addEventListener('keydown', (e) => { if (e.key === 'Escape') window.esc = true; });</script>`;
@@ -732,7 +808,7 @@ test('once move has thrown NOT_MOVED, its retry clicks no menu item and presses 
 });
 
 // A card whose Tool item opens Edit Dependencies loading for 800 ms: a Done before its picklists show saves nothing.
-const DEPS = `<div role="main">${STATUS}<button>Refresh</button><h2>Fruit (1)</h2><ul><li><a href="/lightning/r/${ID}/view">card</a>
+const DEPS = `<div role="main">${STATUS}${REDRAWS}<h2>Fruit (1)</h2><ul><li><a href="/lightning/r/${ID}/view">card</a>
 <button>Change column for card.</button></li></ul></div>
 <div role="menu"><div role="menuitem" tabindex="0" onclick="open_()">Tool</div></div>
 <script>function open_() { document.body.insertAdjacentHTML('beforeend', '<div role=dialog aria-modal=true id=dd><h1>Edit Dependencies</h1><div role=status id=ld>Loading</div><button onclick=done()>Done</button></div>');
@@ -1281,8 +1357,9 @@ const PANEL = (delay, dead) => `<div role="main"><div role="status" aria-label="
 <button onclick="sessionStorage.saved = sessionStorage.removed">Save</button></div>
 <table role="grid" aria-label="All"><tr><th role="rowheader"><a href="/lightning/r/SfUiProbe__c/${ID}/view">probe one</a></th></tr></table></div>
 <script>sessionStorage.loads = +(sessionStorage.loads || 0) + 1;</script>`;
-const panelRun = async (t, delay, dead) => {
+const panelRun = async (t, delay, dead, before = () => {}) => {
   const s = await page(t, PANEL(delay, dead));
+  before(s.page);
   const KIND = [{ label: 'Kind', operator: 'Equals', operandLabels: ['x'] }];
   stub(t, async (_s, p) => (p.startsWith('/ui-api/list-records') ? { records: [{ id: ID }] }
     : { ...INFO, filteredByInfo: (await s.page.evaluate(() => sessionStorage.saved)) ? [] : KIND }));
@@ -1292,6 +1369,11 @@ const panelRun = async (t, delay, dead) => {
 };
 test('a Filters panel that never renders on its page load is opened after one reload, and the result says so', { timeout: 30_000 }, async (t) => {
   assert.deepEqual(await panelRun(t, 0, true), [0, true, [2, 2]]);
+});
+test('a reload for the Filters panel that another page load cancels is made again', { timeout: 30_000 }, async (t) => {
+  let cancelled = 0;
+  const cut = (page) => { const reload = page.reload.bind(page); page.reload = async (o) => { if (cancelled) return reload(o); cancelled = 1; throw new Error('page.reload: net::ERR_ABORTED; maybe frame was detached?'); }; };
+  assert.deepEqual([await panelRun(t, 0, true, cut), cancelled], [[0, true, [2, 2]], 1]);
 });
 test('a Filters panel that takes 2 s to open gets one click and no reload', { timeout: 30_000 }, async (t) => {
   assert.deepEqual(await panelRun(t, 2_000, false), [0, undefined, [1, 1]]);
@@ -1332,6 +1414,21 @@ const describeStub = (t, answer) => {
   t.after(() => { api.call = REAL; });
   return asked;
 };
+
+test('a click on an object home that the session knows is a custom page does not wait for a list, no org', { timeout: 40_000 }, async (t) => {
+  describeStub(t, async () => overrides(['Tab']));
+  const s = await page(t, '<div role="main"><h1>My home</h1><button>Go</button></div>');
+  const click = async () => { const from = Date.now(); await act.click(s.page, { name: 'Go' }); return Date.now() - from; };
+  const home = `${ORIGIN}/lightning/o/ns__Thing__c/home`;
+  await s.page.goto(home);
+  assert.ok(await click() >= 3_000, 'control: not known yet');
+  await nav.openList(s, 'ns__Thing__c', undefined, { timeout: 10_000 });
+  await s.page.goto(`${ORIGIN}/lightning/page/home`);
+  await click();
+  await s.page.goto(home); // by its own tab
+  const ms = await click();
+  assert.ok(ms < 2_500, `${ms} ms`);
+});
 
 test('sf_open_list on a custom object home returns main with a warning at once, no org', { timeout: 40_000 }, async (t) => {
   stub(t);
@@ -1562,7 +1659,7 @@ test('a row the page has not drawn is not reported as absent from the list', { t
   const noLink = await longList(t, { n: 5, rows: upTo(5) });
   await noLink.page.evaluate(() => document.querySelector('tbody a').replaceWith('no link'));
   await assert.rejects(select(noLink, 'probe 30'), missed(/no row is named "probe 30"$/), 'a row with no name link is drawn too');
-  const board = async (status, more = '') => { const s = await page(t, `<div role="main"><div role="status" aria-label="All">${status}</div><button>Refresh</button><h2>Fruit (2)</h2><ul><li><a href="/lightning/r/${ID}/view">probe 1</a><button>Change column for probe 1.</button></li>${more}</ul></div>`); await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`); return s; };
+  const board = async (status, more = '') => { const s = await page(t, `<div role="main"><div role="status" aria-label="All">${status}</div>${REDRAWS}<h2>Fruit (2)</h2><ul><li><a href="/lightning/r/${ID}/view">probe 1</a><button>Change column for probe 1.</button></li>${more}</ul></div>`); await s.page.goto(`${ORIGIN}/lightning/o/SfUiProbe__c/list?filterName=All`); return s; };
   await assert.rejects(list.ACTIONS.move[0](await board('2 items'), { row: 'probe 2', to: 'x', timeout: 500 }), missed(/0 Kanban cards drawn are named "probe 2".*drew 1 of 2 cards: sort the Table/));
   await assert.rejects(list.ACTIONS.move[0](await board('1 item'), { row: 'probe 2', to: 'x', timeout: 500 }), missed(/0 Kanban cards are named "probe 2" \(a card is named in full\)$/));
   const fixed = await board('2 items', `<li><a href="/lightning/r/${ID2}/view">probe 2</a></li>`);
@@ -1681,6 +1778,15 @@ test('sf_open_list in a console app takes the side panel that shows the list, ne
   }
 });
 
+// Measured: with no open tab the panel is full, holds the list itself, and has no list view button once that has drawn.
+test('sf_open_list in a console app takes a list drawn in the full panel as main\'s, no org', { timeout: 60_000 }, async (t) => {
+  consoleApi(t);
+  const s = await page(t, `<div class="oneConsoleTabset"><div role="main"><div class="full navexSplitViewWrapper"><h1>Things</h1><h1>Things Recently Viewed</h1><table role="grid" aria-label="Recently Viewed"><tr><td>SMOKE TEST A</td></tr></table></div></div></div>
+    <script>history.replaceState(null, '', '/lightning/o/Thing__c/list?filterName=__Recent')</script>`);
+  const got = await nav.openList(s, 'Thing__c', undefined, { timeout: 5_000 });
+  assert.deepEqual([got.consolePanel, /SMOKE TEST A/.test(await got.ariaSnapshot())], [undefined, true]);
+});
+
 test('sf_open_list in a console app with no open tab takes the side panel once no tab comes back, no org', { timeout: 60_000 }, async (t) => {
   consoleApi(t);
   // Measured: the tabs came back about 2 s after the panel drew, and the URL is /lightning until then.
@@ -1705,6 +1811,11 @@ test('sf_open_list reloads a console that stays blank, once, and says so, no org
     const got = await nav.openList(s, 'Thing__c', 'All', { timeout: 15_000 });
     assert.deepEqual([got.consolePanel, got.reloaded, loads], [true, true, 2]);
   }
+  // A page load on its way cancels the reload: it is made again.
+  loads = 0;
+  const { reload } = p;
+  p.reload = async () => { p.reload = reload; throw new Error('page.reload: net::ERR_ABORTED; maybe frame was detached?'); };
+  assert.equal((await nav.openList(s, 'Thing__c', 'All', { timeout: 15_000 })).reloaded, true);
   [loads, draws] = [0, 1];
   assert.equal((await nav.openList(s, 'Thing__c', 'All', { timeout: 15_000 })).reloaded, undefined);
   [loads, draws] = [0, 9]; // control: a console blank after its reload too ends coded, with no second reload

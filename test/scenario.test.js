@@ -80,10 +80,15 @@ test('sf_scenario takes a plan, a start and an end with its result, and refuses 
   const gone = await call({ start: 'x', session: 's9' });
   assert.deepEqual([gone.isError, gone.body.code], [true, 'NO_SESSION']);
 
-  for (const bad of [{}, { end: 'x' }, { result: 'PASS', start: 'x' }, { questions: [{ text: 'Which app?' }] }, { planned: true }]) {
+  for (const bad of [{}, { end: 'x' }, { result: 'PASS', start: 'x' }]) {
     const r = await call(bad);
     assert.equal(r.isError, true, JSON.stringify(bad));
     assert.equal(r.body.code, 'BAD_ARGS', JSON.stringify(r.body));
+  }
+  // An argument the tool does not have is refused before it runs, by its name.
+  for (const bad of [{ questions: [{ text: 'Which app?' }] }, { planned: true }]) {
+    const r = await client.callTool({ name: 'sf_scenario', arguments: bad });
+    assert.deepEqual([r.isError, r.content[0].text.includes(Object.keys(bad)[0])], [true, true], JSON.stringify(r));
   }
 });
 

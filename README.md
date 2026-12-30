@@ -104,7 +104,7 @@ The page tells you what a user gets. There's one MCP tool per user action, 51 in
 - **No vision.** It reads the accessibility tree, and never navigates by screenshot or by guessing a URL. Each session runs in a named app, opened by URL, so the user's last-used app stays as it was.
 - **A save is confirmed.** `sf_save` returns saved, blocked or conflict. Every typed value is read back, so a box that cut it fails `VALUE_NOT_SET`.
 - **Shown means a user can see it.** Covered text fails `TEXT_COVERED`. On a seeded overlay defect, that took sf-tester from 0 of 6 catches to 6 of 6. The generic Playwright arm caught 0 of 3 ([measured](bench/README.md#other-measurements-the-readme-quotes)).
-- **Coverage is published.** From the run where I tried to break the tools: 173 of 492 App Builder components driven, 93 of 176 LWC base, 120 of 273 Aura, 35 of 66 flow screen ([docs/coverage](docs/coverage/)). Some basic ones, such as `lightning-button`, are still unticked.
+- **Coverage is published.** 307 of 492 App Builder components driven, 112 of 176 LWC base, 155 of 273 Aura, 46 of 66 flow screen ([docs/coverage](docs/coverage/)). Most of the unticked ones need a licence or a setting that a scratch org can't have, or show nothing a user can work.
 
 Every tool: [All tools](docs/reference.md#all-tools). Every error code: [Error codes](docs/reference.md#error-codes). What a tool can't do yet: [Limits](docs/known-limits.md#limits).
 

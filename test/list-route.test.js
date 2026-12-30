@@ -42,8 +42,8 @@ async function serveList(t) {
   return { raw, call };
 }
 
-// A direct call meets the SDK's input schema, before the tool runs: a wrong type or a missing required field is refused
-// with the JSON-RPC invalid-params code, and a key the tool does not take is dropped, not refused (a route step refuses it).
+// A direct call meets the SDK's input schema, before the tool runs: a wrong type, a missing required field or a key the
+// tool does not take is refused with the JSON-RPC invalid-params code (a route step refuses such a key with BAD_ARGS).
 const invalidParams = (r) => [r.isError, /^MCP error -32602:/.test(r.content[0].text)];
 test('a direct sf_list call with a wrong type is refused as invalid params', { timeout: 30_000 }, async (t) => {
   const { raw } = await serveList(t);
@@ -57,10 +57,11 @@ test('a direct sf_list call with no action, its required field, is refused as in
   assert.deepEqual(invalidParams(r), [true, true], JSON.stringify(r));
 });
 
-test('a direct sf_list call drops a key it does not take, and runs without it', { timeout: 30_000 }, async (t) => {
-  const { call } = await serveList(t);
-  const out = await call('sf_list', { action: 'sort', column: 'Kind', bogus: 1 });
-  assert.deepEqual([out.action, out.column, 'bogus' in out], ['sort', 'Kind', false], JSON.stringify(out));
+test('a direct sf_list call with a key it does not take is refused by the name of the key', { timeout: 30_000 }, async (t) => {
+  const { raw, call } = await serveList(t);
+  const r = await raw('sf_list', { action: 'sort', column: 'Kind', bogus: 1 });
+  assert.deepEqual([...invalidParams(r), /bogus/.test(r.content[0].text)], [true, true, true], JSON.stringify(r));
+  assert.equal((await call('sf_list', { action: 'sort', column: 'Kind' })).column, 'Kind', 'control: the same call without it runs');
 });
 
 test('a direct sf_list search passes its noRow on', { timeout: 30_000 }, async (t) => {

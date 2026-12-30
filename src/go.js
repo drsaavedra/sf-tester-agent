@@ -6,6 +6,7 @@ const { SfUiError } = require('./errors');
 const wait = require('./wait');
 const nav = require('./nav');
 const windows = require('./window');
+const { forgetTexts } = require('./act');
 const { MOVES } = require('./tool-limits');
 const { requireEnglish, LOGIN_PAGE } = require('./session');
 
@@ -17,10 +18,11 @@ const PLACES = {
   component: (name, id) => { const [, ns, own] = name.match(/^(\w+?)__(\w+)$/) || [null, 'c', name]; return `/lightning/cmp/${ns}__${own}${id ? `?${ns}__recordId=${id}` : ''}`; },
 };
 const NAMED = ['flow', 'component'];
-const NONE = /is not found or doesn't have an active version|^This page isn't available in Salesforce Lightning Experience/;
+const NONE = /is not found or doesn't have an active version|^You do not have the level of access necessary|^This page isn't available in Salesforce Lightning Experience/;
 
 // How long a page has to draw, and how long back waits for the content of the page it left to go.
 const [DRAW_MS, LEFT_MS] = [60_000, 8_000];
+const NAME_MS = 10_000; // how long a dashboard that drew no name has to get one
 
 // What the main that shows says, shadow roots included, or null with nothing to read yet: no such main on a Lightning
 // page (a Classic or Visualforce window has none), or Loading and no input, image or frame. left: at least half
@@ -68,8 +70,7 @@ function check({ to, name, recordId }) {
 async function place(s, to, name, recordId, end) {
   nav.segment(name, recordId);
   const what = [to, name].filter(Boolean).join(' ');
-  await windows.home(s);
-  await s.page.goto(s.origin + PLACES[to](name, recordId), { timeout: DRAW_MS });
+  await windows.visit(s, s.origin + PLACES[to](name, recordId), { timeout: DRAW_MS });
   const { text } = await drawn(body(s), { end, what });
   await requireEnglish(s); // NONE knows English only
   if (NONE.test(text)) throw new SfUiError('PLACE_UNAVAILABLE', `${what} did not open: ${text.slice(0, 200)}${to === 'component' ? ' Its lightning__UrlAddressable target is what gives a component a URL, and its name is case-sensitive.' : ''}`, { to, name, url: s.page.url() });
@@ -86,12 +87,14 @@ async function goBack(s, end, mark) {
     const { currentIndex, entries } = await history();
     const url = entries[currentIndex - 1]?.url;
     if (!url || !/^https?:/.test(url) || LOGIN_PAGE.test(url)) return undefined;
-    for (const root of [body(s), ...(shownReport(s.page.url()) ? [iframeOf(s).contentFrame().locator('body')] : [])]) await read(root, end, { mark, put: true });
+    const inFrame = shownReport(s.page.url()) && (await wait.within(iframeOf(s).count().catch(() => 0), wait.left(end), 0)); // a read of no frame waits for one
+    for (const root of [body(s), ...(inFrame ? [iframeOf(s).contentFrame().locator('body')] : [])]) await read(root, end, { mark, put: true });
     await wait.within(s.page.evaluate(() => { window.history.back(); }), wait.left(end));
     while ((await history()).currentIndex === currentIndex) {
       if (Date.now() > end) throw new SfUiError('PLACE_UNAVAILABLE', 'the page did not go back in time', { url: s.page.url() });
       await new Promise((r) => { setTimeout(r, 100); });
     }
+    forgetTexts(s.page);
     return url;
   } finally { await cdp.detach().catch(() => {}); } // the page closed
 }
@@ -100,7 +103,7 @@ async function goBack(s, end, mark) {
 async function move(s, to, end) {
   const mark = Date.now(); // a page shown again can hold an older one
   const what = `the page after ${to}`;
-  if (to === 'reload') await s.page.reload({ timeout: DRAW_MS });
+  if (to === 'reload') await windows.load(s, (timeout) => s.page.reload({ timeout }), DRAW_MS);
   const url = to === 'reload' ? s.page.url() : await goBack(s, end, mark);
   if (!url) {
     if (!(s.windows?.length > 1)) throw new SfUiError('NOTHING_BACK', 'this page is the first the session opened, so there is no page to go back to', { url: s.page.url() });
@@ -126,6 +129,11 @@ async function report(s, { end, what, mark }) {
   const { text, left } = await drawn(root, { end, what, mark, code: 'RECORD_UNAVAILABLE' });
   await requireEnglish(s);
   if (/^Looks like something went wrong/.test((await title.innerText()).trim())) throw new SfUiError('RECORD_UNAVAILABLE', `${what} did not load`, { url: s.page.url(), text: text.slice(0, 300) });
+  // A dashboard the user cannot see draws its frame with no name and no component; a slow one gets its name late.
+  const unnamed = async () => /^Dashboard[\s-]*$/.test((await title.innerText()).trim());
+  for (const until = Math.min(end, Date.now() + NAME_MS); await unnamed(); await s.page.waitForTimeout(250)) {
+    if (Date.now() > until) throw new SfUiError('RECORD_UNAVAILABLE', `${what} shows no name and nothing in it, as for a user who cannot see it`, { url: s.page.url(), text: text.slice(0, 300) });
+  }
   const by = async (name) => { const v = await iframe.getAttribute(name); return v && `iframe[${name}=${JSON.stringify(v)}]`; };
   return { frame: (await by('title')) || (await by('name')) || 'iframe', root, left };
 }
@@ -134,8 +142,7 @@ async function openReport(s, recordId) {
   nav.segment(recordId);
   const objectApiName = nav.reportOf(recordId);
   const end = Date.now() + DRAW_MS;
-  await windows.home(s);
-  await s.page.goto(`${s.origin}/lightning/r/${objectApiName}/${recordId}/view`, { timeout: DRAW_MS });
+  await windows.visit(s, `${s.origin}/lightning/r/${objectApiName}/${recordId}/view`, { timeout: DRAW_MS });
   const { frame, root } = await report(s, { end, what: `${objectApiName} ${recordId}` });
   return { recordId, objectApiName, url: s.page.url(), frame, root };
 }

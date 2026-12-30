@@ -100,3 +100,23 @@ test('formModel on Create with several record types models the default one, no o
   infos = { M: rt('012000000000000AAA', { master: true, defaultRecordTypeMapping: true }), A: rt('012A') };
   assert.equal((await discover.formModel({}, null, { mode: 'Create', objectApiName: 'Probe__c' })).recordTypeId, '012A', 'control: one type alone');
 });
+
+// No org: with State and Country picklists on, an address's boxes are labelled "Billing Country", while object-info calls
+// the field "Billing Country Code" (read on an org with them on, 2026-12-30).
+test('formModel labels an address code field as its box is labelled, no org', { timeout: 30_000 }, async (t) => {
+  const api = require('../src/api');
+  const f = (apiName, label, compoundFieldName) => ({ apiName, label, dataType: 'String', compoundFieldName, createable: true });
+  const fields = Object.fromEntries([f('BillingAddress', 'Billing Address'), f('BillingCity', 'Billing City', 'BillingAddress'),
+    f('BillingCountry', 'Billing Country', 'BillingAddress'), f('BillingCountryCode', 'Billing Country Code', 'BillingAddress'),
+    f('Zip', 'Zip'), f('ZipCode', 'Zip Code')].map((x) => [x.apiName, x]));
+  const item = (label, ...names) => ({ label, editableForNew: true, layoutComponents: names.map((n) => ({ componentType: 'Field', apiName: n, label: fields[n].label })) });
+  const placed = { flexiPageRegions: [{ itemInstances: [{ fieldInstance: { fieldItem: 'Record.BillingAddress' } }] }] };
+  t.mock.method(api, 'call', async (s, path) => (path.startsWith('/ui-api/object-info/') ? { recordTypeInfos: {}, fields }
+    : path.startsWith('/tooling/') ? { records: [{ Metadata: placed }] }
+    : { id: 'L', sections: [{ layoutRows: [{ layoutItems: [item('Billing Address', 'BillingCity', 'BillingCountryCode'), item('Zips', 'Zip', 'ZipCode')] }] }] }));
+  const { fields: got } = await discover.formModel({}, null, { mode: 'Create', objectApiName: 'Account' });
+  assert.deepEqual(got.map((x) => x.label), ['Billing City', 'Billing Country', 'Zip', 'Zip Code'], 'control: two fields of no address keep their own labels');
+  // A Dynamic Forms page places the address whole: its country is one box, so it is listed once, by its code.
+  const dynamic = await discover.formModel({}, null, { mode: 'Create', objectApiName: 'Account', flexiPageApiName: 'P' });
+  assert.deepEqual(dynamic.fields.map((x) => [x.apiName, x.label]), [['BillingCity', 'Billing City'], ['BillingCountryCode', 'Billing Country']]);
+});

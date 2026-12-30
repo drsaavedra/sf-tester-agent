@@ -27,7 +27,8 @@ async function call(s, path, { method = 'GET', body, as = 'user', signal } = {})
   try { json = res.text ? JSON.parse(res.text) : null; } catch { json = undefined; }
   if (res.status >= 300 || json === undefined) {
     const errorCode = Array.isArray(json) && json[0] ? json[0].errorCode : undefined;
-    throw new SfUiError('API_ERROR', `${method} ${path} as ${as} answered ${res.status}${errorCode ? ` ${errorCode}` : ''}${json === undefined ? ', not JSON' : ''}`, { status: res.status, errorCode, body: json ?? res.text.trim().slice(0, 500) });
+    const uiOnly = as !== 'admin' && res.status === 401 && !/^ui-api(\/|$)/.test(routeOf(path));
+    throw new SfUiError('API_ERROR', `${method} ${path} as ${as} answered ${res.status}${errorCode ? ` ${errorCode}` : ''}${json === undefined ? ', not JSON' : ''}${uiOnly ? ": a Lightning page's session reaches /ui-api only, in every org; as=admin reads the rest, with the access of the sf_start alias's user" : ''}`, { status: res.status, errorCode, body: json ?? res.text.trim().slice(0, 500) });
   }
   return /^ui-api\/(list-)?records(\/|$)/.test(routeOf(path)) ? asStored(json) : json;
 }

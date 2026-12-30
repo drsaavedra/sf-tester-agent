@@ -46,6 +46,7 @@ test('list', { skip, timeout: 600_000 }, async (t) => {
   });
 
   await t.test('sort orders the rows as the server does, and the old order fails the check', async () => {
+    await list.run(s, 'sort', { column: 'Probe Name' }); // a run that was stopped can leave the user's sort on Kind
     const ctx = await list.context(s);
     await assert.rejects(list.confirmRows(ctx, { sortBy: 'Kind__c', searchTerm: p, timeout: 1_000 }), { code: 'LIST_MISMATCH' }, 'sorted by name, the rows are not in Kind order');
     try {
@@ -120,7 +121,7 @@ test('list', { skip, timeout: 600_000 }, async (t) => {
   await t.test('massEdit saves one cell value on every selected row, each confirmed on the server', async () => {
     await nav.openList(s, 'SfUiProbe__c', 'Kanban_Probes'); // a reload clears the selection
     await list.run(s, 'search', { text: p });
-    assert.deepEqual(plain(await list.run(s, 'massEdit', { rows: [`${p} a`, `${p} b`], column: 'Count', value: 3 })), { action: 'massEdit', recordIds: [a, b], field: 'Count__c', value: '3' });
+    assert.deepEqual(plain(await list.run(s, 'massEdit', { rows: [`${p} a`, `${p} b edited`], column: 'Count', value: 3 })), { action: 'massEdit', recordIds: [a, b], field: 'Count__c', value: '3' });
     await assert.rejects(list.confirmField(await list.context(s), b, 'Count__c', 4, 1_000), { code: 'NOT_SAVED' });
   });
 

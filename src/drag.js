@@ -3,7 +3,7 @@
 // A drag as a user makes it: a press on the source, mouse moves, a release over a target or at an offset. The browser
 // turns the moves into an HTML5 drag by itself (dragstart, dragover, drop) when the source is draggable.
 // The page is read before and after, and what changed comes back in words: a page can take a drop and refuse it in text.
-const { SfUiError, AT } = require('./errors');
+const { SfUiError, coverOf, AT } = require('./errors');
 const act = require('./act');
 const { read } = require('./layer');
 const { composed } = require('./composed');
@@ -53,7 +53,7 @@ async function ready(at, end, aim, timeout) {
     const edge = b && (await h.evaluate((e) => ({ x: e.clientLeft, y: e.clientTop })));
     await at.click({ trial: true, timeout, ...(b && { position: { x: from.x - b.x - edge.x, y: from.y - b.y - edge.y } }) }).catch((e) => {
       if (e.name !== 'TimeoutError') throw e;
-      const over = e.message.match(/(<[^\n]*>)[^\n]* intercepts pointer events/)?.[1].slice(0, 200);
+      const over = coverOf(e);
       blocked(end, aim, over ? 'covered' : /not enabled/.test(e.message) ? 'disabled' : /outside of the viewport/.test(e.message) ? 'offPage' : 'notShown', over);
     });
     if (b && (await h.boundingBox())) return { h, off: { x: from.x - b.x, y: from.y - b.y } };

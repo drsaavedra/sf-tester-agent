@@ -14,7 +14,7 @@
             'force:navigateToList': { listViewName: 'All', scope: 'SfUiC_Aura__c' },
             'force:navigateToObjectHome': { scope: 'SfUiC_Aura__c' },
             'force:navigateToRelatedList': { relatedListId: 'AttachedContentDocuments', parentRecordId: id },
-            'force:navigateToSObject': { recordId: id, slideDevName: 'detail' },
+            'force:navigateToSObject': { recordId: $A.get('$SObjectType.CurrentUser.Id'), slideDevName: 'detail' }, // another record, so that the page changes
             'force:navigateToURL': { url: '/lightning/n/SfUiC_Aura_Host' },
             'force:refreshView': {},
             'force:showToast': { title: 'SFUIC Toast', message: 'SFUIC Aura force:showToast', type: 'success' },

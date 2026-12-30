@@ -21698,6 +21698,244 @@
         "on": "2026-12-21",
         "by": "replay on a scratch org"
       }
+    },
+    {
+      "id": "drag-drop@custom-component",
+      "component": "custom LWC with HTML5 drag and drop (sfUiDrag)",
+      "container": "component opened by its own URL",
+      "interaction": "drag an item onto a list",
+      "task": "Open the sfUiDrag component, drag Alpha onto Done, and confirm the component says it was dropped there.",
+      "needs": [],
+      "route": [
+        {
+          "tool": "sf_go",
+          "args": {
+            "to": "component",
+            "name": "c__sfUiDrag"
+          }
+        },
+        {
+          "tool": "sf_drag",
+          "args": {
+            "text": "Alpha",
+            "to": {
+              "text": "Done"
+            }
+          }
+        },
+        {
+          "tool": "sf_wait",
+          "args": {
+            "text": "Dropped Alpha on Done",
+            "timeoutMs": 10000
+          }
+        }
+      ],
+      "status": "tested",
+      "verified": {
+        "on": "2026-12-30",
+        "by": "replay on two scratch orgs; it fails with its key step taken out"
+      }
+    },
+    {
+      "id": "reload@custom-component",
+      "component": "custom LWC with HTML5 drag and drop (sfUiDrag)",
+      "container": "component opened by its own URL",
+      "interaction": "load the page again",
+      "task": "Open the sfUiDrag component, drag Alpha onto Done, reload the page, and confirm the component starts again with nothing dropped.",
+      "needs": [],
+      "route": [
+        {
+          "tool": "sf_go",
+          "args": {
+            "to": "component",
+            "name": "c__sfUiDrag"
+          }
+        },
+        {
+          "tool": "sf_drag",
+          "args": {
+            "text": "Alpha",
+            "to": {
+              "text": "Done"
+            }
+          }
+        },
+        {
+          "tool": "sf_wait",
+          "args": {
+            "text": "Dropped Alpha on Done",
+            "timeoutMs": 10000
+          }
+        },
+        {
+          "tool": "sf_go",
+          "args": {
+            "to": "reload"
+          }
+        },
+        {
+          "tool": "sf_wait",
+          "args": {
+            "text": "Alpha",
+            "timeoutMs": 30000
+          }
+        },
+        {
+          "tool": "sf_wait",
+          "args": {
+            "text": "Dropped Alpha on Done",
+            "gone": true,
+            "timeoutMs": 5000
+          }
+        }
+      ],
+      "status": "tested",
+      "verified": {
+        "on": "2026-12-30",
+        "by": "replay on two scratch orgs; it fails with its key step taken out"
+      },
+      "notes": "the component keeps what was dropped only until the page loads again"
+    },
+    {
+      "id": "back@record-page",
+      "component": "record page",
+      "container": "record page",
+      "interaction": "go back to the page before",
+      "task": "Open the probe {{probeName}}, then the SF UI Windows tab, go back, and confirm the probe shows again.",
+      "needs": [
+        "probeId",
+        "probeName"
+      ],
+      "route": [
+        {
+          "tool": "sf_open_record",
+          "args": {
+            "recordId": "{{probeId}}"
+          }
+        },
+        {
+          "tool": "sf_open_tab",
+          "args": {
+            "tab": "SfUi_Windows"
+          }
+        },
+        {
+          "tool": "sf_go",
+          "args": {
+            "to": "back"
+          }
+        },
+        {
+          "tool": "sf_wait",
+          "args": {
+            "text": "{{probeName}}",
+            "timeoutMs": 30000
+          }
+        }
+      ],
+      "status": "tested",
+      "verified": {
+        "on": "2026-12-30",
+        "by": "replay on two scratch orgs; it fails with its key step taken out"
+      },
+      "notes": "the page between must not show the probe's name, or the last step would pass with no step back",
+      "validity": {
+        "page": {
+          "object": "SfUiProbe__c",
+          "flexiPage": "SfUi_Probe_Record_Page",
+          "flexiPageHash": "fcf392a9b30e",
+          "formHash": "d24449db7c5a"
+        }
+      }
+    },
+    {
+      "id": "new-window@visualforce-tab",
+      "component": "link with target=_blank",
+      "container": "Visualforce tab",
+      "interaction": "open a window, read it, and close it",
+      "task": "Open the SF UI Windows tab, follow the link that opens a new window, confirm the second page shows, then close that window and confirm the first page is back.",
+      "needs": [],
+      "route": [
+        {
+          "tool": "sf_open_tab",
+          "args": {
+            "tab": "SfUi_Windows"
+          }
+        },
+        {
+          "tool": "sf_click",
+          "args": {
+            "frame": "iframe[name^=vfFrameId]",
+            "role": "link",
+            "name": "Open in a new window"
+          }
+        },
+        {
+          "tool": "sf_wait",
+          "args": {
+            "text": "Second page",
+            "timeoutMs": 20000
+          }
+        },
+        {
+          "tool": "sf_click",
+          "args": {
+            "name": "Close this window"
+          }
+        },
+        {
+          "tool": "sf_wait",
+          "args": {
+            "frame": "iframe[name^=vfFrameId]",
+            "text": "First page",
+            "timeoutMs": 10000
+          }
+        }
+      ],
+      "status": "tested",
+      "verified": {
+        "on": "2026-12-30",
+        "by": "replay on two scratch orgs; it fails with its key step taken out"
+      },
+      "notes": "the tab shows its page in a frame, and the window shows the same page alone, so only the steps on the tab take the frame"
+    },
+    {
+      "id": "confirm-prompt@visualforce-tab",
+      "component": "browser confirm prompt",
+      "container": "Visualforce tab",
+      "interaction": "answer OK",
+      "task": "Open the SF UI Windows tab, press Ask confirm, answer OK, and confirm the page took the answer.",
+      "needs": [],
+      "route": [
+        {
+          "tool": "sf_open_tab",
+          "args": {
+            "tab": "SfUi_Windows"
+          }
+        },
+        {
+          "tool": "sf_click",
+          "args": {
+            "frame": "iframe[name^=vfFrameId]",
+            "name": "Ask confirm",
+            "answer": true
+          }
+        },
+        {
+          "tool": "sf_wait",
+          "args": {
+            "frame": "iframe[name^=vfFrameId]",
+            "text": "confirm true",
+            "timeoutMs": 5000
+          }
+        }
+      ],
+      "status": "tested",
+      "verified": {
+        "on": "2026-12-30",
+        "by": "replay on two scratch orgs; it fails with its key step taken out"
+      }
     }
   ],
   "candidates": [

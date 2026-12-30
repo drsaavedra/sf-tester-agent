@@ -41,7 +41,7 @@ async function localPage(t, browser) {
     t.after(() => endIfStarted(launched.then((b) => ({ browser: b }), (e) => console.error('localPage launch failed: ' + e.message)))); // end, not close: the updater Chrome wakes can hold a close for minutes
     browser = await launched;
   }
-  const context = await browser.newContext();
+  const context = await act.newContext(browser);
   await act.recordToasts(context);
   return context.newPage();
 }

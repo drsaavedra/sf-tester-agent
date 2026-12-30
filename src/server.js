@@ -6,7 +6,7 @@
 const { AsyncLocalStorage } = require('node:async_hooks');
 const { dirname, isAbsolute, join, resolve } = require('node:path');
 const { existsSync, statSync } = require('node:fs');
-const { createHash } = require('node:crypto');
+const { createHash, randomBytes } = require('node:crypto');
 const { McpServer } = require('@modelcontextprotocol/sdk/server/mcp.js');
 const { StdioServerTransport } = require('@modelcontextprotocol/sdk/server/stdio.js');
 const { z } = require('zod');
@@ -90,8 +90,15 @@ const need = () => {
 // No result carries an access token: a frontdoor sid= (Playwright's call log has it), any session id by its shape
 // (org Id, !, secret), or the session's own token. Run before any cut, so a cut cannot leave a prefix of one.
 const SESSION_ID = /00D[a-zA-Z0-9]{12}(?:[a-zA-Z0-9]{3})?(?:!|%(?:25)*21)[\w.]+/g; // the ! can be URL-encoded, more than once
+// Nor a password a page wrote as its box's value attribute, which Playwright's errors quote: <input type="password" value="...
+// A box that shows its text now has the mark that act gave it.
+// It ends where the next attribute or the tag does, as it can hold a quote; the quotes are escaped in JSON.
+// A bare > and then a < before any quote is source text, where the next value is another element's.
+const INPUT_TAG = /<input\b(?:(?!<input\b).)*?(?:"|…| [\w:-]+)\/>/g;
+const VALUE = /^((?:(?!"(?: [\w:-]+)*>[^"]*<).)*? value=\\*")(.*?)(?=\\*"(?: [\w:-]+)*(?: [\w:-]+=\\*"|\/>)|…\/>)/;
+const unvalued = (tag) => (/ (?:type=\\*"password\\*"|data-sf-ui-password=)/i.test(tag) ? tag.replace(VALUE, (_, at, v) => at + (v && lib.act.SECRET)) : tag);
 const redact = (text) => {
-  const out = text.replace(/sid=[^&"\s\\]+/g, 'sid=<redacted>').replace(SESSION_ID, '<redacted>');
+  const out = text.replace(/sid=[^&"\s\\]+/g, 'sid=<redacted>').replace(SESSION_ID, '<redacted>').replace(INPUT_TAG, unvalued);
   return [state.s?.accessToken, state.token].filter(Boolean).reduce((o, tok) => o.split(tok).join('<redacted>'), out);
 };
 
@@ -104,6 +111,8 @@ const handlers = new Map();
 
 // A result's image rides beside its JSON as MCP image content, so nothing is written to disk for it.
 const IMAGE = Symbol('image');
+const SECRET = Symbol('secret'); // on the result of a fill in a password box
+const SALT = randomBytes(16); // two passwords of a run are told apart by a hash that no other run can compare
 // A call's milliseconds per stage, for its timings: mark(stage) closes the stage that ran since the last mark.
 // performance.now, not Date.now: a clock correction during a call would give a negative or stretched stage.
 const stopwatch = () => {
@@ -190,11 +199,12 @@ const captured = (name, run) => async (args, extra = {}) => {
   let out;
   // A step that acts on the page and fails may have moved it: the page left is not known until an entry.
   try { out = await run(args, extra); } catch (e) {
-    const key = led && name === 'sf_wait' && args.timeoutMs !== 0 && ['TIMEOUT', 'TEXT_COVERED'].includes(e.code) && waitKey(args); // 0 checks once: no wait
+    const key = led && name === 'sf_wait' && args.timeoutMs !== 0 && ['TIMEOUT', 'TEXT_COVERED', 'NO_DIALOG'].includes(e.code) && waitKey(args); // 0 checks once: no wait
     if (key && !led.waits.has(key)) led.waits.set(key, began);
     if (led && arms(name, args)) Object.assign(led, { lastEntry: undefined, lost: true });
     throw e;
   }
+  if (led && out?.[SECRET]) (led.boxes ??= new Set()).add(args.name); // in a scenario or not: sf_save_route reads it
   // The project a red's explain scans: the one this session's last verify read.
   if (led && name === 'sf_verify_checks') led.verifyAt = { project: args.project, checksFile: args.checksFile };
   // A verify verdict that is not green is an answer, not a step: a route replaying it would fail every time. A call with
@@ -231,7 +241,10 @@ const captured = (name, run) => async (args, extra = {}) => {
     // A layout check reads px at the size live now, so the step keeps it for the route to set before the check.
     const viewport = checks.LAYOUT.includes(name) && args.expect && state.s ? { ...lib.session.viewportOf(state.s) } : undefined;
     // needs: the page back goes to, or the window it closes, which the route must have opened.
-    led.steps.push({ tool: name, args: own, url: state.s?.page?.url?.(), ...(back && { needs: out.closed ?? out.url }), ...(idAt && { recordId, idAt }), ...(viewport && { viewport }), ...(led.copies.has(args) && { weak: true }), ...(doubt && { doubt }), ...(edited && { edited }), ...(refused && { refused }) });
+    // What it typed in a password box is never kept: the saved step has a placeholder with no value.
+    const secret = out?.[SECRET] && `password_${own.name.replace(/\W+/g, '_')}`;
+    if (secret) own.value = `{{${secret}}}`;
+    led.steps.push({ tool: name, args: own, ...(secret && { secret, box: own.name, typed: createHash('sha256').update(SALT).update(args.value).digest('hex') }), url: state.s?.page?.url?.(), ...(back && { needs: out.closed ?? out.url }), ...(idAt && { recordId, idAt }), ...(viewport && { viewport }), ...(led.copies.has(args) && { weak: true }), ...(doubt && { doubt }), ...(edited && { edited }), ...(refused && { refused }) });
   }
   return out;
 };
@@ -387,7 +400,8 @@ function tool(name, description, shape, handler) {
   const checking = name in checks.FAIL ? checks.recorded(ledgers, () => state.id, name, run) : run;
   const recording = NOT_CAPTURED.includes(name) ? checking : captured(name, checking);
   handlers.set(name, { run: recording, schema: z.object(shape).strict() });
-  server.registerTool(name, { description, inputSchema: { session: sessionInput, ...shape } }, (args = {}, extra = {}) => {
+  // Strict, as a route step is: an argument the tool does not have (a role on sf_wait) would be dropped, and a weaker check would pass.
+  server.registerTool(name, { description, inputSchema: z.object({ session: sessionInput, ...shape }).strict() }, (args = {}, extra = {}) => {
     const entry = sessions.get(args.session || 'default') || { id: args.session || 'default' };
     const start = new Date();
     entry.used = start.getTime();
@@ -439,9 +453,11 @@ async function reap(id) {
 
 // The page's app when none was asked for is only information: a failure answers app null and why, never an error.
 const appNow = (s, list) => lib.session.currentApp(s, list).then(
-  ({ reason, ...app }) => (app.id ? { app, ...(reason && { appReason: reason }) } : { app: null, appReason: 'the page shows no Lightning app' }),
+  ({ reason, ...app }) => (app.id ? { app, ...(reason && { appReason: reason }) } : { app: null, appReason: reason || 'the page shows no Lightning app' }),
   (e) => ({ app: null, appReason: String(e.message || e).slice(0, 300) }));
 
+// A dialog that opens with the page hides its main from assistive tech, so main finds nothing: read then as sf_page_snapshot reads.
+const pageSnapshot = async (main) => snapshot((await main.count()) ? main : await lib.act.mainOf(state.s.page));
 const snapshot = async (locator, max = 6000) => lib.act.marked(locator, lib.act.cut(await lib.act.ariaOf(locator), max));
 
 tool('sf_improvements', 'For maintainers: known gaps and workarounds in the sf-tester tools, most seen first, from earlier testing; optionally one area. Fixed ones only with all; skipped counts log lines that did not parse, when any. Needs no session.',
@@ -583,6 +599,8 @@ async function literalsOf(led, route, from = new Map()) {
 // The end save's swap (Dave, 2026-12-06): each literal becomes a {{name}} whose catalogue value is the saved one, so a same-org replay
 // runs. taken is the catalogue's placeholders; a name there with another value gets _<hash>. Gives the route, new entries, swaps and leftovers.
 const bare = (api) => api.replace(/__c$/, '').replace(/^[A-Za-z0-9]+?__/, ''); // stackng__SquawkID__c -> SquawkID
+// base, or base with the route's hash, and then a number, until it fits.
+const freeName = (base, hash, fits) => { let name = base; for (let k = 1; !fits(name); k += 1) name = k === 1 ? `${base}_${hash}` : `${base}_${hash}_${k}`; return name; };
 function swapLiterals(route, hits, taken, hash) {
   const index = new Map(); // a record's number among its object's records
   const count = {};
@@ -597,8 +615,7 @@ function swapLiterals(route, hits, taken, hash) {
     // Free when unused, or holding this value (an Id's 15- or 18-character form); an entry with no value (create, text) is not.
     const fits = (n) => { const had = entries[n] ?? (n in taken ? taken[n] ?? {} : undefined); return had === undefined || (h.kind === 'id' ? String(had.value).slice(0, 15) === h.record : had.value === h.value); };
     // The hashed name is checked too: one held with another value would replay against that record.
-    let name = base;
-    for (let k = 1; !fits(name); k += 1) name = k === 1 ? `${base}_${hash}` : `${base}_${hash}_${k}`;
+    const name = freeName(base, hash, fits);
     const where = h.object ? `a ${h.object} record` : 'a record whose object could not be read';
     if (!entries[name] && !(name in taken)) entries[name] = { about: `${h.kind === 'id' ? `${where} Id` : `the ${h.field} of ${where}`}, saved from ${h.label ?? h.value}`, value: h.value };
     named.set(h.value, name);
@@ -639,9 +656,10 @@ const savedPast = (steps, i) => steps[i].refused === DUPLICATE && steps[i + 1]?.
 function doubtsOf(steps) {
   const made = new Set();
   let form;
-  return steps.flatMap(({ tool, recordId, doubt, edited, refused, curedBlock }, i) => {
+  return steps.flatMap(({ tool, recordId, doubt, edited, refused, curedBlock, secret }, i) => {
     if (['sf_create_record', 'sf_edit_record', 'sf_edit_inline'].includes(tool)) form = tool;
     if (doubt) return [`step ${i} ${tool} ${doubt}`];
+    if (secret) return [`step ${i} ${tool} typed a password, which is not kept: a replay needs a value for {{${secret}}}`];
     if (refused && !savedPast(steps, i)) return [`step ${i} ${tool} ${refused}, and a replay fails on such a save`];
     // The block can be what the scenario proves, so a person decides if the route still tests its requirement.
     const cured = curedBlock ? [`step ${i} ${tool} put right a blocked save that is left out, so the route does not test that block`] : [];
@@ -743,7 +761,22 @@ async function saveRun(led, title, steps, weak, from) {
     const validity = persona ? { ...own, persona } : Object.keys(own).length ? own : undefined;
     const hash = createHash('sha1').update(replaces ? `${title}\0${replaces}\0${JSON.stringify([route, validity?.app, validity?.page])}` : title).digest('hex').slice(0, 6);
     const slug = `${lib.combinations.slug(title) || 'scenario'}-${hash}`;
+    // One name for each password of each box, and none the catalogue holds: a value given for one is never typed in another.
+    const passwords = new Map(); // name -> its box and password
+    steps = steps.map((x, j) => {
+      if (!x.secret) return x;
+      const mine = JSON.stringify([x.box, x.typed]);
+      const secret = freeName(x.secret, hash, (n) => !(n in taken) && (passwords.get(n) ?? mine) === mine);
+      passwords.set(secret, mine);
+      route[j].args.value = `{{${secret}}}`;
+      return { ...x, secret };
+    });
     const { route: swappedRoute, entries, swapped, left: literals, needs } = swapLiterals(route, hits, taken, hash);
+    for (const { secret, box } of steps) {
+      if (!secret || needs.includes(secret)) continue;
+      needs.push(secret);
+      entries[secret] = { about: `what to type in the password box "${box}"; its value is not kept` };
+    }
     // A route with no literal left is promoted as sf_save_route promotes; a persona route, a remap or a doubtful one waits for a person.
     const doubts = doubtsOf(steps);
     const { mode, warning } = promoteMode();
@@ -1060,15 +1093,15 @@ tool('sf_open_record', 'Open a record page, a report (00O) or a dashboard (01Z) 
 
 tool('sf_open_tab', 'Open a custom tab by its API name, its label, or its API name without a managed package\'s ns__ prefix (a Visualforce, Lightning component or web tab), as the App Launcher would. Returns the tab as { name, label }, plus warning when the value is an API name that is also another tab\'s label (the name wins), an API-name-shaped underscore value that is only a tab\'s label (opened by label), or a name with no prefix (the warning names the tab opened), the label being what the user sees (null, with labelReason, when the list could not be read or lacks the tab), and the main area snapshot. A Visualforce page sits in an iframe: measure inside it with sf_measure frame iframe[name^=vfFrameId]. Throws TAB_UNAVAILABLE with the tabs the user can open (tabsReason when the list could not be read), or AMBIGUOUS when two tabs share the label or the name after a prefix.',
   { tab: z.string().min(1).describe('tab API name (e.g. My_VF_Tab) or label') },
-  async ({ tab }) => { const { main, tab: opened } = await lib.nav.openTab(need(), tab); return { tab: opened, url: state.s.page.url(), snapshot: await snapshot(main) }; });
+  async ({ tab }) => { const { main, tab: opened } = await lib.nav.openTab(need(), tab); return { tab: opened, url: state.s.page.url(), snapshot: await pageSnapshot(main) }; });
 
 tool('sf_open_list', 'Open an object\'s list view by its API name (DeveloperName), its label or its API name without the ns__ prefix, or the object home when listView is left out. Returns the main area snapshot (the split pane for a list shown as Split View, with warning when that pane does not render; an empty Split View list hides its pane, so it returns the main area with no warning), with warning naming the list view opened for a label or a name with no prefix. A console app can show the list in its side panel, beside another tab: the snapshot is the panel, url is that of the other tab, and warning says so. An object home that is a custom page (a Tab override) returns that page with warning: go on with sf_click and sf_fill. reloaded, on an error too: a blank console page needed a second load. Throws LIST_UNAVAILABLE when no one list view or several match the name, with listViews (apiName, label; the 20 nearest the name), listViewCount, and matches for several; when a custom home shows its error card (Something went wrong); and when the list does not load and whether the home is a custom page could not be read, with overridesUnread.',
   { objectApiName: z.string(), listView: z.string().optional() },
-  async ({ objectApiName, listView }) => { const main = await lib.nav.openList(need(), objectApiName, listView); return { url: state.s.page.url(), ...(main.warning && { warning: main.warning }), ...(main.reloaded && { reloaded: true }), snapshot: await snapshot(main) }; });
+  async ({ objectApiName, listView }) => { const main = await lib.nav.openList(need(), objectApiName, listView); return { url: state.s.page.url(), ...(main.warning && { warning: main.warning }), ...(main.reloaded && { reloaded: true }), snapshot: await pageSnapshot(main) }; });
 
 tool('sf_open_related_list', 'Open a record\'s related list by relationship name (Contacts, Things__r). Returns the main area snapshot. Throws LIST_UNAVAILABLE.',
   { recordId: z.string(), relationship: z.string() },
-  async ({ recordId, relationship }) => { const main = await lib.nav.openRelatedList(need(), recordId, relationship); return { url: state.s.page.url(), snapshot: await snapshot(main) }; });
+  async ({ recordId, relationship }) => { const main = await lib.nav.openRelatedList(need(), recordId, relationship); return { url: state.s.page.url(), snapshot: await pageSnapshot(main) }; });
 
 tool('sf_go', 'Go where no other tool goes. back: the page before, as the browser\'s Back does, in a window too; one with no page before closes (closed); NOTHING_BACK on the session\'s first page. reload: load the page again. Or a page: home, chatter, flow (a screen flow run on its own page, name its API name, recordId its recordId input) or component (one with its own URL, name its API name; recordId arrives as the state c__recordId, or ns__recordId in a namespace). Returns url and snapshot once drawn, with frame for a report or dashboard; PLACE_UNAVAILABLE with the page\'s own words when it does not open.',
   { to: z.enum(lib.go.TO), name: z.string().min(1).optional().describe('flow or component: its API name'), recordId: z.string().optional().describe('flow or component: the record to give it') },
@@ -1093,7 +1126,7 @@ tool('sf_list', 'Act on the list view sf_open_list opened, as a user does; each 
     rows: z.array(z.string().min(1)).min(1).optional().describe('select, mass, massEdit, changeOwner: the full record name or the record Id of each row'),
     owner: z.string().min(1).optional().describe('changeOwner: the new owner\'s full name, as the user picker lists it'),
     notify: z.boolean().optional().describe('changeOwner: true keeps Send notification email ticked (default: unticked)'),
-    value: z.union([z.string(), z.number()]).optional().describe('edit, massEdit: the value to type in a text or number cell, or the option label in a picklist cell ("" is --None--); filter, removeFilter: the filter value'),
+    value: z.union([z.string(), z.number()]).optional().describe('edit, massEdit: the value to type in a text or number cell, or the option label in a picklist cell ("" is --None--); filter, removeFilter: the filter value, in a picklist one option label'),
     button: z.string().min(1).optional().describe('mass: the list button\'s label, e.g. Change Owner'),
     field: z.string().min(1).optional().describe('filter, removeFilter: the field\'s label'),
     display: z.enum(['Table', 'Kanban', 'Split View']).optional().describe('display: the view to show the list as'),
@@ -1104,7 +1137,7 @@ tool('sf_list', 'Act on the list view sf_open_list opened, as a user does; each 
 
 tool('sf_search', 'Global search from the header box, as a user types it. Returns the results page snapshot once it shows a result row or its no-match text (SEARCH_FAILED when it shows neither within 60 s, the box takes no typing, or the results page never opens; ACTION_NOT_AVAILABLE when the header box does not open in about 20 s: a tool or page fault, never a missing permission, evidence.header 0 means the page has no #oneHeader, and evidence.lastClick names the two Search buttons the last such click met; when the box is not open yet, two Search buttons inside the header at two clicks a second apart end the call AMBIGUOUS: controls names each, or lastClick (each button matched, up to 10) when they counted fewer). The box keeps the first 100 characters of a longer term, and that is what is searched. A new record can take a minute to be searchable.',
   { text: z.string() },
-  async ({ text }) => { const main = await lib.nav.search(need(), text); return { url: state.s.page.url(), snapshot: await snapshot(main) }; });
+  async ({ text }) => { const main = await lib.nav.search(need(), text); return { url: state.s.page.url(), snapshot: await pageSnapshot(main) }; });
 
 tool('sf_actions', 'Open the record page and list the actions it offers this user (Edit, Delete, quick actions): apiName, label, type. On a page with Dynamic Actions, the page\'s own list after its visibility rules; an action whose rule cannot be decided here carries shown: "unknown" and its visibilityRule.',
   { recordId: z.string() },
@@ -1209,9 +1242,10 @@ const where = {
   lwcApiName: z.string().optional(), flexiPageApiName: z.string().optional(), inModal: z.boolean().optional(),
   frame: z.string().optional().describe('CSS selector of the one visible iframe to work inside, e.g. iframe[title="Report Viewer"] or iframe[name^=vfFrameId]'),
 };
-const scopeOf = async (s, { recordId, lwcApiName, flexiPageApiName, inModal, frame }) => {
+// timeout: how long a dialog has to open, a wait's own.
+const scopeOf = async (s, { recordId, lwcApiName, flexiPageApiName, inModal, frame }, timeout) => {
   let scope = s.page;
-  if (inModal) scope = await lib.modal.find(s);
+  if (inModal) scope = await lib.modal.find(s, { timeout, inModal });
   else if (lwcApiName) {
     const { host, foundBy } = await lib.lwc.locate(s, recordId, lwcApiName, { flexiPageApiName });
     state.foundBy = foundBy;
@@ -1247,13 +1281,17 @@ tool('sf_click', 'Click an element in a component (recordId + lwcApiName, opens 
   });
 
 tool('sf_fill', 'Type into a textbox by accessible name in a component, the newest modal (inModal) or the page, replacing its text; a native select, or a combobox that takes no text, takes value as an option label; a slider takes a number, by its arrow keys when it listens for nothing else (a column divider). row and column narrow to one table cell. For the standard record edit form use sf_set_fields. Each value is read back: VALUE_NOT_SET says what the box holds instead. A Lightning date, time or number box parses its text once left, so it is left first; type a date, time or number in the user\'s format.',
-  { name: z.string(), value: z.string(), role: z.string().optional().describe('ARIA role, default textbox (searchbox, combobox, slider...)'), ...aim, ...where },
+  { name: z.string(), value: z.string(), role: z.string().optional().describe('ARIA role; left out, a textbox, else a number box or a searchbox (else combobox, slider...)'), ...aim, ...where },
   async ({ name, value, role, row, column, nth, ...at }) => {
     const tag = await lib.act.fill(await scopeOf(need(), at), { name, value, role, row, column, nth });
+    if (tag === lib.act.SECRET) {
+      if (formHere()) state.form.touched = true; // its value is not kept, so the save cannot check it
+      return { [SECRET]: true };
+    }
     if (formHere()) lib.form.filled(state.form, name, value, tag); // a left save then checks it
   });
 
-tool('sf_press', 'Press a key on whatever has focus: Tab after sf_fill so a box that reads its value on change takes it (sf_fill already leaves a Lightning date, time or number box), Enter to confirm, Escape to close a dropdown or dialog, a chord like Shift+Tab. Throws BAD_ARGS on an unknown key name, or a browser tab key; a back or reload key gives a warning when it cannot be read that the page took it; at.pressed says when.',
+tool('sf_press', 'Press a key on whatever has focus: Tab after sf_fill so a box that is read once left is taken (a list view\'s Filter Logic shows its Save only then; sf_fill already leaves a Lightning date, time or number box), Enter to confirm, Escape to close a dropdown or dialog, a chord like Shift+Tab. Throws BAD_ARGS on an unknown key name, or a browser tab key; a back or reload key gives a warning when it cannot be read that the page took it; at.pressed says when.',
   { key: z.string() },
   async ({ key }) => {
     const { page } = need();
@@ -1275,9 +1313,9 @@ tool('sf_on_top', 'Stacking and clipping check on a target: an element by role a
     return expect ? checks.expectReading(out, expect) : out;
   });
 
-tool('sf_hover', 'Put the mouse over an element aimed as sf_click aims (role and name, or exact text, narrowed by row and column, in a component, the newest modal or the page), so a tooltip opens or a hover style applies; focus: true also focuses it as the keyboard would (a focus ring, a tooltip that opens on focus) and throws NOT_FOCUSABLE when it cannot take focus. Read what changed with sf_wait (a tooltip text on the page) or sf_measure; a tooltip mounts outside the page main area that sf_page_snapshot reads. Holds until another tool moves the mouse or the focus; focus left by an earlier click stays, and SLDS styles a focused button as hovered. at.hovered says when.',
-  { name: z.string().optional(), role: z.string().optional(), text: z.string().optional(), focus: z.boolean().optional(), ...aim, ...where },
-  async ({ name, role, text, focus, row, column, nth, ...at }) => lib.act.hover(await scopeOf(need(), at), { name, role, text, focus, row, column, nth }));
+tool('sf_hover', 'Put the mouse over an element aimed as sf_click aims (role and name, or exact text, narrowed by row and column, in a component, the newest modal or the page) or by selector, so a tooltip opens or a hover style applies; focus: true also focuses it as the keyboard would (a focus ring, a tooltip that opens on focus) and throws NOT_FOCUSABLE when it cannot take focus. Read what changed with sf_wait (a tooltip text on the page) or sf_measure; a tooltip mounts outside the page main area that sf_page_snapshot reads. Holds until another tool moves the mouse or the focus; focus left by an earlier click stays, and SLDS styles a focused button as hovered. at.hovered says when.',
+  { name: z.string().optional(), role: z.string().optional(), text: z.string().optional(), selector: z.string().min(1).optional().describe('CSS selector, for a shape with no role or text (a chart bar: rect); nth counts as sf_measure lists them'), focus: z.boolean().optional(), ...aim, ...where },
+  async ({ name, role, text, selector, focus, row, column, nth, ...at }) => lib.act.hover(await scopeOf(need(), at), { name, role, text, selector, focus, row, column, nth }));
 
 tool('sf_drag', 'Drag an element, aimed as sf_click aims, with the mouse: to another element (to), or by an offset in px (by: a column divider, aimed as the slider "<column> column width"). Returns facts to judge, not a verdict: dropped (false: the page took no drop, but the order changed), moved (px; with to, as seen from the target, so a message that opens between them counts too), resized, order, url, and what the source\'s place, the target\'s place and elsewhere lost and gained (texts, values, [images]): a page can refuse a drop in words. It reads the page, not the server: check a saved value with sf_assert_field. DRAG_NO_EFFECT: nothing came of it at either end; saw has text that changed. DRAG_BLOCKED: an end is covered, disabled or off the page, and nothing was dragged. DRAG_STOPPED: the mouse was pressed, then the target left or another page opened: read the page before a retry. To move a Kanban card, sf_list move also confirms the save.',
   {
@@ -1318,7 +1356,7 @@ tool('sf_measure', 'Layout readings in CSS px of the viewport, for one element b
 tool('sf_toasts', 'The toasts raised since the last action (sf_click, sf_drag, sf_save, sf_press, sf_upload_file, sf_launch_action), edit (sf_fill, sf_set_fields, sf_edit_inline) or page open (sf_open_record, sf_open_tab, sf_open_list, sf_open_related_list, sf_search, sf_go, sf_create_record, sf_edit_record, and sf_form_model or sf_assert_field when they open the record) (type, title, message), even ones already gone or raised before a page load; a toast during a look (sf_api, sf_page_snapshot, sf_measure...) joins that window, and one from before the action, edit or page open never does. Waits up to 5 s for the first.', {},
   async () => ({ toasts: await lib.act.toasts(need().page) }));
 
-tool('sf_wait','Wait until text shows (or, with gone, leaves) in a component, the newest modal or the page: a result, a status line, a spinner. A wait on the page also looks in a window that opens; on is then the url that met it. any, in place of text, waits for the first of several texts or toasts, and returns matched (with the toast\'s type) and toasts, so one call tells success from error; the toasts are those raised since the last action or page open, even ones already gone. A saved route keeps only the matched condition. Give a toast its type: a check that only an error toast met, with no type named, is weak. at.seen is when it held.\nShown means in the page, not covered and not cut off. It does not read opacity: a faded text, or one at opacity 0, counts as shown, so gone waits for it too. When a person must see the text, also expect elements.0.drawnOpacity 1 with sf_measure on it, unless it is disabled or meant to be faded. Covered text throws TEXT_COVERED, naming the cover; text off-screen or under a fixed layer is first scrolled to the centre and read again. Text cut off by its box (a closed accordion, an off-stage slide) is not shown, and counts as gone; visually hidden text (slds-assistive-text) counts as shown. A text that runs across elements, such as a label and its value, matches as the snapshot prints it: one line, a space at each break.\ncoverUnchecked: true on a pass means that not every copy\'s cover was read in time, so the text may be covered: wait again, or report it as unproved. neverSeen: true on a gone pass means that no poll saw it showing: check its spelling, and if it should show first, wait for that before the gone. Polls are 100 ms apart, so a shorter flash can be missed.\nThrows TIMEOUT with a snapshot.',
+tool('sf_wait','Wait until text shows (or, with gone, leaves) in a component, the newest modal or the page: a result, a status line, a spinner. A wait on the page also looks in a window that opens; on is then the url that met it. any, in place of text, waits for the first of several texts or toasts, and returns matched (with the toast\'s type) and toasts, so one call tells success from error; the toasts are those raised since the last action or page open, even ones already gone. A saved route keeps only the matched condition. Give a toast its type: a check that only an error toast met, with no type named, is weak. at.seen is when it held.\nShown means in the page, not covered and not cut off. It does not read opacity: a faded text, or one at opacity 0, counts as shown, so gone waits for it too. When a person must see the text, also expect elements.0.drawnOpacity 1 with sf_measure on it, unless it is disabled or meant to be faded. Covered text throws TEXT_COVERED, naming the cover; text off-screen or under a fixed layer is first scrolled to the centre and read again. Text cut off by its box (a closed accordion, an off-stage slide) is not shown, and counts as gone; visually hidden text (slds-assistive-text) counts as shown. A text that runs across elements, such as a label and its value, matches as the snapshot prints it: one line, a space at each break.\ncoverUnchecked: true on a pass means that not every copy\'s cover was read in time, so the text may be covered: wait again, or report it as unproved. neverSeen: true on a gone pass means that no poll saw it showing, nor did the last action take it away: check its spelling, and if it should show first, wait for that before the gone. Polls are 100 ms apart, so a shorter flash can be missed.\nThrows TIMEOUT with a snapshot.',
   {
     text: z.string().optional(),
     gone: z.boolean().optional(),
@@ -1332,7 +1370,10 @@ tool('sf_wait','Wait until text shows (or, with gone, leaves) in a component, th
     const end = Date.now() + (timeoutMs ?? lib.act.WAIT_MS);
     const wait = (scope, more) => lib.act.waitFor(scope, { text, gone, any, timeout: timeoutMs, ...more });
     // In a window that opens meanwhile every text of this page is gone, so a wait for that stays here.
-    if (at.recordId || at.lwcApiName || at.inModal || at.frame || gone || any?.some((c) => c.gone)) return wait(await scopeOf(s, at));
+    if (at.recordId || at.lwcApiName || at.inModal || at.frame || gone || any?.some((c) => c.gone)) {
+      const scope = await scopeOf(s, at, timeoutMs);
+      return wait(scope, at.inModal && { timeout: Math.max(0, end - Date.now()) });
+    }
     return lib.window.watching(s, (page, stop) => wait(page, { stop, ...(page !== s.page && { timeout: Math.max(0, end - Date.now()) }) }));
   });
 
@@ -1376,7 +1417,7 @@ tool('sf_watch', 'Watch the page over time, for a progress bar, a spinner or a r
     return lib.watch.read(s.watched?.isClosed?.() === false ? s.watched : s.page, { stop: action === 'stop' }); // the page it started on, a window over it or not
   });
 
-tool('sf_assert_field', 'Check a field value through the UI API, the record page, or both. A date, datetime or time is given as its ISO value on every side; via ui reads the stored value too, to match it to the page\'s text. A part of an Address (Billing City) is found inside the address the page shows, and via ui reads the stored part too, so a value that is only another part\'s text fails. A text of several lines matches with LF or CRLF line ends, and the page side reads a run of spaces or tabs as one space. A number or percent matches as the number, typed bare or as the page shows it (12,345 or 25%). A checkbox matches as true or false, typed bare or as the page shows it (True or False). Throws FIELD_VALUE_MISMATCH, and FIELD_NOT_SHOWN (with the page\'s tabs) when the record page shows the field on neither its landing tab nor Details, after up to 13 s; hidden: true means a copy is in the page but not visible (a collapsed section, another tab, or another console tab); a field the page hides within 1 s of showing it counts as hidden (the first load after the user collapses its section shows it open a moment). Both are failed checks, so a scenario ended PASS over either is FAIL.',
+tool('sf_assert_field', 'Check a field value through the UI API, the record page, or both. A date, datetime or time is given as its ISO value on every side; via ui reads the stored value too, to match it to the page\'s text. A part of an Address (Billing City; a country or state picklist by its code, CA) is found inside the address the page shows, and via ui reads the stored part too, so a value that is only another part\'s text fails. A text of several lines matches with LF or CRLF line ends, and the page side reads a run of spaces or tabs as one space. A number or percent matches as the number, typed bare or as the page shows it (12,345 or 25%). A checkbox matches as true or false, typed bare or as the page shows it (True or False). Throws FIELD_VALUE_MISMATCH, and FIELD_NOT_SHOWN (with the page\'s tabs) when the record page shows the field on neither its landing tab nor Details, after up to 13 s; hidden: true means a copy is in the page but not visible (a collapsed section, another tab, or another console tab); a field the page hides within 1 s of showing it counts as hidden (the first load after the user collapses its section shows it open a moment). Both are failed checks, so a scenario ended PASS over either is FAIL.',
   { recordId: z.string(), field: z.string(), expected: z.union([z.string(), z.number(), z.boolean(), z.null()]), via: z.enum(['api', 'ui', 'both']).optional() },
   async ({ recordId, field, expected, via }) => lib.assert.fieldValue(need(), recordId, field, expected, { via }));
 
@@ -1450,6 +1491,7 @@ function stepLimits(name, { path, recordId, objectApiName, ...rest }) {
   if (name === 'sf_screenshot' && plain(path)) assertPng(path);
   if (name === 'sf_wait') lib.act.conditions(rest);
   if (name === 'sf_drag') lib.drag.check(rest);
+  if (name === 'sf_hover') lib.act.oneAim(rest);
   if (name === 'sf_press' && plain(rest.key)) lib.act.refuseTabKey(rest.key);
   if (name === 'sf_go') { lib.go.check({ ...rest, recordId }); lib.nav.segment(...[rest.name].filter(plain)); }
   else if (name !== 'sf_open_record' && !LOOKS.includes(name) && rest.via !== 'api' && !rest.inModal && plain(recordId)) lib.nav.recordOnly(recordId);
@@ -1625,6 +1667,10 @@ tool('sf_save_route', 'Save a route by hand to your own route catalogue: one tha
     planRoute(entry.route);
     const placed = entry.route.findIndex((r) => byPlace(r.tool, r.args));
     if (placed >= 0) throw new lib.SfUiError('BAD_ARGS', `step ${placed} sf_apex: call is a place in this run's list, which a replay can fill in another order; read the whole list, or leave the step out`, { step: placed });
+    // What the route types in a box this session masked would be stored in clear, unless it is all placeholders; "" only clears it.
+    const boxes = ledgers.get(state.id)?.boxes;
+    const typed = entry.route.findIndex((r) => r.tool === 'sf_fill' && boxes?.has(r.args?.name) && String(r.args.value).replace(PLACEHOLDER, '').replace(STEP_REF, '') !== '');
+    if (typed >= 0) throw new lib.SfUiError('BAD_ARGS', `step ${typed} sf_fill: "${entry.route[typed].args.name}" is a password box, and a route keeps no password: make its value a {{name}} placeholder, listed in needs`, { step: typed });
     // A literal Id, or the Name of a record this run created, ties the route to that record: refused, naming what to use.
     lib.combinations.refuseLiterals((await literalsOf(ledgers.get(state.id), entry.route)).hits, entry.id);
     // A step's user is a username, which no other org has, and a green one leaves the next route on that user.

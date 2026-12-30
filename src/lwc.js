@@ -25,11 +25,14 @@ async function locate(s, recordId, lwcApiName, { flexiPageApiName, timeout = 30_
   // Ask Tooling only for a host that has not painted in 2 s: most paint by then. A Tooling error goes in the evidence, not the throw.
   const shown = await host.waitFor({ state: 'visible', timeout: Math.min(timeout, 2_000) }).then(() => true, (e) => { if (e.name !== 'TimeoutError') throw e; return false; });
   const aura = shown ? false : await isAura(s, place.componentName, AbortSignal.timeout(floored(end))).catch((e) => e);
+  // A component of Salesforce's own often draws no tag of its name (detailPanel, activityPanel), and Tooling lists none of them.
+  const standard = new RegExp(`^${PLATFORM}-`).test(place.tag);
   if (aura === true) {
     throw new SfUiError('BAD_ARGS', `${lwcApiName} is an Aura component: it renders no host to scope by its name, so aim at it without lwcApiName (role and name on the page)`, { reason: 'auraComponent', page, place });
   }
-  await host.waitFor({ state: 'visible', timeout: floored(end) }).catch((e) => {
+  await host.waitFor({ state: 'visible', timeout: standard ? Math.min(floored(end), 8_000) : floored(end) }).catch((e) => {
     if (e.name !== 'TimeoutError') throw e; // a closed page is not a hidden component
+    if (standard) throw new SfUiError('NOT_ON_PAGE', `${lwcApiName} is on ${page} but shows no element ${place.tag}: a standard component often draws none, so aim at what it shows without lwcApiName, or read sf_page_snapshot${ruleHint(place.visibilityRule)}`, { ...why('noHost', place.visibilityRule), page, place });
     throw new SfUiError('NOT_ON_PAGE', `${lwcApiName} is on ${page} but did not render${ruleHint(place.visibilityRule)}`, { ...why('notRendered', place.visibilityRule), page, place, ...(aura instanceof Error && { auraCheckFailed: aura.message }) });
   });
   return { host, foundBy: { via: 'flexiPage', page, tabs: place.tabs } };
@@ -110,4 +113,4 @@ async function openTabs(s, { tabs, tabsets = [], visibilityRule }, { timeout = 3
   }
 }
 
-module.exports = { scope, locate, onRecord, openTabs, tagPattern, nested, why };
+module.exports = { PLATFORM, scope, locate, onRecord, openTabs, tagPattern, nested, why };

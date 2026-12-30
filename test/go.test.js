@@ -29,6 +29,8 @@ test('sf_go opens a flow once it has drawn, with its record, and reads only its 
   assert.doesNotMatch(r.snapshot, /Header/);
   const none = await call('sf_go', { to: 'flow', name: 'No_Flow' });
   assert.equal(none.code, 'PLACE_UNAVAILABLE', JSON.stringify(none));
+  const barred = await call('sf_go', { to: 'flow', name: 'No_Access' });
+  assert.deepEqual([barred.code, /level of access/.test(barred.message)], ['PLACE_UNAVAILABLE', true], JSON.stringify(barred));
   const hidden = await call('sf_go', { to: 'flow', name: 'Hidden_First' });
   assert.match(String(hidden.snapshot), /heading "Step"/, `the main that shows: ${JSON.stringify(hidden)}`);
   assert.equal((await call('sf_go', { to: 'flow', name: 'Late_Main' })).code, 'PLACE_UNAVAILABLE', 'a header is not the page');
@@ -54,6 +56,7 @@ test('back with nowhere to go is an error; back inside a page waits for the page
   await call('sf_click', { name: 'Go inside' });
   const r = await call('sf_go', { to: 'back' }); // the page it leaves shows for 2.5 s more
   assert.deepEqual([r.url, /Home again/.test(r.snapshot), r.warning], ['http://org.test/lightning/page/home', true, undefined], JSON.stringify(r));
+  assert.equal((await call('sf_wait', { text: 'Record', gone: true })).neverSeen, true, 'only the page it left said it');
   await call('sf_click', { role: 'heading', name: 'Home again' });
   assert.match((await call('sf_go', { to: 'reload' })).snapshot, /Go inside/, 'reload loads the page again');
   await call('sf_go', { to: 'chatter' });
@@ -87,12 +90,23 @@ test('back out of a window over a report gives the frame of the report', { timeo
   assert.deepEqual([back.closed, back.frame, /Total Records 3/.test(back.snapshot)], ['http://org.test/second', r.frame, true], JSON.stringify(back));
 });
 
+test('back from a report page that drew no frame does not wait for one', { timeout: 90_000 }, async (t) => {
+  const call = await server(t);
+  await call('sf_open_record', { recordId: '/lightning/page/home' });
+  await call('sf_open_record', { recordId: '/lightning/r/Report/00O000000000009/view' });
+  const start = Date.now();
+  const back = await call('sf_go', { to: 'back' });
+  const ms = Date.now() - start;
+  assert.deepEqual([back.url, back.warning], ['http://org.test/lightning/page/home', undefined], JSON.stringify(back));
+  assert.ok(ms < 15_000, `${ms} ms, 30 s of it on a frame that is not there`);
+});
+
 test('back takes the page it goes to from the history, since the address can lag behind', async () => {
   const entries = [{ url: 'https://x/lightning/page/home' }, { url: 'https://x/lightning/r/Report/00O000000000002/view' }];
   let currentIndex = 1;
   const body = { evaluate: async () => ({ text: 'Home', left: false }), locator: () => assert.fail('it waited for a report') };
   const inner = { locator: () => ({ evaluate: async () => null }), getByRole: () => assert.fail('it waited for a report') };
-  const frame = { locator: () => frame, first: () => frame, contentFrame: () => inner };
+  const frame = { locator: () => frame, first: () => frame, count: async () => 1, contentFrame: () => inner };
   const page = { url: () => entries[1].url, locator: (sel) => (sel === 'body' ? body : frame), evaluate: async () => { currentIndex = 0; } };
   const s = { page, context: { newCDPSession: async () => ({ send: async () => ({ currentIndex, entries }), detach: async () => {} }) } };
   assert.deepEqual(await go.go(s, { to: 'back' }), {});
@@ -136,6 +150,9 @@ test('sf_open_record opens a report in its frame, and another tool names it inst
     assert.deepEqual([again.url, again.frame, /Total Records 3/.test(again.snapshot)], [r.url, r.frame, true], `${to}: ${JSON.stringify(again)}`);
   }
   assert.equal((await call('sf_open_record', { recordId: '01Z000000000001' })).code, 'RECORD_UNAVAILABLE');
+  const unseen = await call('sf_open_record', { recordId: '01Z000000000002' });
+  assert.deepEqual([unseen.code, /no name/.test(unseen.message)], ['RECORD_UNAVAILABLE', true], JSON.stringify(unseen));
+  assert.match(String((await call('sf_open_record', { recordId: '01Z000000000003' })).snapshot), /Dashboard Sales/, 'a name that comes late');
   assert.equal((await call('sf_open_record', { recordId: '00O/../../n/First' })).code, 'BAD_ARGS');
   for (const [id, frame] of [['2', 'iframe[name="rep:1"]'], ['3', 'iframe[title="The \\"big\\" one"]'], ['4', 'iframe']]) {
     const named = await call('sf_open_record', { recordId: `00O00000000000${id}` });

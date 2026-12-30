@@ -151,13 +151,21 @@ async function openNew(s, objectApiName, { recordType, timeout = 30_000 } = {}) 
   return formOf(s, null, model, host);
 }
 
+// A compound field (BillingAddress, a Contact's Name) is on the form as its parts, which all carry its label.
+// ponytail: matched by that label, so a relabelled one is only "not on this user's form".
+function notOnForm(model, apiName) {
+  const plain = (v) => `${v ?? ''}`.replace(/__c$/, '').replace(/[\W_]/g, '');
+  const parts = model.fields.filter((x) => plain(x.itemLabel) === plain(apiName)).map((x) => x.apiName);
+  return new SfUiError('FIELD_NOT_ON_FORM', parts.length > 1 ? `${apiName} is a compound field: name its parts, ${parts.join(', ')}` : `${apiName} is not on this user's form`, { apiName, ...(parts.length > 1 && { parts }) });
+}
+
 // Inline edit: a view field's pencil ("Edit <label>") turns the detail panel into a form with a footer Save.
 // ponytail: the detail panel must be on screen (its tab open); a field only in another panel is not reached.
 async function editInline(s, recordId, apiName, { timeout = 30_000, actionTimeout = 10_000, source } = {}) {
   await nav.openRecord(s, recordId);
   const model = expectSource(await discover.formModel(s, recordId, { mode: 'Edit', flexiPageApiName: await discover.renderedPage(s) }), source);
   const field = model.fields.find((x) => x.apiName === apiName);
-  if (!field) throw new SfUiError('FIELD_NOT_ON_FORM', `${apiName} is not on this user's form`, { apiName });
+  if (!field) throw notOnForm(model, apiName);
   // The detail panel's pencil first: a header action can share its name (a Task's "Edit Comments"). When the panel
   // has none (Dynamic Forms), the page's.
   const named = { name: `Edit ${field.itemLabel || field.label}`, exact: true };
@@ -209,8 +217,10 @@ async function formOf(s, recordId, model, open) {
 const gone = (f) => new SfUiError('FORM_CLOSED', `the edit form for ${f.recordId || 'the new record'} is no longer open`, { recordId: f.recordId });
 // The form's own tab in a console, when another one is selected: the form is there, and its tab brings it back.
 async function behind(f) {
+  // A tab with unsaved changes is named with its marker first: "* New Account".
   const tab = f.marked && (await f.marked.and(f.s.page.locator(`:not(${A.endedEdit} *)`)).evaluateAll((els) => [...document.querySelectorAll('[role=tab][aria-selected="false"]')]
-    .find((t) => els.some((el) => document.getElementById(t.getAttribute('aria-controls'))?.contains(el)))?.title));
+    .filter((t) => els.some((el) => document.getElementById(t.getAttribute('aria-controls'))?.contains(el)))
+    .map((t) => (t.querySelector('.dirtyMarker') ? `* ${t.title}` : t.title))[0]));
   return tab && new SfUiError('FORM_BEHIND', `the form for ${f.recordId || 'the new record'} is in the tab "${tab}", behind the one that shows: press it with sf_click role tab, then go on`, { recordId: f.recordId, tab });
 }
 async function stillOpen(f) {
@@ -255,7 +265,7 @@ const isOpen = async (f) => (await f.scope.count()) > 0 || (!!f.marked && (await
 
 function fieldOf(f, apiName) {
   const field = f.model.fields.find((x) => x.apiName === apiName);
-  if (!field) throw new SfUiError('FIELD_NOT_ON_FORM', `${apiName} is not on this user's form`, { apiName });
+  if (!field) throw notOnForm(f.model, apiName);
   if (!field.editable) throw new SfUiError('FIELD_NOT_EDITABLE', `${apiName} is read-only for this user`, { apiName });
   return field;
 }
@@ -526,6 +536,9 @@ async function setMulti(f, field, group, value) {
   landed(field, value, [...want].sort().join(';'), (await names('Chosen')).sort().join(';'));
 }
 
+// What a picklist's box shows: a button's text, or the value of an input, as an address draws its country and state.
+const pickedText = async (input, t) => (await input.evaluate((el) => (el.localName === 'input' ? el.value : el.innerText), null, t)).trim();
+
 // The box's own read right after typing, with fill's rules (act.readBack): VALUE_NOT_SET when it holds another value.
 const landed = (field, value, want, got, rich) => readBack(want, got, { rich, label: field.apiName, apiName: field.apiName, value });
 
@@ -601,7 +614,7 @@ async function setFields(f, values, { objects = {}, picklist } = {}) {
       confirm = !!(picked && (picked.byName || (picked.aura && picked.byId))) || value == null || value === '';
     } else if (field.dataType === 'Picklist') {
       await setPicklist(f, field, input, value, picklist);
-      landed(field, value, String(value), (await input.innerText()).trim());
+      landed(field, value, String(value), await pickedText(input));
     } else if (field.dataType === 'Boolean') {
       if (![true, false, 'true', 'false'].includes(value)) throw new SfUiError('INVALID_VALUE', `${apiName} takes true or false, got "${value}"`, { apiName, value });
       // Space from the keyboard: a mouse click on a box low in a long modal lands on the sticky footer instead.
@@ -662,7 +675,7 @@ async function shownIn(f, field) {
   if ((await input.count()) !== 1) return undefined;
   const t = { timeout: 2_000 };
   const text = (x) => [x, false];
-  if (field.dataType === 'Picklist') return text((await input.innerText(t)).trim().replace(/^--None--$/, ''));
+  if (field.dataType === 'Picklist') return text((await pickedText(input, t)).replace(/^--None--$/, ''));
   if (field.dataType === 'Reference') return text((await input.inputValue(t)).trim());
   if (field.dataType === 'Boolean') return text(String(await input.isChecked(t)));
   if (field.dataType === 'Date' || field.dataType === 'Time') return text(await input.inputValue(t));
@@ -757,13 +770,16 @@ async function save(f, { timeout = 30_000 } = {}) {
   await armToasts(page);
   // An inline edit blocks in a popover by its footer, outside the panel, whose links name the fields (measured).
   // Both can show for one Save, so each wait takes the first copy; the block reads every copy of a kind and closes each.
-  const copies = [page.getByRole('dialog', { name: 'We hit a snag.' }), page.getByRole('dialog', { name: 'Record Form Error Dialog', exact: true })];
+  const blocks = [page.getByRole('dialog', { name: 'We hit a snag.' }), page.getByRole('dialog', { name: 'Record Form Error Dialog', exact: true })];
+  const own = page.locator(':not([data-sf-tester-old])'); // none that an earlier press left
+  const copies = blocks.map((d) => d.and(own));
   const kinds = copies.map((d) => d.first());
   const snag = kinds[0].or(kinds[1]).first();
   // A duplicate rule's popover, beside the footer; late, any that can show over the new record as the form goes.
   const popover = (name) => page.getByRole('dialog', { name }).filter({ has: page.getByRole('button', { name: CLOSE_ERROR }) });
-  const alert = popover(DUPLICATES);
-  const late = alert.or(popover('We hit a snag.'));
+  const anyAlert = popover(DUPLICATES);
+  const alert = anyAlert.and(own);
+  const late = alert.or(popover('We hit a snag.').and(own));
   const miss = (e) => { if (e.name !== 'TimeoutError') throw e; return null; };
   // Closes one error popover, each step within ms(): null when it had gone, or its Close does not hide it. A Close button
   // that cannot be found is thrown, naming its locator.
@@ -823,15 +839,26 @@ async function save(f, { timeout = 30_000 } = {}) {
   const same = (values) => { const unchanged = values && unchangedBy(f, values); return unchanged ? { unchanged } : {}; };
   // An earlier block's errors keep their nodes through a corrected save (measured on sfui-s4-map): marked, never read.
   await f.scope.locator(AURA_ERRORS.join(', ')).evaluateAll((els) => els.forEach((e) => e.setAttribute('data-sf-tester-old', '')));
+  // Each error dialog an earlier press left is closed, then the time in which a Save is dropped waited out. One that stays
+  // is marked, so it ends no wait of this Save, until the page writes in it: this Save's own error can take its place.
+  const old = anyAlert.or(blocks[0]).or(blocks[1]);
+  for (const end = Date.now() + 5_000; Date.now() < end && (await old.count()) && (await shut(old.last(), () => 1_000).catch(miss));) await handBack(f);
+  await old.evaluateAll((els) => els.forEach((e) => {
+    e.setAttribute('data-sf-tester-old', '');
+    new MutationObserver((seen, o) => { if (seen.some((m) => m.type === 'characterData' || m.addedNodes.length)) { o.disconnect(); e.removeAttribute('data-sf-tester-old'); } })
+      .observe(e, { childList: true, characterData: true, subtree: true });
+  }));
   // A saved create lands on its new record's page, which is where its id comes from; its toast can fire on the way.
   const created = (u) => { const id = nav.recordIdOf(u); return id && id !== shown ? id : undefined; };
   await press(f, 'Save');
   const clicked = Date.now();
-  // None of the four by the bound (the page left onto another dialog): closed, covered, or open and unconfirmed.
-  await Promise.race([f.scope.first().waitFor({ state: 'hidden', timeout }), snag.waitFor({ timeout }), conflict.waitFor({ timeout }), review.waitFor({ timeout })]).catch(async (e) => {
+  // None of the five by the bound (the page left onto another dialog): closed, covered, or open and unconfirmed.
+  // warned: a duplicate alert came first, which on an inline edit leaves the form in the page's roles (measured).
+  const warned = await Promise.race([f.scope.first().waitFor({ state: 'hidden', timeout }), snag.waitFor({ timeout }), conflict.waitFor({ timeout }), review.waitFor({ timeout }), alert.first().waitFor({ timeout }).then(() => true)]).catch(async (e) => {
     if (e.name !== 'TimeoutError') throw e;
     await stillOpen(f);
-    throw new SfUiError(f.recordId ? 'SAVE_UNCONFIRMED' : 'CREATE_UNCONFIRMED', `the form neither closed nor showed a block or a conflict within ${timeout} ms of the Save`, { recordId: f.recordId, url: page.url(), toasts: raised(page) });
+    const left = await old.count(); // an error in the same words changes nothing in it, so it cannot be told
+    throw new SfUiError(f.recordId ? 'SAVE_UNCONFIRMED' : 'CREATE_UNCONFIRMED', `the form neither closed nor showed a block or a conflict within ${timeout} ms of the Save${left ? '; an error dialog from before it still shows, and this Save may have failed with the same error' : ''}`, { recordId: f.recordId, url: page.url(), toasts: raised(page), ...(left && { errorDialogLeft: true }) });
   });
   // The form fades out over the new record's page, and a duplicate rule then alerts on the record just made (measured):
   // a create that landed there and closed is saved, whatever that alert says.
@@ -845,13 +872,18 @@ async function save(f, { timeout = 30_000 } = {}) {
   }
   // A duplicate alert aria-hides the New modal (measured, L2): its scope reads hidden while it shows under the alert,
   // which may draw a moment later, so a form still shown gives a dialog 2 s to cover it. A panel open beside it is none.
-  if (!(await f.scope.count()) && !(await snag.isVisible()) && f.marked && (await f.marked.first().isVisible())) {
+  if ((warned || !(await f.scope.count())) && !(await snag.isVisible()) && f.marked && (await f.marked.first().isVisible())) {
     const shown = page.getByRole('dialog');
-    await alert.or(shown.and(page.locator('[aria-modal="true"]'))).first().waitFor({ timeout: 2_000 }).catch(miss);
-    // Only a sized dialog not the form's own covers it: an unsized one left on the page is no alert (gate C3).
-    const over = await others(f).catch(async (e) => { if (await isOpen(f)) throw e; return []; });
+    // Lightning draws the alert twice, the second in place of the first: a look between the two finds no dialog.
+    let over = [];
+    for (const end = Date.now() + 2_000; !over.length && Date.now() < end; await page.waitForTimeout(100)) {
+      await alert.or(shown.and(page.locator('[aria-modal="true"]'))).first().waitFor({ timeout: 2_000 }).catch(miss);
+      // Only a sized dialog not the form's own covers it: an unsized one left on the page is no alert (gate C3).
+      over = await others(f).catch(async (e) => { if (await isOpen(f)) throw e; return []; });
+    }
     // An allow rule's alert is a popover beside the footer: a user reads it and saves again. Closed here, the form takes that save.
-    if (over.includes(DUPLICATES) && (await alert.count())) {
+    // One that went by itself wrote nothing either, so a form it leaves open is never read as saved.
+    if (over.length ? over.includes(DUPLICATES) && (await alert.first().waitFor({ timeout: 1_000 }).then(() => true, miss)) : warned && (await isOpen(f))) {
       const alerts = await alerted(alert);
       await handBack(f);
       return { outcome: 'duplicate', toasts: raised(page), fieldErrors: [], ...alerts };

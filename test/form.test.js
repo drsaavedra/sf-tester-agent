@@ -5,7 +5,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { session, form, api, nav, act, modal } = require('..');
+const { session, discover, form, api, nav, act, modal } = require('..');
 const { auth, env, skip, account, probe, stamp, startSession } = require('./helpers');
 const { SfUiError } = require('../src/errors');
 const { AURA_REMOVE, auraLookup, auraRow } = require('./form-pages');
@@ -292,6 +292,15 @@ test('createRecord presses New on the object home, no org', { timeout: 30_000 },
 });
 
 // No org: a lookup that renders 300 ms after Save is waited for, not listed missing; a field that never renders is.
+test('an inline edit of a compound field names its parts, no org', { timeout: 30_000 }, async (t) => {
+  const part = (apiName, itemLabel) => ({ apiName, itemLabel, label: apiName });
+  t.mock.method(nav, 'openRecord', async () => {});
+  t.mock.method(discover, 'renderedPage', async () => null);
+  t.mock.method(discover, 'formModel', async () => ({ source: 'pageLayout', fields: [part('BillingStreet', 'Billing Address'), part('BillingCity', 'Billing Address'), part('Phone', 'Phone')] }));
+  await assert.rejects(form.editInline({}, '001000000000001AAA', 'BillingAddress'), (e) => e.code === 'FIELD_NOT_ON_FORM' && /name its parts, BillingStreet, BillingCity$/.test(e.message));
+  await assert.rejects(form.editInline({}, '001000000000001AAA', 'Fax'), { code: 'FIELD_NOT_ON_FORM', message: "FIELD_NOT_ON_FORM: Fax is not on this user's form" }); // control
+});
+
 test('the form model waits briefly for a field that renders after Save, no org', { timeout: 30_000 }, async (t) => {
   const { localPage } = require('./helpers');
   const page = await localPage(t);
@@ -703,6 +712,9 @@ test('a form behind another console tab says which tab to press, and cancel sees
   const behind = (e) => e.code === 'FORM_BEHIND' && e.evidence.tab === 'New Thing';
   await assert.rejects(form.setFields(f, { Name: 'x' }), behind);
   await assert.rejects(form.cancel(f), behind);
+  // With unsaved changes the marker is part of the tab's name, so of what sf_click takes (measured).
+  await page.locator('[role=tab]').evaluate((e) => { e.innerHTML = '<abbr class="dirtyMarker" title="Unsaved Changes">*</abbr> New Thing'; });
+  await assert.rejects(form.cancel(f), (e) => e.code === 'FORM_BEHIND' && e.evidence.tab === '* New Thing' && /"\* New Thing"/.test(e.message));
   // An inline edit that ended on an Aura page leaves its Save there, in a hidden panel (measured): it is over, not behind.
   const end = (on) => page.locator('#t1').evaluate((e, v) => { e.firstElementChild.classList.toggle('hideEl', v); }, on);
   await page.locator('#t1').evaluate((e) => { const box = document.createElement('div'); box.append(...e.childNodes); e.append(box); });
@@ -781,6 +793,19 @@ test('a picklist whose dropdown closes before the click is opened once more, no 
   await page.setContent(html());
   await form.setFields(f, { Rating: 'Hot' }, fast); // control: a dropdown that stays open is opened once
   assert.equal(await opened(), '1');
+});
+
+// No org: an address draws its country as an input with a list, not as a button, so its value is not its text.
+test('a picklist drawn as an input is read back by its value, no org', { timeout: 60_000 }, async (t) => {
+  const { localPage } = require('./helpers');
+  const page = await localPage(t);
+  const f = { scope: page.getByRole('dialog'), s: { page }, model: { fields: [{ apiName: 'BillingCountryCode', label: 'Billing Country', dataType: 'Picklist', editable: true }] } };
+  const html = (takes) => `<div role="dialog"><input role="combobox" aria-label="Billing Country" readonly onclick="document.querySelector('[role=listbox]').hidden = false">
+    <div role="listbox" aria-label="Billing Country" hidden><div role="option" onclick="document.querySelector('input').value = '${takes}'; this.parentNode.hidden = true">Canada</div></div></div>`;
+  await page.setContent(html('Canada'));
+  await form.setFields(f, { BillingCountryCode: 'Canada' });
+  await page.setContent(html('')); // control: a pick that the box did not keep
+  await assert.rejects(form.setFields(f, { BillingCountryCode: 'Canada' }), { code: 'VALUE_NOT_SET' });
 });
 
 // No org: a combobox whose aria-controls names the unnamed listbox itself, outside the dialog, not a popup holding it.

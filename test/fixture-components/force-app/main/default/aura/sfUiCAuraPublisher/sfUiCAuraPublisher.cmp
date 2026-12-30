@@ -1,0 +1,9 @@
+<aura:component implements="flexipage:availableForRecordHome,force:hasRecordId">
+    <!-- Not beside forceChatter:fullFeed: with both on one page the publisher draws only its placeholder. -->
+    <lightning:card title="SFUIC Aura Publisher">
+        <div class="slds-p-horizontal_small" data-id="forceChatter:publisher">
+            <h3 class="slds-text-heading_small">forceChatter:publisher</h3>
+            <forceChatter:publisher context="RECORD" recordId="{!v.recordId}"/>
+        </div>
+    </lightning:card>
+</aura:component>

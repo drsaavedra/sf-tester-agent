@@ -214,8 +214,26 @@ test('a viewport read that fails for another reason than time is unread in the e
 test('an upload whose file chooser never opens leaves no request listener behind', { timeout: 30_000 }, async (t) => {
   const p = await page(t, '<label for="f" onclick="event.preventDefault()">Up</label><input id="f" type="file">');
   const before = p.listenerCount('request');
-  for (let i = 0; i < 2; i += 1) await assert.rejects(files.upload({ page: p }, p.locator('body'), [__filename], { timeout: 1_000 }), (e) => e.name === 'TimeoutError');
+  for (let i = 0; i < 2; i += 1) await assert.rejects(files.upload({ page: p }, p.locator('body'), [__filename], { timeout: 1_000 }), { code: 'NO_FILE_PICKER' });
   assert.equal(p.listenerCount('request'), before);
+});
+
+test('an upload into an input under a dialog names the dialog', { timeout: 30_000 }, async (t) => {
+  const over = (inside) => `<label for="f">Up</label><input id="f" type="file"><div style="position:fixed;inset:0">${inside}</div>`;
+  const upload = async (html) => { const p = await page(t, html); return files.upload({ page: p }, p.locator('body'), [__filename], { timeout: 1_000 }).then(() => null, (e) => e); };
+  const e = await upload(over('<div role="dialog" aria-label="Edit Account" style="height:100%">Form</div>'));
+  assert.deepEqual([e?.code, e?.evidence?.over], ['UPLOAD_COVERED', 'the dialog "Edit Account"'], String(e));
+  const spinner = await upload(over('<b class="spin" style="display:block;height:100%"></b>'));
+  assert.deepEqual([spinner?.code, /^<b [^>]*class="spin"/.test(spinner?.evidence?.over)], ['UPLOAD_COVERED', true], String(spinner));
+  // The dialog the input is in is no cover: what lies over it there is.
+  const own = await upload('<div role="dialog" aria-label="Upload Files" style="position:fixed;inset:0"><label for="f">Up</label><input id="f" type="file"><b class="spin" style="position:absolute;inset:0"></b></div>');
+  assert.deepEqual([own?.code, /^<b [^>]*class="spin"/.test(own?.evidence?.over)], ['UPLOAD_COVERED', true], String(own));
+});
+
+test('an upload whose button opens no file picker says so, no org', { timeout: 30_000 }, async (t) => {
+  const p = await page(t, '<label for="f" onclick="event.preventDefault()">Upload Files</label><input type="file" id="f">');
+  const e = await files.upload({ page: p }, p.locator('body'), [__filename], { timeout: 1_000 }).then(() => null, (x) => x);
+  assert.deepEqual([e?.code, /no file picker within 1 s/.test(e?.message)], ['NO_FILE_PICKER', true], String(e));
 });
 
 test('an upload whose dialog counts fewer files stored than sent throws UPLOAD_FAILED', { timeout: 30_000 }, async (t) => {

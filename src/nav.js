@@ -8,6 +8,7 @@ const A = require('./anchors');
 const { unxml } = require('./xml');
 const { floored } = require('./wait');
 const windows = require('./window');
+const { knowCustomHome } = require('./act');
 
 // A tool argument that goes into a page URL is one path segment: a slash or a ? would open another page.
 const segment = (...values) => { for (const v of values) if (v !== undefined && !/^\w+$/.test(v)) throw new SfUiError('BAD_ARGS', `not an id or an API name: ${v}`, { value: v }); };
@@ -27,8 +28,7 @@ async function openRecord(s, recordId, { objectApiName, timeout = 60_000 } = {})
   segment(recordId, objectApiName);
   recordOnly(recordId);
   const path = `/lightning/r/${objectApiName ? `${objectApiName}/` : ''}${recordId}/view`;
-  await windows.home(s);
-  await s.page.goto(s.origin + path, { timeout });
+  await windows.visit(s, s.origin + path, { timeout });
   const loaded = s.page.locator(`${A.highlights}, ${A.pageError}`).first();
   const home = s.page.locator(`${A.recordHome} > *`).locator('visible=true').first();
   await loaded.or(home).first().waitFor({ state: 'visible', timeout }).catch((e) => {
@@ -110,6 +110,7 @@ async function listLoaded(s, what, timeout, gridName, listViews, home) {
     if (!(await main.first().isVisible())) throw new SfUiError('LIST_UNAVAILABLE', `${what} did not load`, { what, url: s.page.url() }); // the error card
     await main.getByRole('heading').or(main.getByRole('button')).first().waitFor({ timeout: Math.max(1, Math.min(CUSTOM_MS, end - Date.now())) }).catch((e) => { if (e.name !== 'TimeoutError') throw e; });
     if (await main.getByRole('heading', { name: 'Something went wrong' }).first().isVisible()) throw new SfUiError('LIST_UNAVAILABLE', `${what} did not load`, { what, url: s.page.url() }); // the card in main
+    knowCustomHome(s.page);
     return Object.assign(main, { customHome: true, warning: `the home of ${home.object} is a custom page and not a list: the snapshot is that page; go on with sf_click and sf_fill` });
   }
   await listShown(s, what, Math.max(1, end - Date.now()), gridName).catch((e) => {
@@ -117,9 +118,9 @@ async function listLoaded(s, what, timeout, gridName, listViews, home) {
     throw unread ? new SfUiError('LIST_UNAVAILABLE', `${what} did not load in ${timeout} ms, and whether its home is a custom page could not be read`, { what, url: s.page.url(), ...unread }) : e;
   });
   const shown = await displayOf(s.page, gridName);
-  if (shown === 'Table' || !listViews) return main;
+  if (shown === 'Table') return main;
   const at = new URL(s.page.url()).searchParams.get('filterName');
-  if (!listViews.includes(at)) throw new SfUiError('LIST_UNAVAILABLE', `${what} did not load: the page shows ${at} as ${shown}`, { what, display: shown, url: s.page.url() });
+  if (listViews && !listViews.includes(at)) throw new SfUiError('LIST_UNAVAILABLE', `${what} did not load: the page shows ${at} as ${shown}`, { what, display: shown, url: s.page.url() });
   if (shown !== 'Split View' || await emptySplit(main).isVisible()) return main;
   // "No record selected" renders before the pane, or an empty list's text (SF UI App, measured): wait for either, else
   // the caller's snapshot holds no rows (main as before).
@@ -160,11 +161,18 @@ const consolePanel = (page) => page.locator(A.consolePanel).filter({ visible: tr
 // The list opened last in a console while main does not show it: { objectApiName, view (its label), title, panel }. sf_list is
 // held to it until the page has left, which a reload has not: the same tabs come back. A window over the page has none.
 const pageNow = (s) => s.page.evaluate(() => ({ born: performance.timeOrigin, reload: performance.getEntriesByType('navigation')[0]?.type === 'reload' }));
-const hold = async (s, opened) => { s.panelList = Object.assign(opened, { page: s.page, born: (await pageNow(s)).born }); };
+const watched = new WeakSet(); // pages whose loads are read
+async function hold(s, opened) {
+  s.panelList = Object.assign(opened, { page: s.page, born: (await pageNow(s)).born });
+  if (watched.has(s.page)) return;
+  watched.add(s.page);
+  // Each page is read as it loads: once a reload follows, nothing on it tells that another page stood between.
+  s.page.on('domcontentloaded', () => { held(s).catch(() => {}); });
+}
 async function held(s) {
   if (s.panelList?.page !== s.page) return null;
   const { born, reload } = await pageNow(s);
-  if (born !== s.panelList.born && !reload) s.panelList = null;
+  if (born !== s.panelList?.born && !reload) s.panelList = null; // ?.: a read beside this one let it go
   return s.panelList;
 }
 // A side panel's title, and the panel for as long as it shows that list.
@@ -211,16 +219,16 @@ async function inConsolePanel(s, objectApiName, label, timeout, home, listViews)
     const blank = !(await tabs.getByRole('tab').or(tabs.locator('.navexSplitViewWrapper').getByRole('heading')).or(main.getByRole('heading')).count());
     if (custom === true && !blank) return null;
     if (blank && Date.now() > blankAt) {
-      await s.page.reload({ timeout: Math.max(1, end - Date.now()) });
+      await windows.load(s, (left) => s.page.reload({ timeout: left }), Math.max(1, end - Date.now()));
       blankAt = Infinity; // once
       s.reloaded = true;
     }
     const [ownShown, panelShown] = [await own.isVisible(), await drawn.isVisible()];
     // The page's own location, read after the list: page.url() can lag it, and name the object asked for a moment longer.
     const [path, view] = await s.page.evaluate(() => [window.location.pathname, new URLSearchParams(window.location.search).get('filterName')]);
-    // A home's URL names no view or any: it is main's unless the panel lists the object. A full panel has its list button
-    // once it holds that list: before that the page can still show what it showed last (measured).
-    if (ownShown && path.startsWith(`/lightning/o/${objectApiName}/`) && (await s.page.locator(A.consoleMain).count())
+    // A home's URL names no view or any: it is main's unless the panel lists the object. With no open tab the list is drawn
+    // in the full panel: one outside it is what the page showed last (measured), and a pane in it is still the side panel's.
+    if (ownShown && path.startsWith(`/lightning/o/${objectApiName}/`) && ((await s.page.locator(A.consoleTab).count()) || (await own.and(s.page.locator(`${A.inFullPanel}:not([aria-label="${SPLIT}"])`)).count()))
       && (listViews ? listViews.includes(view) : !(await ofObject.isVisible()))) return null;
     if (panelShown) bareAt ??= Date.now() + TABS_MS;
     // Until its tabs are restored, first at /lightning, a press in the panel can open behind them (measured).
@@ -256,8 +264,7 @@ async function goToList(s, objectApiName, listViewApiName, { timeout = 60_000 } 
     }
   }
   const home = !listViewApiName && customHome(s, objectApiName, timeout); // read beside the navigation
-  await windows.home(s);
-  await s.page.goto(`${s.origin}/lightning/o/${objectApiName}/${listViewApiName ? `list?filterName=${encodeURIComponent(listViewApiName)}` : 'home'}`);
+  await windows.visit(s, `${s.origin}/lightning/o/${objectApiName}/${listViewApiName ? `list?filterName=${encodeURIComponent(listViewApiName)}` : 'home'}`);
   const end = Date.now() + timeout;
   const views = info && [listViewApiName, info.listReference?.listViewApiName, info.listReference?.id];
   const panel = await inConsolePanel(s, objectApiName, info && info.label, timeout, home, views);
@@ -288,7 +295,7 @@ async function openRelatedList(s, recordId, relationshipApiName, { timeout = 60_
   if (!childRelationships.some((r) => r.relationshipName === relationshipApiName)) {
     throw new SfUiError('LIST_UNAVAILABLE', `${objectApiName} has no related list ${relationshipApiName}`, { objectApiName, relationshipApiName, url: s.page.url() });
   }
-  await s.page.goto(`${s.origin}/lightning/r/${objectApiName}/${recordId}/related/${encodeURIComponent(relationshipApiName)}/view`);
+  await windows.visit(s, `${s.origin}/lightning/r/${objectApiName}/${recordId}/related/${encodeURIComponent(relationshipApiName)}/view`);
   return listLoaded(s, `${relationshipApiName} of ${recordId}`, timeout);
 }
 
@@ -352,8 +359,7 @@ function pickTab(items, tab) {
 async function openTab(s, tab, { timeout = 60_000 } = {}) {
   if (/^\.+$/.test(tab)) throw new SfUiError('BAD_ARGS', `not a tab: ${tab}`, { tab }); // the URL parser would read it as a step up
   const go = async (name) => {
-    await windows.home(s);
-    await s.page.goto(`${s.origin}/lightning/n/${encodeURIComponent(name)}`);
+    await windows.visit(s, `${s.origin}/lightning/n/${encodeURIComponent(name)}`);
     const main = s.page.getByRole('main');
     const missing = s.page.getByRole('heading', { name: "Page doesn't exist" });
     await main.or(missing).first().waitFor({ timeout });

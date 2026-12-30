@@ -423,6 +423,27 @@ test('assert, no org: an empty part of an Address expected null passes via both 
   await assert.rejects(lib.assert.fieldValue({ page }, '001x', 'BillingState', null, { via: 'both' }), { code: 'FIELD_VALUE_MISMATCH' });
 });
 
+// No org: a country picklist stores its code, and the page shows its name in the address (read on an org, 2026-12-30).
+test('assert, no org: a country code is found in an Address that shows its name', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  page.setDefaultTimeout(2_000);
+  t.mock.method(require('../src/nav'), 'openRecord', async () => {});
+  t.mock.method(require('../src/discover'), 'formModel', async () => ({ objectApiName: 'Account',
+    fields: [{ apiName: 'BillingCountryCode', label: 'Billing Country', itemLabel: 'Billing Address', dataType: 'Picklist' }] }));
+  const info = { BillingAddress: { apiName: 'BillingAddress', label: 'Billing Address', dataType: 'Address' },
+    BillingCountryCode: { apiName: 'BillingCountryCode', label: 'Billing Country Code', dataType: 'Picklist', compoundFieldName: 'BillingAddress' } };
+  t.mock.method(require('../src/api'), 'call', async (s, p) => (p.startsWith('/ui-api/object-info/') ? { fields: info }
+    : { fields: { BillingCountryCode: { value: 'CA', displayValue: 'Canada' } } }));
+  const shows = (country) => page.setContent(`<div role="tablist"><button role="tab">Details</button></div><${A.layoutItem} field-label="Billing Address"><div>Billing Address</div>`
+    + `<a href="#"><div>Toronto, Ontario</div><div>${country}</div></a><button>Edit Billing Address</button></${A.layoutItem}>`);
+  await shows('Canada');
+  for (const via of ['ui', 'both']) await lib.assert.fieldValue({ page }, '001x', 'BillingCountryCode', 'CA', { via });
+  // Controls: another code, and a page that shows another country than the stored one.
+  await assert.rejects(lib.assert.fieldValue({ page }, '001x', 'BillingCountryCode', 'US', { via: 'ui' }), { code: 'FIELD_VALUE_MISMATCH' });
+  await shows('France');
+  await assert.rejects(lib.assert.fieldValue({ page }, '001x', 'BillingCountryCode', 'CA', { via: 'both' }), { code: 'FIELD_VALUE_MISMATCH' });
+});
+
 // D1, no org: via ui a part also needs its stored value, so City "Portland" does not pass on the street "1 Portland Ave".
 test('assert, no org: via ui a part of an Address must be the stored part, not any text of the Address', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
@@ -464,7 +485,7 @@ test('assert, no org: an off-layout lookup expected by its 15-char id matches th
   await assert.rejects(lib.assert.fieldValue({}, 'a0x', 'Code__c', ID.slice(0, 15), { via: 'api' }), { code: 'FIELD_VALUE_MISMATCH' });
 });
 
-test('assert', { skip, timeout: 480_000 }, async (t) => {
+test('assert', { skip, timeout: 900_000 }, async (t) => {
   const s = await startSession(t, auth(env.org));
   const record = await account(s, t, { Rating: 'Warm' });
 

@@ -22,6 +22,7 @@ const FIRST = `<main><h1>First</h1><input aria-label="Note"><input type="checkbo
   <button onclick="const set = (off) => document.querySelectorAll('.soon').forEach((b) => { b.disabled = off; }); set(true); setTimeout(set, 2000, false)">Enable</button>
   <button onclick="setTimeout(() => { confirm('One?'); setTimeout(() => confirm('Two?'), 150); }, 300)">Ask twice</button>
   <button onclick="alert('Noted'); say('noted')">Ask alert</button>
+  <button onclick="setTimeout(() => document.body.insertAdjacentHTML('beforeend', '<div role=dialog aria-label=Late><button>Go late</button></div>'), 2500)">Late dialog</button>
   <span style="position:relative"><input type="checkbox" id="agree" style="width:16px;height:16px;margin:0" onclick="say('agree ' + confirm('Agree?'))"><label for="agree"><span style="position:absolute;left:0;top:0;width:16px;height:16px;background:#ccc"></span>Agree</label></span><p id="out"></p></main><script>const say = (t) => { document.getElementById('out').textContent = t; };</script>`;
 const REPORT = (h1) => `<main><iframe title="Analytics" srcdoc="<body><div id=b></div><script>setTimeout(() => { b.innerHTML = '<h1>${h1}</h1><p>Total Records 3</p><a href=/third>Drill in</a><a href=/second target=_blank>Own window</a>'; }, 600)</script></body>"></iframe></main>`;
 const PAGES = {
@@ -43,11 +44,19 @@ const PAGES = {
   '/lightning/flow/No_Flow': '<main>Flow "No_Flow" is not found or doesn\'t have an active version. Contact your admin for more information.</main>',
   '/lightning/cmp/c__myCard': '<main><h1>Card</h1></main>',
   '/lightning/r/Report/00O000000000001/view': REPORT('Report: Sales'),
+  '/lightning/r/Report/00O000000000009/view': '<main><h1>No frame here</h1></main>',
   '/lightning/r/Report/00O000000000002/view': REPORT('Report: Plain').replace('title="Analytics"', 'name="rep:1"'),
   '/lightning/r/Report/00O000000000003/view': REPORT('Report: Quoted').replace('title="Analytics"', "title='The &quot;big&quot; one'"),
   '/lightning/r/Report/00O000000000004/view': REPORT('Report: Bare').replace('title="Analytics"', ''),
   '/lightning/r/Dashboard/01Z000000000001/view': REPORT('Looks like something went wrong.'),
+  '/lightning/r/Dashboard/01Z000000000002/view': REPORT('<span>Dashboard</span> -'),
+  '/lightning/r/Dashboard/01Z000000000003/view': REPORT('<span>Dashboard</span> -').replace('}, 600)', "; setTimeout(() => { b.querySelector('h1').textContent = 'Dashboard Sales'; }, 3000) }, 600)"),
+  '/lightning/flow/No_Access': '<main><div role="status">You do not have the level of access necessary to perform the operation you requested. Please contact the owner of the record or your administrator if access is necessary.</div></main>',
   '/lightning/n/First': FIRST,
+  '/lightning/n/Signs': '<main><h1>Signs</h1><input aria-label="User"><input type="password" aria-label="Pass">'
+    + ['value="hun" type="password" aria-label="Short"', `type="password" aria-label="Quoted" value='hunter2" and more'`, 'aria-label="Plain" value="hunter2"'].map((box) => `<div style="position:relative"><input ${box}><b style="position:absolute;inset:0;background:#ccc">Cover</b></div>`).join('')
+    + `<button onclick="for (const b of document.querySelectorAll('[type=password]')) b.type = 'text'">Show</button><p>Write &lt;input type="password"> &lt;apex:outputText value="Hello"/></p></main>`,
+  '/lightning/n/Greets': `<main id="m"><h1>Under</h1></main><script>setTimeout(() => { m.setAttribute('aria-hidden', 'true'); document.body.insertAdjacentHTML('beforeend', '<div role=dialog aria-label="New Order"><button>Save</button></div>'); }, 500)</script>`,
   '/lightning/r/Account/001000000000002/view': FIRST,
   '/second': '<title>Second title</title><main><h1>Second</h1><a href="/third">On to third</a><button onclick="window.addEventListener(\'beforeunload\', (e) => e.preventDefault())">Hold</button><button onclick="window.close()">Close me</button><button onclick="setTimeout(() => window.close(), 500)">Close soon</button><button onclick="setTimeout(() => window.close(), 1500)">Close later</button><button disabled>Submit order</button><input aria-label="Box" oninput="window.close()"><button onclick="console.error(\'from second\')">Fail</button><button onclick="window.dispatchEvent(new CustomEvent(\'force:showToast\', { detail: { type: \'success\', title: \'Raised\' } }))">Toast</button></main>',
   '/busy': '<title>Busy title</title><main><h1>Busy</h1></main><script>setTimeout(() => { const end = Date.now() + 9000; while (Date.now() < end); }, 500)</script>',
@@ -74,7 +83,7 @@ lib.nav.openRecord = async (s, id) => { await lib.window.home(s); await s.page.g
 PAGES['/lightning/r/Account/001000000000001/view'] = `${FIRST}<records-highlights2>${Object.entries(ACTIONS).map(([name, run]) => `<button onclick="${run}">${name}</button>`).join('')}</records-highlights2>`;
 lib.session.start = async () => {
   const browser = await require('playwright-core').chromium.launch({ channel: lib.session.browserChannel(), headless: true });
-  const context = await browser.newContext({ viewport: { width: 1000, height: 700 } });
+  const context = await lib.act.newContext(browser, { viewport: { width: 1000, height: 700 } });
   await context.route('**/*', async (r) => {
     const { pathname } = new URL(r.request().url());
     if (pathname === '/second') await new Promise((ok) => { setTimeout(ok, 400); }); // a server's round trip, before which Playwright names no page
