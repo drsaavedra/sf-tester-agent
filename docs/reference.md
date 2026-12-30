@@ -17,6 +17,7 @@ This page holds the detail that the [README](../README.md) leaves out. Start wit
   - [Tested versions](#tested-versions)
 - [Replay in CI](#replay-in-ci): the replay flags, `--since`, `validity`, personas, `--baseline` and placeholders
   - [This repo's validation org](#this-repos-validation-org)
+  - [The repair loop](#the-repair-loop)
 - [All tools](#all-tools): the 52 tools with their safety class, and the `sf_start` parameters
 - [Error codes](#error-codes)
 - [Environment variables](#environment-variables)
@@ -1143,6 +1144,52 @@ why it holds the routes between pushes. One-time setup, for whoever owns the org
    Private", Standard Platform User profile, `SfUi_Probe_Private_Read` only). Then create two `SfUiPrivate__c` records
    as the admin, one with `Shared__c` true and one with `Shared__c` false. The object is Private, and its rule
    `SfUi_Private_Shared` shares only the first record. The `recordAccess` live test reads the two records for this user.
+
+### The repair loop
+
+When the scheduled replay fails, an agent looks for the cause. If a tool is at fault, the agent writes a fix, and the fix becomes a pull request. A person reviews and merges it. The workflow is `.github/workflows/repair.yml`. The scripts and the prompt are in `.github/repair/`. The loop does nothing until `validation.yml` has a `schedule:` event.
+
+**What starts it.** Only a scheduled run of `validation.yml` on `main` that failed. A manual run, a pull request or a fork does not start it. The loop does not start the agent when a repair pull request is open, or when no route failed.
+
+**What each job holds.** No job holds a secret and a token that can write.
+
+| Job | Secret | GitHub token | What it does |
+|---|---|---|---|
+| `evidence` | none | read | It gets the replay report and the log of the failed run. |
+| `agent` | org login, model key | read | The agent reproduces one failed route and names the cause. It hands over a patch and a note. |
+| `gate` | none | read | It runs the gate and the unit tests on the patch. |
+| `replay` | org login | read | The failed routes must pass. The must-fail routes must fail. |
+| `raise` | none | write | It applies the patch, pushes the branch and opens the pull request. It runs no code from the patch. |
+| `pull-request-gate` | none | read, commit status | It runs the gate again on the pull request. |
+
+The agent has one attempt. If the cause is Salesforce, the network or the fixture org, it changes no code. Its note is then in the summary of the run.
+
+The limits on the agent's tools make a mistake less likely, but they are not a security boundary. The agent can run code that it wrote, so it can read the org login. Use only a test org that holds no real data. The boundary is the read-only token of its job.
+
+**What the gate refuses.** `.github/repair/gate.js` reads the diff and names each line that it refuses:
+
+- a changed or removed line in an existing test, or a line added inside an existing test
+- a changed or removed route or placeholder in `src/combinations.json`
+- a change to `src/checks.js`, `src/replay.js`, `src/cli.js` or `src/tool-limits.js`
+- a change to a workflow, to `.github/repair/`, to `package.json` or to the lock file
+- a change to the fixture, to the glossary with its `tested` column, or to `docs/coverage/`
+- a change to any other path outside `src/` and `docs/`
+
+New tests, new routes and other changes in `src/` and `docs/` pass. The gate always runs from the copy on `main`.
+
+The gate reads text, so it cannot see that a fix makes a tool accept what is false. The must-fail routes in `.github/repair/must-fail.json` find that. Each route holds something false on the fixture org, and names the step, the tool and the error code that it must fail with. To run them on an org: `node .github/repair/must-fail.js --org <alias>`.
+
+**How a person approves a refused change.** Sometimes the expected value must change, for example when Salesforce changes a label. Push that change to the repair branch. Then a person with write access approves the last commit in a review, and runs the gate again: `gh workflow run repair-gate.yml -f pr=<number>`. The gate reads the review from the GitHub API. It accepts only a user account that is not the author of the pull request. A label or a comment does not count, because the workflow token can write those. The workflow token is a bot, so its review does not count. A new commit needs a new approval.
+
+**Who merges.** Only a person. The result of the gate is the commit status `repair-gate`.
+
+**What a maintainer sets:**
+
+1. The repository secret `SF_TESTER_VALIDATION_AUTH_URL`, which the replay uses too.
+2. An environment with the name `repair`. Let only the `main` branch use it, and store the `ANTHROPIC_API_KEY` secret in it.
+3. In Settings, Actions, General: "Allow GitHub Actions to create and approve pull requests". Without it, the `raise` job cannot open the pull request.
+
+To see the loop without GitHub or a model, run `node .github/repair/dry-run.js`. It breaks a tool on purpose in a temporary clone. Then it sends one correct fix and two incorrect fixes through the same scripts. Add `--org <alias>` to include the replays. No other run can use that org at the same time.
 
 ## All tools
 
