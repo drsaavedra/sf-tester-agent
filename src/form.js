@@ -829,10 +829,14 @@ async function save(f, { timeout = 30_000 } = {}) {
   // An earlier block's errors keep their nodes through a corrected save (measured on sfui-s4-map): marked, never read.
   await f.scope.locator(AURA_ERRORS.join(', ')).evaluateAll((els) => els.forEach((e) => e.setAttribute('data-sf-tester-old', '')));
   // Each error dialog an earlier press left is closed, then the time in which a Save is dropped waited out. One that stays
-  // is marked, so it ends no wait of this Save.
+  // is marked, so it ends no wait of this Save, until the page writes in it: this Save's own error can take its place.
   const old = anyAlert.or(blocks[0]).or(blocks[1]);
   for (const end = Date.now() + 5_000; Date.now() < end && (await old.count()) && (await shut(old.last(), () => 1_000).catch(miss));) await handBack(f);
-  await old.evaluateAll((els) => els.forEach((e) => e.setAttribute('data-sf-tester-old', '')));
+  await old.evaluateAll((els) => els.forEach((e) => {
+    e.setAttribute('data-sf-tester-old', '');
+    new MutationObserver((seen, o) => { if (seen.some((m) => m.type === 'characterData' || m.addedNodes.length)) { o.disconnect(); e.removeAttribute('data-sf-tester-old'); } })
+      .observe(e, { childList: true, characterData: true, subtree: true });
+  }));
   // A saved create lands on its new record's page, which is where its id comes from; its toast can fire on the way.
   const created = (u) => { const id = nav.recordIdOf(u); return id && id !== shown ? id : undefined; };
   await press(f, 'Save');
@@ -842,7 +846,8 @@ async function save(f, { timeout = 30_000 } = {}) {
   const warned = await Promise.race([f.scope.first().waitFor({ state: 'hidden', timeout }), snag.waitFor({ timeout }), conflict.waitFor({ timeout }), review.waitFor({ timeout }), alert.first().waitFor({ timeout }).then(() => true)]).catch(async (e) => {
     if (e.name !== 'TimeoutError') throw e;
     await stillOpen(f);
-    throw new SfUiError(f.recordId ? 'SAVE_UNCONFIRMED' : 'CREATE_UNCONFIRMED', `the form neither closed nor showed a block or a conflict within ${timeout} ms of the Save`, { recordId: f.recordId, url: page.url(), toasts: raised(page) });
+    const left = await old.count(); // an error in the same words changes nothing in it, so it cannot be told
+    throw new SfUiError(f.recordId ? 'SAVE_UNCONFIRMED' : 'CREATE_UNCONFIRMED', `the form neither closed nor showed a block or a conflict within ${timeout} ms of the Save${left ? '; an error dialog from before it still shows, and this Save may have failed with the same error' : ''}`, { recordId: f.recordId, url: page.url(), toasts: raised(page), ...(left && { errorDialogLeft: true }) });
   });
   // The form fades out over the new record's page, and a duplicate rule then alerts on the record just made (measured):
   // a create that landed there and closed is saved, whatever that alert says.

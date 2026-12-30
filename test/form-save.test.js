@@ -223,7 +223,7 @@ test('an error dialog that showed before this Save does not end its wait, no org
     for (const [how, recordId, then, stuck, outcome] of [
       ['a console New', undefined, goes, false, 'saved'], ['an inline edit', ALERT_ID, goes, false, 'saved'], ['a dialog that stays', ALERT_ID, goes, true, 'saved'],
       ['control: this Save raises its own', ALERT_ID, `pop('${name}', 'Alike too.');`, false, ends], ['control: a console New raises its own', undefined, `pop('${name}', 'Alike too.');`, false, ends],
-      ['control: its own beside one that stays', ALERT_ID, `pop('${name}', 'Alike too.')`, true, ends]].filter(([how]) => name !== 'Record Form Error Dialog' || /inline|own$/.test(how))) {
+      ['control: its own beside one that stays', ALERT_ID, `pop('${name}', 'Alike too.')`, true, ends], ['its own in the one that stays', ALERT_ID, `document.querySelector('${old} p').textContent = 'Alike too.'`, true, ends]].filter(([how]) => name !== 'Record Form Error Dialog' || /inline|own$/.test(how))) {
       const f = { ...(await open(slow(then, stuck))), recordId };
       await page.getByRole('button', { name: 'Save' }).click();
       assert.equal(await page.locator(old).count(), 1, 'the dialog shows before the save');
@@ -231,6 +231,12 @@ test('an error dialog that showed before this Save does not end its wait, no org
       assert.deepEqual([r.outcome, r.pageErrors.map((x) => x.replace(`${name} `, ''))], [outcome, outcome === 'saved' ? [] : ['Alike too.']], `${name}: ${how}`);
     }
   }
+  // One that stays with not a word changed is no sign of this Save, and its error says so.
+  const f = { ...(await open("if (!document.querySelector('[aria-label^=We]')) pop('We hit a snag.', 'Alike.').querySelector('button').onclick = null; edit.removeAttribute('aria-hidden');")), recordId: ALERT_ID };
+  await page.getByRole('button', { name: 'Save' }).click();
+  const t0 = Date.now();
+  await assert.rejects(form.save(f, { timeout: 2_000 }), (e) => e.code === 'SAVE_UNCONFIRMED' && /an error dialog from before it still shows/.test(e.message) && e.evidence.errorDialogLeft);
+  assert.ok(Date.now() - t0 < 5_000, `took ${Date.now() - t0} ms`);
 });
 
 // No org: Lightning draws the alert twice, the second in place of the first (measured), and a look between the two finds
