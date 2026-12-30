@@ -186,12 +186,12 @@ const stepOf = (text) => { try { return JSON.parse(text).evidence ?? {}; } catch
 // One app named in two cases is the same app, so it needs no restart.
 const sameApp = (a, b) => (typeof a === 'string' && typeof b === 'string' ? a.toLowerCase() === b.toLowerCase() : a === b);
 
-// The sf-tester server over stdio, as an agent runs it, with no model in the loop.
-async function server(env = process.env) {
+// The sf-tester server over stdio, as an agent runs it, with no model in the loop. file: another copy's server.
+async function server(env = process.env, file = path.join(__dirname, 'server.js')) {
   const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
   const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio.js');
   const client = new Client({ name: 'sf-tester-replay', version: '0' });
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [path.join(__dirname, 'server.js')], env }));
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [file], env }));
   return {
     call: async (name, args, timeout = TIMEOUT_MS[name]) => { const r = await client.callTool({ name, arguments: args }, undefined, { timeout }); return { isError: !!r.isError, text: r.content[0].text }; },
     close: () => client.close(),

@@ -10,6 +10,7 @@ const path = require('node:path');
 const { replay, junit, order } = require('../src/replay');
 const { NOT_A_STEP } = require('../src/tool-limits');
 const { judge, main } = require('../.github/repair/must-fail');
+const again = require('../.github/repair/replay');
 
 const FILE = path.join(__dirname, '..', '.github', 'repair', 'must-fail.json');
 const { combinations: routes, placeholders } = JSON.parse(fs.readFileSync(FILE, 'utf8'));
@@ -94,8 +95,35 @@ test('a route with no result, or one that never reached a step, is not a pass: 2
 test('a kept report is judged, and a call with neither an org nor a report is refused', async () => {
   const file = path.join(dir, 'replay.xml');
   fs.writeFileSync(file, await report((r) => failed(r.fails)));
-  assert.equal(main(['--report', file], { log: () => {} }), 0);
+  assert.equal(await main(['--report', file], { log: () => {} }), 0);
   const out = [];
-  assert.equal(main([], { log: (l) => out.push(l) }), 2);
+  assert.equal(await main([], { log: (l) => out.push(l) }), 2);
   assert.match(out[0], /^give --org or --report\nusage: /);
+});
+
+test('a repair counts only when a route still fails without it, and then each passes with it', async () => {
+  const red = { code: 1, xml: junit([{ id: 'a@page', status: 'fail', step: 0, error: 'x', ms: 1 }]) };
+  const pass = { code: 0, xml: '' };
+  const ended = async (...replays) => {
+    const [asked, out] = [[], []];
+    const code = await again.main(['--org', 'o', '--src', 'fixed', '--only', '^a@page$'], { log: (l) => out.push(l), replay: async (a) => { asked.push(a.src); return replays[asked.length - 1]; } });
+    return [code, asked.map((x) => (x === path.join(__dirname, '..') ? 'base' : x)).join(), out.at(-1)];
+  };
+  assert.deepEqual((await ended(red, pass)).slice(0, 2), [0, 'base,fixed']);
+  assert.deepEqual((await ended(red, red)).slice(0, 2), [1, 'base,fixed']);
+  const [code, asked, said] = await ended(pass, pass);
+  assert.deepEqual([code, asked], [1, 'base']);
+  assert.match(said, /^The failed routes pass now without the repair/);
+  for (const none of [{ code: 2, xml: '' }, { code: 1, xml: junit([], ['sf_start: gone']) }]) assert.deepEqual((await ended(none, pass)).slice(0, 2), [2, 'base'], 'no route ran, which is no failure of one');
+});
+
+test('a replay of a repair takes only the server from it', { timeout: 60_000 }, async () => {
+  const src = path.join(dir, 'fixed', 'src');
+  const ran = (f) => path.join(dir, `ran-${f}`);
+  fs.mkdirSync(src, { recursive: true });
+  for (const f of ['server', 'cli', 'replay']) fs.writeFileSync(path.join(src, `${f}.js`), `require('node:fs').writeFileSync(${JSON.stringify(ran(f))}, '');\n`);
+  fs.appendFileSync(path.join(src, 'server.js'), `require(${JSON.stringify(path.join(__dirname, '..', 'src', 'server.js'))});\n`);
+  const got = await again.run({ org: 'no-such-org-alias', src: path.join(dir, 'fixed'), only: '^combobox@app-page$' });
+  assert.equal(got.code, 2, 'no such org');
+  assert.deepEqual(['server', 'cli', 'replay'].filter((f) => fs.existsSync(ran(f))), ['server']);
 });

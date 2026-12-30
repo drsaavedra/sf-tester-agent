@@ -2,14 +2,13 @@
 'use strict';
 
 // must-fail.js --org <alias> [--src <dir>]: replays must-fail.json, whose routes are false on the fixture org, with the
-// sf-tester in dir (default: this one), and fails when one passes or fails another way. --report <xml> judges a kept report.
+// tools in dir (default: this copy's), and fails when one passes or fails another way. --report <xml> judges a kept report.
 // Exit 0 each failed as it must, 1 a check got weaker, 2 a route did not run.
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
 const { parseArgs } = require('node:util');
 const { unxml } = require('../../src/xml');
+const { run } = require('./replay');
 
 const CATALOGUE = path.join(__dirname, 'must-fail.json');
 
@@ -43,7 +42,7 @@ function judge(xml, routes, log = console.log) {
   return weaker ? 1 : unread || !routes.length ? 2 : 0;
 }
 
-function main(argv, { log = console.log } = {}) {
+async function main(argv, { log = console.log } = {}) {
   let a;
   try {
     a = parseArgs({ args: argv, options: { org: { type: 'string' }, src: { type: 'string', default: path.join(__dirname, '..', '..') }, report: { type: 'string' } } }).values;
@@ -51,16 +50,10 @@ function main(argv, { log = console.log } = {}) {
   } catch (e) { log(`${e.message}\nusage: must-fail.js --org <alias> [--src <dir>] | --report <replay.xml>`); return 2; }
   const routes = JSON.parse(fs.readFileSync(CATALOGUE, 'utf8')).combinations;
   if (a.report) return judge(fs.readFileSync(a.report, 'utf8'), routes, log);
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'must-fail-'));
-  try {
-    const report = path.join(dir, 'replay.xml');
-    // Its exit is 1 when all is well, as every route fails, so only the report is read.
-    spawnSync(process.execPath, [path.join(path.resolve(a.src), 'src', 'cli.js'), 'replay', '--org', a.org, '--app', 'LightningSales', '--catalogue', CATALOGUE, '--junit', report], { stdio: 'inherit' });
-    if (!fs.existsSync(report)) { log('The replay wrote no report'); return 2; }
-    return judge(fs.readFileSync(report, 'utf8'), routes, log);
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  // Its exit is 1 when all is well, as every route fails, so only the report is read.
+  return judge((await run({ org: a.org, src: a.src, catalogue: CATALOGUE })).xml, routes, log);
 }
 
-if (require.main === module) process.exitCode = main(process.argv.slice(2));
+if (require.main === module) main(process.argv.slice(2)).catch((e) => { console.error(e.message); return 2; }).then((code) => process.stdout.write('', () => process.exit(code)));
 
 module.exports = { outcome, judge, main };
