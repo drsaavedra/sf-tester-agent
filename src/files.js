@@ -79,7 +79,9 @@ async function upload(s, scope, paths, { name, nth, timeout = 60_000 } = {}) {
     // and the file chooser linked 8 of 8. ponytail: an input with no label falls back to the direct set.
     const label = button || (await input.evaluateHandle((el) => (el.labels && el.labels[0]) || null)).asElement();
     if (label) {
-      const [chooser] = await Promise.all([s.page.waitForEvent('filechooser', { timeout }), label.click({ timeout: Math.min(timeout / 2, 30_000) }).catch(async (e) => {
+      const [chooser] = await Promise.all([s.page.waitForEvent('filechooser', { timeout }).catch((e) => {
+        throw e.name === 'TimeoutError' ? new SfUiError('NO_FILE_PICKER', `the press on the uploader opened no file picker within ${timeout / 1000} s, so it took no file`, { timeout }) : e;
+      }), label.click({ timeout: Math.min(timeout / 2, 30_000) }).catch(async (e) => {
         const over = await coverOver(label, e);
         throw over ? new SfUiError('UPLOAD_COVERED', `the uploader is covered by ${over}, so it took no file: close or wait out what covers it, then upload again`, { over }) : e;
       })]);
