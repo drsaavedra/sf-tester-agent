@@ -6,6 +6,7 @@
 const { SfUiError, AT } = require('./errors');
 const act = require('./act');
 const { read } = require('./layer');
+const { composed } = require('./composed');
 
 const STEPS = 10; // mouse moves: a drop zone needs a dragover before the drop, a resizer a frame to follow
 const SETTLE_MS = 1_000;
@@ -67,9 +68,7 @@ async function handleOf(target) {
 }
 
 // In the page: where the ends are, and what shows that did not at the first look, or no longer does. keep holds the first look.
-function look(source, { target, keep }) {
-  const tree = document.createTreeWalker(document);
-  const up = (n) => { tree.currentNode = n; return n.assignedSlot || tree.parentNode() || (n.nodeType === 11 ? n.host : null); };
+const look = composed((source, { target, keep }) => {
   const kids = (n) => { const s = n.localName === 'slot' ? n.assignedNodes() : []; return s.length ? s : [...(n.shadowRoot || n).childNodes]; };
   const elements = (n) => kids(n).filter((k) => k.nodeType === 1);
   // Its box with every scroll undone, so a scrolled table is no move; null for one that is gone or hidden.
@@ -82,8 +81,7 @@ function look(source, { target, keep }) {
   };
   // The nearest element that holds both ends; its two children that hold them are the source's and the target's place.
   if (!keep.first) {
-    const line = [];
-    for (let n = source; n; n = up(n)) line.push(n);
+    const line = chain(source);
     const places = { source, target };
     let holder = target;
     for (; holder && !line.includes(holder); holder = up(holder)) places.target = holder;
@@ -163,7 +161,7 @@ function look(source, { target, keep }) {
     if (width || height) facts.resized = { width, height };
   }
   return { gone: { source: !source.isConnected, target: target?.isConnected === false }, box: boxes[0], facts, saw: Object.keys(saw).length ? saw : null };
-}
+});
 
 // What the drag did, or null when the page has no fact that counts.
 function effectOf({ elsewhere, ...own }, by, { started, dropped }) {
