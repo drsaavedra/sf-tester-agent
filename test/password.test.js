@@ -1,0 +1,60 @@
+'use strict';
+
+// What a password box holds is in no answer: a snapshot, a near, an error, a watch. No org.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { act, watch } = require('..');
+const { localPage } = require('./helpers');
+
+const HELD = 'hunter2';
+
+test('a snapshot and a near say that a password box holds something, not what', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.goto(`data:text/html,${encodeURIComponent(`<main><input aria-label="User" value="${HELD}"><input type="password" aria-label="Pass" value="${HELD}">
+    <input type="password" aria-label="Hint" placeholder="eight or more" value="${HELD}"><input type="password" aria-label="None">
+    <table><tr><td>Row <input type="password" aria-label="Cell" value="${HELD}"></td></tr></table><div id="h"></div>
+    <iframe srcdoc="<input type=password aria-label=Framed value=${HELD}>"></iframe></main>
+    <script>h.attachShadow({ mode: 'open' }).innerHTML = '<input type="password" aria-label="Shadow" value="${HELD}">'</script>`)}`);
+  const shown = await act.snapshot(page);
+  assert.deepEqual(shown.match(/.*hunter2.*/g), [`- textbox "User": ${HELD}`].map((x) => ` ${x}`), 'only the plain box');
+  for (const line of [`textbox "Pass": ${act.SECRET}`, `text: ${act.SECRET}`, `row "Row ${act.SECRET}"`, `textbox "Shadow": ${act.SECRET}`]) assert.ok(shown.includes(line), `${line} in ${shown}`);
+  assert.match(shown, /textbox "None"$/m, 'an empty one still reads as empty');
+  assert.equal(await act.snapshot(page.frameLocator('iframe').locator('body')), `- textbox "Framed": ${act.SECRET}`);
+  await page.reload(); // a document no snapshot has read yet
+  const e = await act.click(page, { role: 'textbox', name: 'Pas', timeout: 100 }).catch((x) => x);
+  assert.deepEqual(e.evidence.near.map((n) => n.name), [`textbox "Pass": ${act.SECRET}`]);
+  assert.equal(await page.getByLabel('Pass').evaluate((x) => x.value), HELD, 'the page still reads its own value');
+});
+
+test('sf_fill in a password box: the value goes in, and no error holds it', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.goto(`data:text/html,${encodeURIComponent(`<main><input type="password" aria-label="Pass"><input type="password" aria-label="Cut" maxlength="3">
+    <input type="password" aria-label="Same" oninput="if (this.value) this.value = 'zzzzzzz'"><input type="password" aria-label="Off" disabled><input aria-label="Plain" maxlength="3"></main>`)}`);
+  assert.equal(await act.fill(page, { name: 'Pass', value: HELD }), act.SECRET);
+  assert.equal(await page.getByLabel('Pass').evaluate((x) => x.value), HELD);
+  const fail = async (name, code) => {
+    const e = await act.fill(page, { name, value: HELD }).then(() => assert.fail(`${name} took it`), (x) => x);
+    assert.equal(e.code, code, e.message);
+    return { message: e.message, all: JSON.stringify([e.message, e.evidence]) };
+  };
+  const cut = await fail('Cut', 'VALUE_NOT_SET');
+  assert.match(cut.message, /Cut holds 3 characters, not the 7 typed$/);
+  assert.match((await fail('Same', 'VALUE_NOT_SET')).message, /7 characters, not the 7 typed: other ones$/);
+  for (const all of [cut.all, (await fail('Off', 'FIELD_NOT_EDITABLE')).all]) assert.doesNotMatch(all, /hun/);
+  assert.match((await fail('Plain', 'VALUE_NOT_SET')).message, /holds "hun", not "hunter2"/, 'control: a plain box says it');
+});
+
+test('a fill that Playwright gives up on quotes no password', { timeout: 30_000 }, async () => {
+  const box = { evaluate: async () => ({ kind: 'password', tag: 'input' }), isDisabled: async () => false, selectText: async () => {},
+    fill: async (v) => { throw new Error(`locator.fill: Timeout\nCall log:\n  - fill("${v}")`); } };
+  const target = { waitFor: async () => {}, count: async () => 1, evaluate: async (_, arg) => (Array.isArray(arg) ? false : box.evaluate()), first: () => target, isDisabled: box.isDisabled, selectText: box.selectText, fill: box.fill };
+  const e = await act.fill({ getByRole: () => target }, { name: 'Pass', value: HELD, timeout: 100 }).catch((x) => x);
+  assert.equal(e.message, `locator.fill: Timeout\nCall log:\n  - fill("${act.SECRET}")`);
+});
+
+test('sf_watch reads the value attribute of a plain box, not of a password one', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.setContent(`<input id="a" type="password" value="${HELD}"><input id="b" value="${HELD}">`);
+  const read = async (selector) => { await watch.start(page, { selector, attrs: ['value'] }); return (await watch.read(page, { stop: true })).samples[0].attrs.value; };
+  assert.deepEqual([await read('#a'), await read('#b')], [act.SECRET, HELD]);
+});

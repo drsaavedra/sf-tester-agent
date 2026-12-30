@@ -2285,6 +2285,20 @@ test('route first lists the value each placeholder was saved with, so the saved 
   assert.equal(start.isError, false, JSON.stringify(start.body));
 });
 
+test('end save: a password that a step typed is a placeholder with no value, in a candidate that says so', { timeout: 30_000 }, async (t) => {
+  const { call, file } = await serve(t, { env: { SF_TESTER_PROMOTE: 'auto' } });
+  const typed = (name) => ['sf_fill', { name, value: 'hunter2' }];
+  const out = (await run(call, 'Signs in', 'PASS', [open, typed('Pass phrase'), ['sf_api', check]])).body.route;
+  assert.deepEqual([out.saved, out.promoted], [true, false], JSON.stringify(out));
+  assert.match(out.note, /step 1 sf_fill typed a password, which is not kept: a replay needs a value for \{\{password_Pass_phrase\}\}/);
+  const kept = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.doesNotMatch(JSON.stringify(kept), /hunter2/);
+  assert.deepEqual([kept.candidates[0].route[1].args.value, kept.candidates[0].needs, kept.placeholders.password_Pass_phrase],
+    ['{{password_Pass_phrase}}', ['password_Pass_phrase'], { about: 'what to type in the password box "Pass phrase"; its value is not kept' }]);
+  assert.equal((await run(call, 'Types', 'PASS', [open, typed('Notes'), ['sf_api', check]])).body.route.promoted, true, 'control: a plain box');
+  assert.match(fs.readFileSync(file, 'utf8'), /hunter2/);
+});
+
 test('end save: under auto, a route whose Name read failed stays a candidate and says unread', { timeout: 30_000 }, async (t) => {
   for (const [fails, promoted] of [['1', false], ['', true]]) {
     const { call, file } = await serve(t, { env: { ...made([{ Id: LIT, Name: 'SQ00000001', made: 'after' }]), STUB_QUERY_FAILS: fails, SF_TESTER_PROMOTE: 'auto' } });

@@ -21,7 +21,20 @@ const cut = (text, max) => (text.length > max ? `${text.slice(0, max)}\n[cut at 
 // The limit of modal.read and of a save conflict: one of Salesforce's own dialogs has no component to scope to past a cut.
 const DIALOG_MAX = 20_000;
 // A snapshot as a tester reads it: one space a level, not Playwright's two, so more of the page comes before the cut.
-const ariaOf = async (loc, opts) => (await loc.ariaSnapshot(opts)).replace(/^(?: {2})+/gm, (s) => ' '.repeat(s.length / 2));
+// A password box's value comes as SECRET, as its dots show a user: it holds something. '' stays ''.
+const ariaOf = async (loc, opts) => (await loc.locator('sf-ui-masked=on').ariaSnapshot(opts)).replace(/^(?: {2})+/gm, (s) => ' '.repeat(s.length / 2));
+const SECRET = '••••';
+// The element itself, once Playwright's own reads of its document give SECRET. contentScript: the engine changes the value
+// getter in Playwright's isolated world only, so the page and its scripts still read the real one.
+const MASK = `({ queryAll(root) {
+  const own = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+  if (!own.get.masks) {
+    const get = function () { const v = own.get.call(this); return v && this.type === 'password' ? '${SECRET}' : v; };
+    get.masks = true;
+    Object.defineProperty(HTMLInputElement.prototype, 'value', { ...own, get });
+  }
+  return [root];
+} })`;
 // A page or frame that closed, navigated or detached mid-read: what was read stands; any other error is a bug and surfaces.
 const lost = (e) => /context was destroyed|been closed|Target closed|detached/i.test(e?.message);
 // The page-side reader, loaded on first use. ponytail: lazy, layer.js requires this file.
@@ -80,7 +93,7 @@ async function near(asked, find) {
         }, [call, id], { timeout: 1_000 }).catch(() => null);
         if (!read) continue;
         // The snapshot leaves out an aria-hidden area (the page behind a modal), so its name is then the node's label.
-        const name = (await el.page().locator(`[data-sf-ui-near="${id}"]`).ariaSnapshot({ timeout: 1_000 }).catch(() => '')).split('\n')[0].replace(/^- /, '').slice(0, 120);
+        const name = (await ariaOf(el.page().locator(`[data-sf-ui-near="${id}"]`), { timeout: 1_000 }).catch(() => '')).split('\n')[0].replace(/^- /, '').slice(0, 120);
         out.push({ name: name || read.label, hosts: read.tags });
       }
     }
@@ -256,7 +269,9 @@ async function inFrameOf(target, css) {
 // Every document gets a force:showToast listener before Aura loads, sending each toast to a list in Node, so a reload
 // cannot drop one. Arming clears it: each action and page open (server.js ARMS), and again here once a target is found.
 const lists = new WeakMap(); // context -> its session's toasts
+let engine; // MASK, registered once a process and before a context's first page: a page read before it never knows it
 async function recordToasts(context) {
+  await (engine ??= require('playwright-core').selectors.register('sf-ui-masked', { content: MASK }, { contentScript: true }));
   lists.set(context, []);
   await context.exposeFunction('__sfUiToast', (t) => lists.get(context).push(t));
   await context.addInitScript(() => {
@@ -526,7 +541,7 @@ async function within(page, ms, check) {
 }
 
 // Replaces the box's text the way typing would, firing the input and change events components listen to, and gives the
-// tag of what it filled: an Aura picklist is a link.
+// tag of what it filled: an Aura picklist is a link. A password box gives SECRET, and no error on it holds its value.
 async function fill(scope, { name, value, role = 'textbox', row, column, nth, timeout = 10_000 } = {}) {
   let box = await resolve(scope, { name, role, row, column, nth, timeout }).catch(async (e) => {
     // lightning-input-rich-text renders its textbox only once the area under its toolbar is clicked. It ignores row and
@@ -572,7 +587,8 @@ async function fill(scope, { name, value, role = 'textbox', row, column, nth, ti
   // A combobox that takes no text (a lightning-combobox button, an Aura picklist's link, a read-only input) opens and
   // picks an option.
   const dropdown = combo && (['button', 'a'].includes(tag) || (tag === 'input' && readOnly));
-  if (shut(seen)) throw new SfUiError('FIELD_NOT_EDITABLE', `${name ?? role} is ${off ? 'disabled' : 'read-only'}`, { name: asText, value, ...(off ? { disabled: true } : { readOnly: true }) });
+  const secret = kind === 'password';
+  if (shut(seen)) throw new SfUiError('FIELD_NOT_EDITABLE', `${name ?? role} is ${off ? 'disabled' : 'read-only'}`, { name: asText, value: secret ? SECRET : value, ...(off ? { disabled: true } : { readOnly: true }) });
   if (slider) return setSlider(box, value, { label: name ?? role, timeout, name: asText, value });
   // An empty box holds nothing to clear, so a neighbour's "Remove Selected" bulk button is not its clear button.
   if (dropdown && clear && holds) {
@@ -601,7 +617,14 @@ async function fill(scope, { name, value, role = 'textbox', row, column, nth, ti
   } else {
     // A searchable combobox (record picker, lookup) lists its matches only once pressed, as a user does before typing.
     if (role === 'combobox') await box.click({ timeout });
-    await replaceText(box, String(value ?? ''), { timeout });
+    const typing = replaceText(box, String(value ?? ''), { timeout });
+    // Playwright's call log quotes what it typed.
+    await (secret ? typing.catch((e) => { e.message = e.message.split(`fill("${value}")`).join(`fill("${SECRET}")`); throw e; }) : typing);
+  }
+  if (secret) {
+    const [[got], want] = [await boxValue(box), String(value ?? '')];
+    if (got === want) return SECRET;
+    throw new SfUiError('VALUE_NOT_SET', `${name ?? role} holds ${got.length} characters, not the ${want.length} typed${got.length === want.length ? ': other ones' : ''}`, { name: asText, want: SECRET, got: got && SECRET });
   }
   const [got, rich] = await boxValue(box);
   readBack(String(value ?? ''), got, { rich, label: name ?? role, name: asText, value });
@@ -910,4 +933,4 @@ async function waitFor(scope, { text, gone = false, any, timeout = WAIT_MS, stop
   throw new SfUiError('TIMEOUT', `none of ${what.join(', ')} within ${timeout} ms`, { conditions: conds, timeout, toasts: raised(page), snapshot: await snapshot(scope) });
 }
 
-module.exports = { lost, near, click, hover, press, refuseTabKey, fill, within, openRich, richGroup, replaceText, boxValue, readBack, NUMBER, hostNumber, plainNumber, typeNumber, WAIT_MS, TOAST_TYPES, conditions, waitFor, toasts, armToasts, recordToasts, raised, mainOf, ariaOf, snapshot, marked, cut, DIALOG_MAX, resolve, rowsOf };
+module.exports = { SECRET, lost, near, click, hover, press, refuseTabKey, fill, within, openRich, richGroup, replaceText, boxValue, readBack, NUMBER, hostNumber, plainNumber, typeNumber, WAIT_MS, TOAST_TYPES, conditions, waitFor, toasts, armToasts, recordToasts, raised, mainOf, ariaOf, snapshot, marked, cut, DIALOG_MAX, resolve, rowsOf };

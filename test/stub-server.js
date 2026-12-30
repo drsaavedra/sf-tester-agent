@@ -88,19 +88,19 @@ const fastRead = deferred();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const none = async () => ({ covered: [] }); // a covered pass that ran and found nothing
 lib.lwc.locate = async (s, recordId, lwcApiName) => {
-  if (lwcApiName === 'long') return { host: { ariaSnapshot: async () => 'x'.repeat(7000), evaluate: none }, foundBy: { via: 'long' } };
-  if (lwcApiName === 'deep') return { host: { ariaSnapshot: async () => '- region "A":\n  - group:\n    - text: x', evaluate: none }, foundBy: { via: 'deep' } };
-  if (lwcApiName === 'late') { await sleep(1500); return { host: { ariaSnapshot: async () => 'late', evaluate: none }, foundBy: { via: 'late' } }; }
+  if (lwcApiName === 'long') return { host: { locator() { return this; }, ariaSnapshot: async () => 'x'.repeat(7000), evaluate: none }, foundBy: { via: 'long' } };
+  if (lwcApiName === 'deep') return { host: { locator() { return this; }, ariaSnapshot: async () => '- region "A":\n  - group:\n    - text: x', evaluate: none }, foundBy: { via: 'deep' } };
+  if (lwcApiName === 'late') { await sleep(1500); return { host: { locator() { return this; }, ariaSnapshot: async () => 'late', evaluate: none }, foundBy: { via: 'late' } }; }
   // A component whose covered pass finds the T1 overlay, and one whose covered pass never answers.
-  if (lwcApiName === 'covered') return { host: { ariaSnapshot: async () => 'covered', evaluate: async () => ({ covered: [{ text: 'Size chosen: Large', top: { tag: 'span', label: '' } }], checked: 1, stopped: false }) }, foundBy: { via: 'covered' } };
-  if (lwcApiName === 'stuck') return { host: { ariaSnapshot: async () => 'stuck', evaluate: () => new Promise(() => {}) }, foundBy: { via: 'stuck' } };
+  if (lwcApiName === 'covered') return { host: { locator() { return this; }, ariaSnapshot: async () => 'covered', evaluate: async () => ({ covered: [{ text: 'Size chosen: Large', top: { tag: 'span', label: '' } }], checked: 1, stopped: false }) }, foundBy: { via: 'covered' } };
+  if (lwcApiName === 'stuck') return { host: { locator() { return this; }, ariaSnapshot: async () => 'stuck', evaluate: () => new Promise(() => {}) }, foundBy: { via: 'stuck' } };
   if (lwcApiName === 'slow') {
     slowFound.resolve();
-    return { host: { ariaSnapshot: async () => { await fastRead.promise; return 'slow'; }, evaluate: none }, foundBy: { via: 'slow' } };
+    return { host: { locator() { return this; }, ariaSnapshot: async () => { await fastRead.promise; return 'slow'; }, evaluate: none }, foundBy: { via: 'slow' } };
   }
   await slowFound.promise;
   await new Promise(setImmediate); // after the slow call has stored its foundBy
-  return { host: { ariaSnapshot: async () => { fastRead.resolve(); return 'fast'; }, evaluate: none }, foundBy: { via: 'fast' } };
+  return { host: { locator() { return this; }, ariaSnapshot: async () => { fastRead.resolve(); return 'fast'; }, evaluate: none }, foundBy: { via: 'fast' } };
 };
 
 // A click answers with its moment only, a fill with nothing.
@@ -109,7 +109,7 @@ let moves = 0;
 lib.act.click = async (page, args) => { if (args?.name === 'Nowhere') throw new lib.SfUiError('NOT_FOUND', 'stub: no such target'); if (args?.text === 'navigate') { const to = `https://x/lightning/r/Stub__c/001STUB0000000A/view?n=${(moves += 1)}`; page.url = () => to; } return { [lib.AT]: { clicked: new Date().toISOString() } }; };
 // A drag answers with what it was given.
 lib.drag.drag = async (page, { source, to, by }) => ({ dragged: { source, to, by }, [lib.AT]: { released: new Date().toISOString() } });
-lib.act.fill = async () => {};
+lib.act.fill = async (_, { name }) => (/pass/i.test(name) ? lib.act.SECRET : undefined); // what a password box answers
 // STUB_APEX: the calls sf_apex reads, each [sent, got] in characters; sent below 0 puts the token after that many.
 // STUB_APEX_STOPS: a file that gets a line for each stop.
 lib.apex.record = () => ({ stop: () => { if (process.env.STUB_APEX_STOPS) require('node:fs').appendFileSync(process.env.STUB_APEX_STOPS, 'stop\n'); }, calls: JSON.parse(process.env.STUB_APEX || '[]').map(([sent, got], i) => ({ classname: 'Stub', method: `m${i}`, params: { id: i, body: sent < 0 ? `${'p'.repeat(-sent)}${TOKEN}${'p'.repeat(9000)}` : 'p'.repeat(sent) }, state: 'SUCCESS', returnValue: 'r'.repeat(got), ms: 1 })) });
@@ -199,7 +199,7 @@ lib.go.go = async (s, { to, name }) => {
 const realOpenTab = lib.nav.openTab;
 lib.nav.openTab = (s, tab, opts) => {
   if (process.env.STUB_PUSHSTATE) s.page.emit?.('framenavigated', s.page.mainFrame?.()); // Lightning rewrites the URL in place: no page load
-  const main = { or: () => ({ first: () => ({ waitFor: async () => {} }) }), ariaSnapshot: async () => 'tab main' };
+  const main = { or: () => ({ first: () => ({ waitFor: async () => {} }) }), locator() { return this; }, ariaSnapshot: async () => 'tab main' };
   let at;
   const page = {
     url: () => at,
@@ -212,7 +212,7 @@ lib.nav.openTab = (s, tab, opts) => {
 // An object home that a custom page replaces: openList returns main with its warning, as nav does (any other object as before).
 const realOpenList = lib.nav.openList;
 lib.nav.openList = async (s, objectApiName, ...rest) => (objectApiName === 'CustomHome__c'
-  ? { customHome: true, reloaded: true, warning: 'the home of CustomHome__c is a custom page and not a list', ariaSnapshot: async () => 'custom home' }
+  ? { customHome: true, reloaded: true, warning: 'the home of CustomHome__c is a custom page and not a list', locator() { return this; }, ariaSnapshot: async () => 'custom home' }
   : realOpenList(s, objectApiName, ...rest));
 // The New form opens, on a page loaded twice; Custom__c's New is overridden by a component, and so is every Edit.
 lib.form.createRecord = async (s, objectApiName) => (objectApiName === 'Custom__c' ? { customForm: true, snapshot: 'stub' }
@@ -267,7 +267,7 @@ lib.validity.check = async (s, saved) => {
 const checked = async (s, saved) => (saved?.page?.flexiPage === 'Stale_Page' ? { state: 'stale', stale: ['FlexiPage Stale_Page'] }
   : saved?.page || saved?.app || saved?.persona ? { state: 'valid' } : realCheck(s, saved));
 // STUB_SNAP_ID: sf_page_snapshot reads a record page with this id, as a page left open by an earlier scenario would.
-lib.act.mainOf = async () => ({ ariaSnapshot: async () => 'main', evaluate: async () => ({ covered: [] }) });
+lib.act.mainOf = async () => ({ locator() { return this; }, ariaSnapshot: async () => 'main', evaluate: async () => ({ covered: [] }) });
 const realRecordIdOf = lib.nav.recordIdOf;
 lib.nav.recordIdOf = (url, tail) => process.env.STUB_SNAP_ID || realRecordIdOf(url, tail);
 lib.discover.userId = async (s, user) => user;

@@ -104,6 +104,7 @@ const handlers = new Map();
 
 // A result's image rides beside its JSON as MCP image content, so nothing is written to disk for it.
 const IMAGE = Symbol('image');
+const SECRET = Symbol('secret'); // on the result of a fill in a password box
 // A call's milliseconds per stage, for its timings: mark(stage) closes the stage that ran since the last mark.
 // performance.now, not Date.now: a clock correction during a call would give a negative or stretched stage.
 const stopwatch = () => {
@@ -231,7 +232,10 @@ const captured = (name, run) => async (args, extra = {}) => {
     // A layout check reads px at the size live now, so the step keeps it for the route to set before the check.
     const viewport = checks.LAYOUT.includes(name) && args.expect && state.s ? { ...lib.session.viewportOf(state.s) } : undefined;
     // needs: the page back goes to, or the window it closes, which the route must have opened.
-    led.steps.push({ tool: name, args: own, url: state.s?.page?.url?.(), ...(back && { needs: out.closed ?? out.url }), ...(idAt && { recordId, idAt }), ...(viewport && { viewport }), ...(led.copies.has(args) && { weak: true }), ...(doubt && { doubt }), ...(edited && { edited }), ...(refused && { refused }) });
+    // What it typed in a password box is never kept: the saved step has a placeholder with no value.
+    const secret = out?.[SECRET] && `password_${own.name.replace(/\W+/g, '_')}`;
+    if (secret) own.value = `{{${secret}}}`;
+    led.steps.push({ tool: name, args: own, ...(secret && { secret, box: own.name }), url: state.s?.page?.url?.(), ...(back && { needs: out.closed ?? out.url }), ...(idAt && { recordId, idAt }), ...(viewport && { viewport }), ...(led.copies.has(args) && { weak: true }), ...(doubt && { doubt }), ...(edited && { edited }), ...(refused && { refused }) });
   }
   return out;
 };
@@ -639,9 +643,10 @@ const savedPast = (steps, i) => steps[i].refused === DUPLICATE && steps[i + 1]?.
 function doubtsOf(steps) {
   const made = new Set();
   let form;
-  return steps.flatMap(({ tool, recordId, doubt, edited, refused, curedBlock }, i) => {
+  return steps.flatMap(({ tool, recordId, doubt, edited, refused, curedBlock, secret }, i) => {
     if (['sf_create_record', 'sf_edit_record', 'sf_edit_inline'].includes(tool)) form = tool;
     if (doubt) return [`step ${i} ${tool} ${doubt}`];
+    if (secret) return [`step ${i} ${tool} typed a password, which is not kept: a replay needs a value for {{${secret}}}`];
     if (refused && !savedPast(steps, i)) return [`step ${i} ${tool} ${refused}, and a replay fails on such a save`];
     // The block can be what the scenario proves, so a person decides if the route still tests its requirement.
     const cured = curedBlock ? [`step ${i} ${tool} put right a blocked save that is left out, so the route does not test that block`] : [];
@@ -744,6 +749,11 @@ async function saveRun(led, title, steps, weak, from) {
     const hash = createHash('sha1').update(replaces ? `${title}\0${replaces}\0${JSON.stringify([route, validity?.app, validity?.page])}` : title).digest('hex').slice(0, 6);
     const slug = `${lib.combinations.slug(title) || 'scenario'}-${hash}`;
     const { route: swappedRoute, entries, swapped, left: literals, needs } = swapLiterals(route, hits, taken, hash);
+    for (const { secret, box } of steps) {
+      if (!secret || needs.includes(secret)) continue;
+      needs.push(secret);
+      if (!(secret in taken)) entries[secret] = { about: `what to type in the password box "${box}"; its value is not kept` };
+    }
     // A route with no literal left is promoted as sf_save_route promotes; a persona route, a remap or a doubtful one waits for a person.
     const doubts = doubtsOf(steps);
     const { mode, warning } = promoteMode();
@@ -1250,6 +1260,7 @@ tool('sf_fill', 'Type into a textbox by accessible name in a component, the newe
   { name: z.string(), value: z.string(), role: z.string().optional().describe('ARIA role, default textbox (searchbox, combobox, slider...)'), ...aim, ...where },
   async ({ name, value, role, row, column, nth, ...at }) => {
     const tag = await lib.act.fill(await scopeOf(need(), at), { name, value, role, row, column, nth });
+    if (tag === lib.act.SECRET) return { [SECRET]: true };
     if (formHere()) lib.form.filled(state.form, name, value, tag); // a left save then checks it
   });
 

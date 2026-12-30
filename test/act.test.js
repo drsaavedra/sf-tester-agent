@@ -1020,7 +1020,7 @@ test('a near match that goes stale or a list that throws leaves the miss NOT_FOU
   const page = await localPage(t);
   await page.goto(`data:text/html,${encodeURIComponent('<main><button class="gone">Report one</button><button>Save</button></main>')}`);
   const main = page.locator('main');
-  const scope = (list) => ({ ariaSnapshot: (o) => main.ariaSnapshot(o), getByRole: (r, o) => {
+  const scope = (list) => ({ ariaSnapshot: () => {}, locator: (css) => main.locator(css), getByRole: (r, o) => {
     const l = main.getByRole(r, o);
     if (o.name instanceof RegExp) { const all = l.all.bind(l); l.all = () => list(all); }
     return l;
@@ -2741,7 +2741,7 @@ test('the text of a dialog hidden from assistive technology says where it was cu
 test('a snapshot has one space a level, with nothing else of it changed, and the cut counts what is left', async () => {
   const deep = ['- main:', '  - region "A":', '    - text: "x  - y"', '    - link "L":', '      - /url: /a  b', '- button "B"'].join('\n');
   const want = ['- main:', ' - region "A":', '  - text: "x  - y"', '  - link "L":', '   - /url: /a  b', '- button "B"'].join('\n');
-  const loc = (text) => ({ ariaSnapshot: async () => text, evaluate: async () => ({ covered: [] }) });
+  const loc = (text) => ({ locator() { return this; }, ariaSnapshot: async () => text, evaluate: async () => ({ covered: [] }) });
   assert.equal(await act.ariaOf(loc(deep)), want);
   assert.equal(await act.snapshot(loc(deep)), want);
   const long = Array.from({ length: 900 }, () => '      - x').join('\n'); // 9,000 characters as Playwright gives it, 6,299 as shown
