@@ -6,6 +6,7 @@ const { SfUiError } = require('./errors');
 const wait = require('./wait');
 const nav = require('./nav');
 const windows = require('./window');
+const { forgetTexts } = require('./act');
 const { MOVES } = require('./tool-limits');
 const { requireEnglish, LOGIN_PAGE } = require('./session');
 
@@ -93,6 +94,7 @@ async function goBack(s, end, mark) {
       if (Date.now() > end) throw new SfUiError('PLACE_UNAVAILABLE', 'the page did not go back in time', { url: s.page.url() });
       await new Promise((r) => { setTimeout(r, 100); });
     }
+    forgetTexts(s.page);
     return url;
   } finally { await cdp.detach().catch(() => {}); } // the page closed
 }

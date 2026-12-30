@@ -323,21 +323,35 @@ async function recordToasts(context) {
   });
   return lists.get(context);
 }
-const texts = new WeakMap(); // page -> what each of its frames said just before the last action (saidIn)
+const texts = new WeakMap(); // page -> what each of its frames said just before the last action (saidIn); a page open drops it
+const forgetTexts = (page) => texts.delete(page);
 const armToasts = async (page) => {
   lists.get(page.context())?.splice(0);
   texts.set(page, saidIn(page)); // not waited for: the page answers it before the press sent after it
 };
-// In the page: the text that shows, native shadow roots included; body's holds that of a synthetic one.
-const shownText = () => {
-  const roots = (n) => [...n.querySelectorAll('*')].flatMap((c) => (c.shadowRoot ? [...(c.shadowRoot.synthetic ? [] : c.shadowRoot.children), ...roots(c.shadowRoot)] : []));
-  return [document.body, ...roots(document)].map((n) => n?.innerText ?? '').join('\n');
+// In the page: the text that shows, native shadow roots included, of the whole of it (body) and of each part a call can
+// read alone: the components by their tag, and the dialogs. An element's own text holds that of a synthetic root.
+const shownText = (platform) => {
+  const under = (n) => [...(n.shadowRoot ? under(n.shadowRoot) : []), ...[...n.querySelectorAll('*')].flatMap((c) => (c.shadowRoot ? [c, ...under(c.shadowRoot)] : [c]))];
+  const say = (n) => [n, ...under(n).filter((c) => c.parentNode?.host && !c.parentNode.synthetic)].map((x) => x.innerText ?? '').join('\n');
+  const said = { body: document.body ? say(document.body) : '' };
+  for (const n of under(document)) {
+    const part = n.matches('dialog, [role=dialog], [role=alertdialog]') ? 'dialog' : n.localName.includes('-') && !new RegExp(platform).test(n.localName) && n.localName;
+    if (part) said[part] = `${said[part] ?? ''}\n${say(n)}`;
+  }
+  return said;
 };
-const saidIn = (page) => Promise.all((page.frames?.() ?? []).map((f) => inTime(f.evaluate(shownText).catch(() => ''), 2_000, ''))).then((all) => norm(all.join('\n')));
-// Whether the last action, or what came since, took a copy of the text off the page.
-async function wentSince(page, text) {
-  const [before, now] = await Promise.all([texts.get(page) ?? '', saidIn(page)]);
-  const copies = (t) => t.split(norm(text)).length;
+// One entry a frame: { frame, body, dialog, and each component's tag }.
+const saidIn = (page) => Promise.all((page.frames?.() ?? []).map(async (frame) => ({ frame, ...await inTime(frame.evaluate(shownText, `^${require('./lwc').PLATFORM}-`).catch(() => ({})), 2_000, {}) })));
+// Whether the last action, or what came since, took a copy of the text off the part that the wait reads.
+async function wentSince(page, text, scope) {
+  // A part drawn anew is still that part, so it is known by its kind. One that left took its text along: the whole page tells.
+  if (!texts.has(page)) return false;
+  const el = scope === page || scope.mark ? null : await scope.elementHandle({ timeout: 250 }).catch(() => null);
+  const part = scope.mark ? 'dialog' : await el?.evaluate((n) => (n.matches('dialog, [role=dialog], [role=alertdialog]') ? 'dialog' : /^body$|-/.test(n.localName) && n.localName)).catch(() => null);
+  const frame = part === 'body' && await el.ownerFrame();
+  const copies = (said) => norm(said.filter((x) => !frame || x.frame === frame).map((x) => x[part || 'body'] ?? '').join('\n')).split(norm(text)).length;
+  const [before, now] = await Promise.all([texts.get(page) ?? [], saidIn(page)]);
   return copies(before) > copies(now);
 }
 const raised = (page) => [...(lists.get(page.context()) || [])];
@@ -984,7 +998,7 @@ async function waitFor(scope, { text, gone = false, any, timeout = WAIT_MS, stop
   const first = new Map(); // gone condition's index -> { seen, poll } of its first zero
   // The type of the toast that met the condition: error only when no other toast met it.
   const typeOf = (c) => { const types = c.toast == null ? [] : toastsFor(page, c).map((t) => norm(t.type)); return types.find((x) => x !== 'error') ?? types[0]; };
-  const done = async (h) => ({ ...(any ? { matched: { index: h.index, ...h.c, ...(typeOf(h.c) && { type: typeOf(h.c) }) }, toasts: raised(page) } : {}), ...(h.c.gone && !seenOnce.has(h.index) && !(await wentSince(page, h.c.text)) && { neverSeen: true }), [AT]: { seen: h.seen } });
+  const done = async (h) => ({ ...(any ? { matched: { index: h.index, ...h.c, ...(typeOf(h.c) && { type: typeOf(h.c) }) }, toasts: raised(page) } : {}), ...(h.c.gone && !seenOnce.has(h.index) && !(await wentSince(page, h.c.text, began)) && { neverSeen: true }), [AT]: { seen: h.seen } });
   let held = null; // the winner of the last poll, kept one poll while a lower-index gone on that poll confirms
   let late = false;
   for (let poll = 0; ; poll++) {
@@ -1018,4 +1032,4 @@ async function waitFor(scope, { text, gone = false, any, timeout = WAIT_MS, stop
   throw new SfUiError('TIMEOUT', `none of ${what.join(', ')} within ${timeout} ms`, { conditions: conds, timeout, toasts: raised(page), snapshot: await snapshot(scope) });
 }
 
-module.exports = { SECRET, lost, near, coverOver, click, hover, press, refuseTabKey, fill, within, openRich, richGroup, replaceText, boxValue, readBack, NUMBER, hostNumber, plainNumber, typeNumber, WAIT_MS, TOAST_TYPES, conditions, waitFor, toasts, armToasts, recordToasts, raised, mainOf, ariaOf, snapshot, marked, cut, DIALOG_MAX, resolve, rowsOf };
+module.exports = { SECRET, lost, near, coverOver, click, hover, press, refuseTabKey, fill, within, openRich, richGroup, replaceText, boxValue, readBack, NUMBER, hostNumber, plainNumber, typeNumber, WAIT_MS, TOAST_TYPES, conditions, waitFor, toasts, armToasts, forgetTexts, recordToasts, raised, mainOf, ariaOf, snapshot, marked, cut, DIALOG_MAX, resolve, rowsOf };

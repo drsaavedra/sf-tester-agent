@@ -10,7 +10,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
-const { session } = require('..');
+const { session, act } = require('..');
 const { auth, env, skip, localPage, startSession, endIfStarted } = require('./helpers');
 // endIfStarted: a start the test expects to fail is still ended if it resolves, so a regression cannot leave Chrome running.
 
@@ -26,6 +26,20 @@ test('a login marks the session once it has proved the user, and a failed one cl
   page.evaluate = async () => '005new';
   await session.loginAs(s, '005new');
   assert.equal(s.loggedInAs, '005new');
+});
+
+test('a text that only the page before a login showed is neverSeen after it', { timeout: 30_000 }, async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => ({ ok: true, text: async () => '<enableAdminLoginAsAnyUser>true</enableAdminLoginAsAnyUser>' }));
+  const page = await localPage(t);
+  await page.setContent('<main>Draft</main>');
+  await act.armToasts(page);
+  await page.evaluate(() => { document.querySelector('main').textContent = 'Home'; });
+  const gone = async () => (await act.waitFor(page, { text: 'Draft', gone: true, timeout: 1_000 })).neverSeen;
+  assert.equal(await gone(), undefined, 'control: the last action took it');
+  const own = { goto: async () => {}, waitForURL: async () => {}, waitForFunction: async () => {}, evaluate: async () => '005new' };
+  await session.loginAs({ instanceUrl: 'https://x', apiVersion: '60.0', orgId: '00D', page: Object.assign(page, own), context: JAR }, '005new');
+  for (const k of Object.keys(own)) delete page[k];
+  assert.equal(await gone(), true);
 });
 
 // No org: the key-prefix map discover reads record ids by is the last user's object list, so a new user gets none.

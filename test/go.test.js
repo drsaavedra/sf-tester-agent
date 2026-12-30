@@ -56,6 +56,7 @@ test('back with nowhere to go is an error; back inside a page waits for the page
   await call('sf_click', { name: 'Go inside' });
   const r = await call('sf_go', { to: 'back' }); // the page it leaves shows for 2.5 s more
   assert.deepEqual([r.url, /Home again/.test(r.snapshot), r.warning], ['http://org.test/lightning/page/home', true, undefined], JSON.stringify(r));
+  assert.equal((await call('sf_wait', { text: 'Record', gone: true })).neverSeen, true, 'only the page it left said it');
   await call('sf_click', { role: 'heading', name: 'Home again' });
   assert.match((await call('sf_go', { to: 'reload' })).snapshot, /Go inside/, 'reload loads the page again');
   await call('sf_go', { to: 'chatter' });

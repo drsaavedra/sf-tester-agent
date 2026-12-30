@@ -9,6 +9,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { session, act, modal, api, lwc, nav, AT } = require('..');
 const { auth, env, skip, record, probe, account, stamp, localPage, startSession } = require('./helpers');
+const windows = require('../src/window');
 
 test('act', { skip, timeout: 300_000 }, async (t) => {
   const s = await startSession(t, auth(env.org));
@@ -2769,6 +2770,30 @@ test('waitFor gone gives no neverSeen for a text the action before it took away'
   for (const text of ['Hidden words', 'Folded words', 'Draft kpt']) assert.equal(await gone(text), true, text);
   await act.click(page, { name: 'One' }).catch(() => {}); // the next action: the page had none of them before it
   assert.equal(await gone('Still here'), true, 'gone since an earlier action');
+});
+
+test('waitFor gone says neverSeen for a text that was only on the page before, or outside the part it reads', { timeout: 60_000 }, async (t) => {
+  const page = await localPage(t);
+  const html = `<main><p>Draft</p><c-one><p>Status: Draft</p></c-one><c-two></c-two><c-three></c-three><div role="dialog" aria-label="Edit"><p>Edit me</p></div><iframe srcdoc="<p>Framed words</p>"></iframe>
+    <button onclick="for (const e of document.querySelectorAll('p')) e.remove(); document.querySelector('c-two').shadowRoot.innerHTML = ''; document.querySelector('c-three').outerHTML = '<c-three>New</c-three>'">Save</button></main>
+    <script>document.querySelector('c-two').attachShadow({ mode: 'open' }).innerHTML = '<div><b>Shadow words</b></div>'; document.querySelector('c-three').innerHTML = 'Old three'</script>`;
+  await page.route('http://org.test/**', (r) => r.fulfill({ contentType: 'text/html', body: r.request().url().endsWith('/b') ? '<main>Record B</main>' : html }));
+  await page.goto('http://org.test/a');
+  const gone = async (scope, text) => (await act.waitFor(scope, { text, gone: true, timeout: 1_000 })).neverSeen;
+  await act.click(page, { name: 'Save' });
+  const [one, two, three, dialog] = ['c-one', 'c-two', 'c-three', '[role=dialog]'].map((x) => page.locator(x));
+  for (const [scope, text] of [[page, 'Draft'], [one, 'Draft'], [two, 'Shadow words'], [three, 'Old three'], [dialog, 'Edit me']]) assert.equal(await gone(scope, text), undefined, `${text} left the part read`);
+  for (const [scope, text] of [[two, 'Draft'], [dialog, 'Draft'], [one, 'Shadow words'], [page.frameLocator('iframe').locator('body'), 'Draft']]) assert.equal(await gone(scope, text), true, `${text} was elsewhere`);
+  await page.goto('http://org.test/a');
+  const found = await modal.find({ page }, { timeout: 2_000 });
+  await page.getByRole('button').evaluate((b) => { b.addEventListener('click', () => document.querySelector('[role=dialog]').remove()); });
+  await act.click(page, { name: 'Save' });
+  assert.deepEqual([await gone(found, 'Edit me'), await gone(found, 'Shadow words')], [undefined, true], 'the dialog closed with its own text only');
+  await page.goto('http://org.test/a');
+  await act.armToasts(page);
+  await page.title(); // the page has answered what it said
+  await windows.visit({ page }, 'http://org.test/b');
+  assert.equal(await gone(page, 'Draft'), true, 'only on the page before');
 });
 
 // No org: gone keeps its pass for text that never showed, and says so with neverSeen; text that left has none.

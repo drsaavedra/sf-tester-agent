@@ -211,6 +211,7 @@ async function load(s, go, timeout = 60_000) {
 // Opens an address in the first window: every tool that opens a page goes through here.
 async function visit(s, url, { timeout } = {}) {
   await home(s);
+  require('./act').forgetTexts(s.page); // what the page before said is no evidence on this one
   await load(s, (left) => s.page.goto(url, { timeout: left }), timeout);
 }
 
