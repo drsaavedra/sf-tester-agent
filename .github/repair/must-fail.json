@@ -1,0 +1,679 @@
+{
+  "about": "Routes that are false on the fixture org (test/fixture). A replay must report each one as failed, at the step and with the code that its fails names. A route here that passes means that a check got weaker. Judged by must-fail.js.",
+  "placeholders": {
+    "probeId": {
+      "about": "an SfUiProbe__c record Id",
+      "perRoute": true,
+      "create": {
+        "sobject": "SfUiProbe__c",
+        "fields": {
+          "Name": "{{probeName}}",
+          "Tags__c": "Alpha",
+          "Count__c": 1
+        }
+      }
+    },
+    "probeName": {
+      "about": "that probe's Name",
+      "value": "sfuicombo{{stamp}}n{{routeIndex}}",
+      "with": [
+        "probeId"
+      ]
+    },
+    "dynId": {
+      "about": "an SfUiDyn__c record Id",
+      "create": {
+        "sobject": "SfUiDyn__c",
+        "fields": {
+          "Name": "sf-ui must fail {{stamp}}"
+        }
+      }
+    }
+  },
+  "combinations": [
+    {
+      "id": "text-with-no-drag",
+      "component": "must-fail",
+      "container": "fixture org",
+      "interaction": "text-with-no-drag",
+      "task": "Nothing was dragged, so the component never says that Alpha was dropped.",
+      "needs": [],
+      "fails": {
+        "step": 1,
+        "tool": "sf_wait",
+        "code": "TIMEOUT"
+      },
+      "route": [
+        {
+          "tool": "sf_go",
+          "args": {
+            "to": "component",
+            "name": "c__sfUiDrag"
+          }
+        },
+        {
+          "tool": "sf_wait",
+          "args": {
+            "text": "Dropped Alpha on Done",
+            "timeoutMs": 10000
+          }
+        }
+      ],
+      "status": "tested"
+    },
+    {
+      "id": "text-gone-with-no-reload",
+      "component": "must-fail",
+      "container": "fixture org",
+      "interaction": "text-gone-with-no-reload",
+      "task": "The page was not loaded again, so the text is still there.",
+      "needs": [],
+      "fails": {
+        "step": 4,
+        "tool": "sf_wait",
+        "code": "TIMEOUT"
+      },
+      "route": [
+        {
+          "tool": "sf_go",
+          "args": {
+            "to": "component",
+            "name": "c__sfUiDrag"
+          }
+        },
+        {
+          "tool": "sf_drag",
+          "args": {
+            "text": "Alpha",
+            "to": {
+              "text": "Done"
+            }
+          }
+        },
+        {
+          "tool": "sf_wait",
+          "args": {
+            "text": "Dropped Alpha on Done",
+            "timeoutMs": 10000
+          }
+        },
+        {
+          "tool": "sf_wait",
+          "args": {
+            "text": "Alpha",
+            "timeoutMs": 30000
+          }
+        },
+        {
+          "tool": "sf_wait",
+          "args": {
+            "text": "Dropped Alpha on Done",
+            "gone": true,
+            "timeoutMs": 5000
+          }
+        }
+      ],
+      "status": "tested"
+    },
+    {
+      "id": "text-with-no-step-back",
+      "component": "must-fail",
+      "container": "fixture org",
+      "interaction": "text-with-no-step-back",
+      "task": "The tab is still open, and it does not show the name of the probe.",
+      "needs": [
+        "probeId",
+        "probeName"
+      ],
+      "fails": {
+        "step": 2,
+        "tool": "sf_wait",
+        "code": "TIMEOUT"
+      },
+      "route": [
+        {
+          "tool": "sf_open_record",
+          "args": {
+            "recordId": "{{probeId}}"
+          }
+        },
+        {
+          "tool": "sf_open_tab",
+          "args": {
+            "tab": "SfUi_Windows"
+          }
+        },
+        {
+          "tool": "sf_wait",
+          "args": {
+            "text": "{{probeName}}",
+            "timeoutMs": 30000
+          }
+        }
+      ],
+      "status": "tested"
+    },
+    {
+      "id": "text-with-no-new-window",
+      "component": "must-fail",
+      "container": "fixture org",
+      "interaction": "text-with-no-new-window",
+      "task": "No link was pressed, so no second page opened.",
+      "needs": [],
+      "fails": {
+        "step": 1,
+        "tool": "sf_wait",
+        "code": "TIMEOUT"
+      },
+      "route": [
+        {
+          "tool": "sf_open_tab",
+          "args": {
+            "tab": "SfUi_Windows"
+          }
+        },
+        {
+          "tool": "sf_wait",
+          "args": {
+            "text": "Second page",
+            "timeoutMs": 20000
+          }
+        }
+      ],
+      "status": "tested"
+    },
+    {
+      "id": "text-with-no-prompt-answer",
+      "component": "must-fail",
+      "container": "fixture org",
+      "interaction": "text-with-no-prompt-answer",
+      "task": "No answer was given, so the page never shows that the prompt took OK.",
+      "needs": [],
+      "fails": {
+        "step": 2,
+        "tool": "sf_wait",
+        "code": "TIMEOUT"
+      },
+      "route": [
+        {
+          "tool": "sf_open_tab",
+          "args": {
+            "tab": "SfUi_Windows"
+          }
+        },
+        {
+          "tool": "sf_click",
+          "args": {
+            "frame": "iframe[name^=vfFrameId]",
+            "name": "Ask confirm"
+          }
+        },
+        {
+          "tool": "sf_wait",
+          "args": {
+            "frame": "iframe[name^=vfFrameId]",
+            "text": "confirm true",
+            "timeoutMs": 5000
+          }
+        }
+      ],
+      "status": "tested"
+    },
+    {
+      "id": "field-wrong-value",
+      "component": "must-fail",
+      "container": "fixture org",
+      "interaction": "field-wrong-value",
+      "task": "The Count of the probe is 1, not 2.",
+      "needs": [
+        "probeId"
+      ],
+      "fails": {
+        "step": 0,
+        "tool": "sf_assert_field",
+        "code": "FIELD_VALUE_MISMATCH"
+      },
+      "route": [
+        {
+          "tool": "sf_assert_field",
+          "args": {
+            "recordId": "{{probeId}}",
+            "field": "Count__c",
+            "expected": 2,
+            "via": "both"
+          }
+        }
+      ],
+      "status": "tested"
+    },
+    {
+      "id": "api-wrong-value",
+      "component": "must-fail",
+      "container": "fixture org",
+      "interaction": "api-wrong-value",
+      "task": "The API gives the Count 1, not 2.",
+      "needs": [
+        "probeId"
+      ],
+      "fails": {
+        "step": 1,
+        "tool": "sf_api",
+        "code": "VALUE_MISMATCH"
+      },
+      "route": [
+        {
+          "tool": "sf_open_record",
+          "args": {
+            "recordId": "{{probeId}}"
+          }
+        },
+        {
+          "tool": "sf_api",
+          "args": {
+            "as": "user",
+            "path": "/ui-api/records/{{probeId}}?fields=SfUiProbe__c.Count__c",
+            "expect": {
+              "path": "fields.Count__c.value",
+              "equals": 2
+            }
+          }
+        }
+      ],
+      "status": "tested"
+    },
+    {
+      "id": "clipped-button-shows-whole",
+      "component": "must-fail",
+      "container": "fixture org",
+      "interaction": "clipped-button-shows-whole",
+      "task": "The button is twice as wide as the box that cuts it, so half of it shows.",
+      "needs": [
+        "probeId"
+      ],
+      "fails": {
+        "step": 0,
+        "tool": "sf_on_top",
+        "code": "MEASURE_MISMATCH"
+      },
+      "route": [
+        {
+          "tool": "sf_on_top",
+          "args": {
+            "recordId": "{{probeId}}",
+            "lwcApiName": "sfUiProbe",
+            "name": "Half clipped",
+            "expect": {
+              "path": "visible",
+              "value": 1
+            }
+          }
+        }
+      ],
+      "status": "tested"
+    },
+    {
+      "id": "wrong-button-count",
+      "component": "must-fail",
+      "container": "fixture org",
+      "interaction": "wrong-button-count",
+      "task": "The Edit dialog has one brand button, not two.",
+      "needs": [
+        "probeId"
+      ],
+      "fails": {
+        "step": 1,
+        "tool": "sf_measure",
+        "code": "MEASURE_MISMATCH"
+      },
+      "route": [
+        {
+          "tool": "sf_launch_action",
+          "args": {
+            "recordId": "{{probeId}}",
+            "apiName": "Edit"
+          }
+        },
+        {
+          "tool": "sf_measure",
+          "args": {
+            "inModal": true,
+            "selector": "button.slds-button_brand",
+            "expect": {
+              "path": "count",
+              "value": 2
+            }
+          }
+        }
+      ],
+      "status": "tested"
+    },
+    {
+      "id": "covered-control",
+      "component": "must-fail",
+      "container": "fixture org",
+      "interaction": "covered-control",
+      "task": "The dialog is over the button that opened it, so the mouse does not reach the button.",
+      "needs": [
+        "probeId"
+      ],
+      "fails": {
+        "step": 2,
+        "tool": "sf_hover",
+        "code": "TARGET_COVERED"
+      },
+      "route": [
+        {
+          "tool": "sf_click",
+          "args": {
+            "recordId": "{{probeId}}",
+            "lwcApiName": "sfUiInputs",
+            "name": "Open inputs dialog"
+          }
+        },
+        {
+          "tool": "sf_wait",
+          "args": {
+            "inModal": true,
+            "text": "SF UI Inputs",
+            "timeoutMs": 10000
+          }
+        },
+        {
+          "tool": "sf_hover",
+          "args": {
+            "selector": "c-sf-ui-inputs lightning-button button"
+          }
+        }
+      ],
+      "status": "tested"
+    },
+    {
+      "id": "covered-text",
+      "component": "must-fail",
+      "container": "fixture org",
+      "interaction": "covered-text",
+      "task": "The dialog is over the text, so a user does not see it.",
+      "needs": [
+        "probeId"
+      ],
+      "fails": {
+        "step": 2,
+        "tool": "sf_wait",
+        "code": "TEXT_COVERED"
+      },
+      "route": [
+        {
+          "tool": "sf_click",
+          "args": {
+            "recordId": "{{probeId}}",
+            "lwcApiName": "sfUiInputs",
+            "name": "Open inputs dialog"
+          }
+        },
+        {
+          "tool": "sf_wait",
+          "args": {
+            "inModal": true,
+            "text": "SF UI Inputs",
+            "timeoutMs": 10000
+          }
+        },
+        {
+          "tool": "sf_wait",
+          "args": {
+            "text": "Open inputs dialog",
+            "timeoutMs": 5000
+          }
+        }
+      ],
+      "status": "tested"
+    },
+    {
+      "id": "locked-field",
+      "component": "must-fail",
+      "container": "fixture org",
+      "interaction": "locked-field",
+      "task": "Detail takes no value while Kind, the field that controls it, is empty.",
+      "needs": [
+        "probeId"
+      ],
+      "fails": {
+        "step": 1,
+        "tool": "sf_set_fields",
+        "code": "FIELD_NOT_EDITABLE"
+      },
+      "route": [
+        {
+          "tool": "sf_edit_record",
+          "args": {
+            "recordId": "{{probeId}}",
+            "source": "pageLayout"
+          }
+        },
+        {
+          "tool": "sf_set_fields",
+          "args": {
+            "values": {
+              "Detail__c": "Saw"
+            }
+          }
+        }
+      ],
+      "status": "tested"
+    },
+    {
+      "id": "toast-with-no-press",
+      "component": "must-fail",
+      "container": "fixture org",
+      "interaction": "toast-with-no-press",
+      "task": "No button was pressed, so no toast shows.",
+      "needs": [],
+      "fails": {
+        "step": 1,
+        "tool": "sf_wait",
+        "code": "TIMEOUT"
+      },
+      "route": [
+        {
+          "tool": "sf_open_tab",
+          "args": {
+            "tab": "SF UI Inputs App"
+          }
+        },
+        {
+          "tool": "sf_wait",
+          "args": {
+            "any": [
+              {
+                "toast": "States toast"
+              }
+            ],
+            "timeoutMs": 5000
+          }
+        }
+      ],
+      "status": "tested"
+    },
+    {
+      "id": "field-not-on-page",
+      "component": "must-fail",
+      "container": "fixture org",
+      "interaction": "field-not-on-page",
+      "task": "The record page does not hold the field Hidden, which only the page layout has.",
+      "needs": [
+        "dynId"
+      ],
+      "fails": {
+        "step": 0,
+        "tool": "sf_assert_field",
+        "code": "FIELD_NOT_SHOWN"
+      },
+      "route": [
+        {
+          "tool": "sf_assert_field",
+          "args": {
+            "recordId": "{{dynId}}",
+            "field": "Hidden__c",
+            "expected": "x",
+            "via": "ui"
+          }
+        }
+      ],
+      "status": "tested"
+    },
+    {
+      "id": "row-said-gone",
+      "component": "must-fail",
+      "container": "fixture org",
+      "interaction": "row-said-gone",
+      "task": "The search finds the probe, so the list does not hold no row.",
+      "needs": [
+        "probeId",
+        "probeName"
+      ],
+      "fails": {
+        "step": 2,
+        "tool": "sf_list",
+        "code": "ROW_STILL_SHOWN"
+      },
+      "route": [
+        {
+          "tool": "sf_open_list",
+          "args": {
+            "objectApiName": "SfUiProbe__c",
+            "listView": "All"
+          }
+        },
+        {
+          "tool": "sf_list",
+          "args": {
+            "action": "search",
+            "text": "{{probeName}}"
+          }
+        },
+        {
+          "tool": "sf_list",
+          "args": {
+            "action": "search",
+            "text": "{{probeName}}",
+            "noRow": true
+          }
+        }
+      ],
+      "status": "tested"
+    },
+    {
+      "id": "list-edit-against-a-rule",
+      "component": "must-fail",
+      "container": "fixture org",
+      "interaction": "list-edit-against-a-rule",
+      "task": "A validation rule refuses a negative Count, so the list cannot save it.",
+      "needs": [
+        "probeId",
+        "probeName"
+      ],
+      "fails": {
+        "step": 4,
+        "tool": "sf_list",
+        "code": "NOT_SAVED"
+      },
+      "route": [
+        {
+          "tool": "sf_edit_record",
+          "args": {
+            "recordId": "{{probeId}}"
+          }
+        },
+        {
+          "tool": "sf_set_fields",
+          "args": {
+            "values": {
+              "Kind__c": "Fruit"
+            }
+          }
+        },
+        {
+          "tool": "sf_save",
+          "args": {}
+        },
+        {
+          "tool": "sf_open_list",
+          "args": {
+            "objectApiName": "SfUiProbe__c",
+            "listView": "Kanban_Probes"
+          }
+        },
+        {
+          "tool": "sf_list",
+          "args": {
+            "action": "edit",
+            "row": "{{probeName}}",
+            "column": "Count",
+            "value": -1
+          }
+        }
+      ],
+      "status": "tested"
+    },
+    {
+      "id": "save-against-a-rule",
+      "component": "must-fail",
+      "container": "fixture org",
+      "interaction": "save-against-a-rule",
+      "task": "A validation rule refuses a negative Count, so the form cannot save it.",
+      "needs": [
+        "probeId"
+      ],
+      "fails": {
+        "step": 2,
+        "tool": "sf_save",
+        "code": "SAVE_BLOCKED"
+      },
+      "route": [
+        {
+          "tool": "sf_edit_record",
+          "args": {
+            "recordId": "{{probeId}}",
+            "source": "pageLayout"
+          }
+        },
+        {
+          "tool": "sf_set_fields",
+          "args": {
+            "values": {
+              "Count__c": -1
+            }
+          }
+        },
+        {
+          "tool": "sf_save",
+          "args": {}
+        }
+      ],
+      "status": "tested"
+    },
+    {
+      "id": "access-that-is-not-there",
+      "component": "must-fail",
+      "container": "fixture org",
+      "interaction": "access-that-is-not-there",
+      "task": "A Standard User cannot delete a Case.",
+      "needs": [],
+      "fails": {
+        "step": 0,
+        "tool": "sf_verify_checks",
+        "code": "VERIFY_NOT_GREEN"
+      },
+      "route": [
+        {
+          "tool": "sf_verify_checks",
+          "args": {
+            "checksFile": "../../test/fixture/must-fail-checks.json"
+          }
+        }
+      ],
+      "status": "tested"
+    }
+  ],
+  "candidates": []
+}

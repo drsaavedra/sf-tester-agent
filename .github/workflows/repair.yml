@@ -1,0 +1,292 @@
+name: repair
+
+# An agent looks for the cause of a failed scheduled replay, and a fix of a tool becomes a pull request that a person merges.
+# docs/reference.md, "The repair loop", says what each job holds and why.
+#
+# Only a completed run starts it. GitHub: "The workflow started by the workflow_run event is able to access secrets and
+# write tokens, even if the previous workflow was not", so the first job's if lets only a scheduled run of main through.
+on:
+  workflow_run:
+    workflows: [validation]
+    types: [completed]
+    branches: [main]
+
+# Each job asks for its own.
+permissions: {}
+
+concurrency:
+  group: repair
+  cancel-in-progress: false
+
+# Named, bash stops at a failure inside a pipe too; the default shell does not.
+defaults:
+  run:
+    shell: bash
+
+env:
+  # The same Node as validation.yml's NODE_VERSION; change both together.
+  NODE_VERSION: 24.x
+
+jobs:
+  # No secret. The report and the log of the failed run, and the routes that failed in it.
+  evidence:
+    # branches: takes a fork's branch named main too, so the event, the repository and the file are checked here.
+    # startsWith: GitHub can put @ and the branch after the path.
+    if: >-
+      github.event.workflow_run.conclusion == 'failure'
+      && github.event.workflow_run.event == 'schedule'
+      && github.event.workflow_run.head_branch == 'main'
+      && github.event.workflow_run.head_repository.full_name == github.repository
+      && startsWith(github.event.workflow_run.path, '.github/workflows/validation.yml')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      only: ${{ steps.read.outputs.only }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Read the failed run
+        id: read
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ github.event.workflow_run.id }}
+        run: |
+          open=$(gh api "repos/$GH_REPO/pulls?state=open&per_page=100" --jq '[.[] | select(.head.repo.full_name == env.GH_REPO and (.head.ref | startswith("repair/")))] | length')
+          if [ "$open" != 0 ]; then echo "A repair pull request is open. Merge or close it first." | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          mkdir evidence
+          gh run download "$RUN" --name replay-report --dir evidence || echo "The run kept no replay report"
+          gh run view "$RUN" --log-failed | tail -n 3000 > evidence/log.txt
+          node .github/repair/failed-routes.js evidence/replay.xml | tee evidence/only.txt
+          if [ ! -s evidence/only.txt ]; then echo "No route failed in run $RUN, so there is nothing for the agent. Read its log." | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          echo "only=$(cat evidence/only.txt)" >> "$GITHUB_OUTPUT"
+      - name: Keep the evidence
+        if: steps.read.outputs.only != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: evidence
+          path: evidence
+
+  # The org login and the model key, and a token that can only read. The agent can run code here, so nothing in this job
+  # can write to the repository, and its two files are data to the jobs after it.
+  agent:
+    needs: evidence
+    if: needs.evidence.outputs.only != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    permissions:
+      contents: read
+    # The environment holds ANTHROPIC_API_KEY and allows main only.
+    environment: repair
+    concurrency:
+      group: validation-org
+      cancel-in-progress: false
+    outputs:
+      patch: ${{ steps.say.outputs.patch }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: evidence
+          path: ${{ runner.temp }}/evidence
+      - name: Install dependencies, the Salesforce CLI and Claude Code
+        run: |
+          npm ci
+          npm install --global @salesforce/cli@2.154.4 @anthropic-ai/claude-code@2.1.358
+      - name: Log in to the validation org
+        env:
+          AUTH_URL: ${{ secrets.SF_TESTER_VALIDATION_AUTH_URL }}
+        run: .github/login-org.sh sf-tester-validation
+      # --bare: no hook, skill, MCP server or CLAUDE.md. dontAsk: a call that is not allowed here is denied, not asked. A read
+      # needs no rule in the workspace and in the evidence, and a write is judged by the Edit rule.
+      # The scrub takes the key out of the environment of the commands the agent runs. All this narrows the agent and does not
+      # hold it: code it runs can get at the key and the login. The job's token and the key's spend limit are the bounds.
+      - name: Let the agent look for the cause
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: 1
+          EVIDENCE: ${{ runner.temp }}/evidence
+        timeout-minutes: 120
+        run: |
+          { cat .github/repair/prompt.md; printf '\nThe evidence folder: %s\n' "$EVIDENCE"; } > "$RUNNER_TEMP/prompt.md"
+          claude --bare -p --model opus --max-turns 200 --max-budget-usd 25 \
+            --permission-mode dontAsk --tools 'Bash,Read,Edit,Write' --add-dir "$EVIDENCE" \
+            --allowedTools "Edit(/$GITHUB_WORKSPACE/**)" 'Bash(node src/cli.js replay *)' 'Bash(node --test *)' 'Bash(git log *)' 'Bash(git show *)' 'Bash(git diff *)' 'Bash(git blame *)' 'Bash(git status *)' 'Bash(grep *)' 'Bash(ls *)' \
+            < "$RUNNER_TEMP/prompt.md"
+      # No secret here, and the repository of a new clone: the agent can have left a hook or a setting in its .git or its home,
+      # which git would run. It can also have set variables for the later steps: these three close the ways found.
+      - name: Pack the change and the note
+        id: pack
+        if: ${{ !cancelled() }}
+        env:
+          GIT_CONFIG_GLOBAL: /dev/null
+          GIT_CONFIG_NOSYSTEM: 1
+          GIT_CONFIG_COUNT: 0
+          XDG_CONFIG_HOME: /dev/null
+          BASH_ENV: ''
+        run: |
+          out=$RUNNER_TEMP/repair; clean=$RUNNER_TEMP/clean
+          rm -rf "$out" "$clean"; mkdir "$out"; cd "$GITHUB_WORKSPACE"
+          git clone --quiet --no-checkout "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$clean"
+          if [ -f repair-note.md ]; then cat repair-note.md > "$out/note.md"; rm repair-note.md; else echo "The agent wrote no note." > "$out/note.md"; fi
+          export GIT_DIR="$clean/.git" GIT_WORK_TREE="$GITHUB_WORKSPACE"
+          git read-tree "$GITHUB_SHA"; git add -A
+          git diff --cached --binary --no-ext-diff --no-textconv "$GITHUB_SHA" > "$out/repair.patch"
+          git show "$GITHUB_SHA:.github/repair/leaks.js" > "$RUNNER_TEMP/leaks.js"
+      # The secrets are what it looks for. Code that the agent left on this machine can still read them, as in its own step.
+      - name: Take the secrets out, or stop
+        id: scan
+        if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
+        env:
+          BASH_ENV: ''
+          SECRETS: |
+            ${{ secrets.SF_TESTER_VALIDATION_AUTH_URL }}
+            ${{ secrets.ANTHROPIC_API_KEY }}
+        run: node "$RUNNER_TEMP/leaks.js" "$RUNNER_TEMP/repair/note.md" "$RUNNER_TEMP/repair/repair.patch"
+      - name: Say what the agent found
+        id: say
+        if: ${{ !cancelled() && steps.scan.outcome == 'success' }}
+        run: |
+          head -c 50000 "$RUNNER_TEMP/repair/note.md" >> "$GITHUB_STEP_SUMMARY"
+          if [ -s "$RUNNER_TEMP/repair/repair.patch" ]; then echo "patch=true" >> "$GITHUB_OUTPUT"; else echo "No code change." >> "$GITHUB_STEP_SUMMARY"; fi
+      - name: Hand over the change and the note
+        if: ${{ !cancelled() && steps.scan.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: repair
+          path: |
+            ${{ runner.temp }}/repair/note.md
+            ${{ runner.temp }}/repair/repair.patch
+
+  # No secret. The base's gate over the patch, then the unit tests; code of the repair runs here for the first time.
+  gate:
+    needs: agent
+    if: needs.agent.outputs.patch == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    outputs:
+      head: ${{ steps.gate.outputs.head }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: repair
+          path: ${{ runner.temp }}/repair
+      - name: Refuse a change of what a check expects
+        id: gate
+        run: |
+          head=$(.github/repair/apply.sh "$RUNNER_TEMP/repair/repair.patch" "$RUNNER_TEMP/repaired")
+          node .github/repair/gate.js "$GITHUB_SHA" "$head" | tee gate.txt || { rc=$?; { echo '```'; head -c 50000 gate.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; exit "$rc"; }
+          echo "head=$head" >> "$GITHUB_OUTPUT"
+      - name: Test the repair with the base's tests
+        run: |
+          (cd "$RUNNER_TEMP/repaired" && npm ci)
+          .github/repair/tests.sh "$RUNNER_TEMP/repaired" "$GITHUB_SHA"
+
+  # The org login only. The failed routes must still fail without the repair and pass with it, and the must-fail routes must
+  # still fail. Only the server is the repair's: the replay that asks it and judges it is the base's.
+  replay:
+    needs: [evidence, gate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    permissions:
+      contents: read
+    concurrency:
+      group: validation-org
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: repair
+          path: ${{ runner.temp }}/repair
+      - name: Install the repair and the Salesforce CLI
+        run: |
+          .github/repair/apply.sh "$RUNNER_TEMP/repair/repair.patch" "$RUNNER_TEMP/repaired"
+          npm ci
+          (cd "$RUNNER_TEMP/repaired" && npm ci)
+          npm install --global @salesforce/cli@2.154.4
+      - name: Log in to the validation org
+        env:
+          AUTH_URL: ${{ secrets.SF_TESTER_VALIDATION_AUTH_URL }}
+        run: .github/login-org.sh sf-tester-validation
+      - name: Replay the routes that failed, without the repair and with it
+        env:
+          ONLY: ${{ needs.evidence.outputs.only }}
+        run: node .github/repair/replay.js --org sf-tester-validation --src "$RUNNER_TEMP/repaired" --only "$ONLY"
+      - name: Replay the routes that must fail, with the repair
+        run: node .github/repair/must-fail.js --org sf-tester-validation --src "$RUNNER_TEMP/repaired"
+
+  # The only job that can write, so it has no secret and runs no code of the repair: it applies the patch and pushes it.
+  raise:
+    needs: [gate, replay]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      pr: ${{ steps.raise.outputs.pr }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: repair
+          path: ${{ runner.temp }}/repair
+      - name: Raise the pull request
+        id: raise
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GATED: ${{ needs.gate.outputs.head }}
+          BRANCH: repair/run-${{ github.event.workflow_run.id }}
+          FAILED: ${{ github.event.workflow_run.html_url }}
+        run: |
+          head=$(.github/repair/apply.sh "$RUNNER_TEMP/repair/repair.patch" "$RUNNER_TEMP/repaired")
+          if [ "$head" != "$GATED" ]; then echo "The commit is $head, and the gate passed $GATED"; exit 1; fi
+          git push origin "$head:refs/heads/$BRANCH"
+          # As a code block, so that a name or an issue in the agent's note calls nobody and closes nothing.
+          { printf 'An agent wrote this repair for the failed run %s. The gate, the unit tests, the failed routes and the must-fail routes passed. A person reviews and merges it. Its note:\n\n' "$FAILED"; tr -d '\r' < "$RUNNER_TEMP/repair/note.md" | sed 's/^/    /' | awk '(n += length($0) + 1) <= 50000'; } > "$RUNNER_TEMP/body.md"
+          url=$(gh pr create --base main --head "$BRANCH" --title 'Repair a failed route replay' --body-file "$RUNNER_TEMP/body.md")
+          echo "$url" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "pr=${url##*/}" >> "$GITHUB_OUTPUT"
+
+  # The runs of a pull request that the GITHUB_TOKEN opened wait for a person's approval, so its gate is called here, and
+  # not left to its own event.
+  pull-request-gate:
+    needs: raise
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write
+    uses: ./.github/workflows/repair-gate.yml
+    with:
+      pr: ${{ needs.raise.outputs.pr }}

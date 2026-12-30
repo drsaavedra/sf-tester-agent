@@ -1,0 +1,55 @@
+name: repair-gate
+
+# The gate over a repair pull request, as the status repair-gate on its last commit. repair.yml calls it for the pull
+# request it raised, a later push starts it, and a person runs it by hand after an approving review.
+# It never checks out, installs or runs the pull request: main's gate.js reads its commits as data.
+on:
+  workflow_call:
+    inputs:
+      pr:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: The number of the repair pull request
+        required: true
+        type: string
+  # This event takes the workflow file of the base branch, so a pull request cannot change its own gate.
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  gate:
+    if: >-
+      github.event_name != 'pull_request_target'
+      || (github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'repair/'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Gate the pull request's last commit
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr || github.event.pull_request.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          case "$PR" in ''|*[!0-9]*) echo "Not a pull request number"; exit 1;; esac
+          git fetch --quiet --no-tags "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "refs/pull/$PR/head"
+          head=$(git rev-parse FETCH_HEAD)
+          rc=0; node .github/repair/gate.js HEAD "$head" --pr "$PR" || rc=$?
+          case $rc in 0) state=success;; 1) state=failure;; *) state=error;; esac
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$head" -f state="$state" -f context=repair-gate -f description='Does the repair change what a check expects?' -f target_url="$RUN_URL" > /dev/null
+          exit "$rc"
