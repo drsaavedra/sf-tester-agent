@@ -2864,6 +2864,16 @@ test('waitFor gone says neverSeen for a text that was only on the page before, o
   assert.equal(await gone(page, 'Draft'), true, 'only on the page before');
 });
 
+test('waitFor gone in a standard component gives no neverSeen for a text the action before it took away', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  for (const tag of ['lst-related-list', 'runtime_sales_path-assistant', 'c-one']) {
+    await page.setContent(`<main><${tag}><p>Draft</p></${tag}><button onclick="document.querySelector('p').remove()">Save</button></main>`);
+    await act.click(page, { name: 'Save' });
+    const gone = async (text) => (await act.waitFor(page.locator(tag), { text, gone: true, timeout: 1_000 })).neverSeen;
+    assert.deepEqual([await gone('Draft'), await gone('Typo')], [undefined, true], tag);
+  }
+});
+
 // No org: gone keeps its pass for text that never showed, and says so with neverSeen; text that left has none.
 test('waitFor gone marks neverSeen when the text was at no time on the page, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);

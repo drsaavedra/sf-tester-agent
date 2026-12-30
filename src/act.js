@@ -349,14 +349,16 @@ const shownText = (platform) => {
   }
   return said;
 };
+const standard = () => `^${require('./lwc').PLATFORM}-`; // the tags of the components that have no entry of their own
 // One entry a frame: { frame, body, dialog, and each component's tag }.
-const saidIn = (page) => Promise.all((page.frames?.() ?? []).map(async (frame) => ({ frame, ...await inTime(frame.evaluate(shownText, `^${require('./lwc').PLATFORM}-`).catch(() => ({})), 2_000, {}) })));
+const saidIn = (page) => Promise.all((page.frames?.() ?? []).map(async (frame) => ({ frame, ...await inTime(frame.evaluate(shownText, standard()).catch(() => ({})), 2_000, {}) })));
 // Whether the last action, or what came since, took a copy of the text off the part that the wait reads.
 async function wentSince(page, text, scope) {
   // A part drawn anew is still that part, so it is known by its kind. One that left took its text along: the whole page tells.
   if (!texts.has(page)) return false;
   const el = scope === page || scope.mark ? null : await scope.elementHandle({ timeout: 250 }).catch(() => null);
-  const part = scope.mark ? 'dialog' : await el?.evaluate((n) => (n.matches('dialog, [role=dialog], [role=alertdialog]') ? 'dialog' : /^body$|-/.test(n.localName) && n.localName)).catch(() => null);
+  const kind = scope.mark ? 'dialog' : await el?.evaluate((n) => (n.matches('dialog, [role=dialog], [role=alertdialog]') ? 'dialog' : /^body$|-/.test(n.localName) && n.localName)).catch(() => null);
+  const part = kind && !new RegExp(standard()).test(kind) && kind; // a standard component has no entry: the whole page tells
   const frame = part === 'body' && await el.ownerFrame();
   const copies = (said) => norm(said.filter((x) => !frame || x.frame === frame).map((x) => x[part || 'body'] ?? '').join('\n')).split(norm(text)).length;
   const [before, now] = await Promise.all([texts.get(page) ?? [], saidIn(page)]);
