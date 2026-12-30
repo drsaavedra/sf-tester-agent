@@ -365,20 +365,22 @@ async function click(scope, { name, role = 'button', text, row, partRow, column,
     if (!err) break;
     if (tries > 1 || !/not attached/i.test(err.message)) throw err;
   }
-  // An SLDS checkbox or radio wide enough to be its own target can still lie under the box its label draws, which is
+  // An SLDS checkbox or radio wide enough to be its own target can still lie under the box its label or Aura draws, which is
   // what a user clicks: under says so, and the press goes there. Any other layer over it still refuses the click, so this
   // is the last read before the press.
   const { under, ...before } = await el.evaluate((e) => {
     e.__sfUiClicked = false;
     e.__sfUiReleased = false; // a release the element saw: a handler that stops the click is no miss
-    const labels = [...(e.labels || [])]; // a component can take the press on the label and pass none to the input
-    for (const n of [e, ...labels]) {
+    const box = e.nextElementSibling; // Aura draws the box beside a 1 px input, with no label over the two
+    // A component can take the press on what it draws and pass none to the input.
+    const drawn = [...(e.labels || []), ...(box && /(^|\s)slds-(checkbox|radio)(--|_)faux(\s|$)/.test(box.className) ? [box] : [])];
+    for (const n of [e, ...drawn]) {
       n.addEventListener('click', () => { e.__sfUiClicked = true; }, { once: true, capture: true });
       n.addEventListener('mouseup', () => { e.__sfUiReleased = true; }, { once: true, capture: true });
     }
     const r = e.getBoundingClientRect();
     const hit = e.localName === 'input' && /^(checkbox|radio)$/.test(e.type) && !e.matches(':disabled, [aria-disabled=true]') && e.getRootNode().elementFromPoint?.(r.x + r.width / 2, r.y + r.height / 2);
-    return { x: r.x, y: r.y, width: r.width, height: r.height, under: !!hit && hit !== e && labels.some((l) => l.contains(hit)) };
+    return { x: r.x, y: r.y, width: r.width, height: r.height, under: !!hit && hit !== e && drawn.some((l) => l.contains(hit)) };
   });
   // force: at its centre, whatever takes the press there. Playwright waits for the control to be enabled.
   const tap = (opts) => target.click({ timeout, force: under, ...opts }).catch(async (e) => {

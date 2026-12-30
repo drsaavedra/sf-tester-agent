@@ -786,6 +786,19 @@ test('a dialog replaced after its target was found, or while its header loads, i
   });
 });
 
+test('a 1 px checkbox with its drawn box beside it and no label is clicked there, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  // As the Recycle Bin and the Add Products picker draw one.
+  const html = (cls, on = '') => `<div style="position:relative;width:24px;height:24px" onclick="${on}"><input id="c" type="checkbox" aria-label="Select item 1" style="position:absolute;width:1px;height:1px;margin:0">
+    <span class="${cls}" style="position:relative;z-index:1;display:block;width:24px;height:24px" onclick="document.getElementById('c').checked ^= 1"></span></div>`;
+  await page.setContent(html('slds-checkbox--faux slds-checkbox_faux'));
+  await act.click(page, { role: 'checkbox', name: 'Select item 1', timeout: 1_500 });
+  assert.equal(await page.locator('#c').isChecked(), true);
+  await page.setContent(html('spinner'));
+  await assert.rejects(act.click(page, { role: 'checkbox', name: 'Select item 1', timeout: 1_000 }), { name: 'TimeoutError' });
+  assert.equal(await page.locator('#c').isChecked(), false);
+});
+
 test('a checkbox under the box its own label draws is clicked there, and one under another layer is refused, no org', { timeout: 30_000 }, async (t) => {
   const { localPage } = require('./helpers');
   const page = await localPage(t);
