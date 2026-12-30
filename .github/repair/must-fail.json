@@ -19,6 +19,15 @@
       "with": [
         "probeId"
       ]
+    },
+    "dynId": {
+      "about": "an SfUiDyn__c record Id",
+      "create": {
+        "sobject": "SfUiDyn__c",
+        "fields": {
+          "Name": "sf-ui must fail {{stamp}}"
+        }
+      }
     }
   },
   "combinations": [
@@ -447,6 +456,219 @@
             "values": {
               "Detail__c": "Saw"
             }
+          }
+        }
+      ],
+      "status": "tested"
+    },
+    {
+      "id": "toast-with-no-press",
+      "component": "must-fail",
+      "container": "fixture org",
+      "interaction": "toast-with-no-press",
+      "task": "No button was pressed, so no toast shows.",
+      "needs": [],
+      "fails": {
+        "step": 1,
+        "tool": "sf_wait",
+        "code": "TIMEOUT"
+      },
+      "route": [
+        {
+          "tool": "sf_open_tab",
+          "args": {
+            "tab": "SF UI Inputs App"
+          }
+        },
+        {
+          "tool": "sf_wait",
+          "args": {
+            "any": [
+              {
+                "toast": "States toast"
+              }
+            ],
+            "timeoutMs": 5000
+          }
+        }
+      ],
+      "status": "tested"
+    },
+    {
+      "id": "field-not-on-page",
+      "component": "must-fail",
+      "container": "fixture org",
+      "interaction": "field-not-on-page",
+      "task": "The record page does not hold the field Hidden, which only the page layout has.",
+      "needs": [
+        "dynId"
+      ],
+      "fails": {
+        "step": 0,
+        "tool": "sf_assert_field",
+        "code": "FIELD_NOT_SHOWN"
+      },
+      "route": [
+        {
+          "tool": "sf_assert_field",
+          "args": {
+            "recordId": "{{dynId}}",
+            "field": "Hidden__c",
+            "expected": "x",
+            "via": "ui"
+          }
+        }
+      ],
+      "status": "tested"
+    },
+    {
+      "id": "row-said-gone",
+      "component": "must-fail",
+      "container": "fixture org",
+      "interaction": "row-said-gone",
+      "task": "The search finds the probe, so the list does not hold no row.",
+      "needs": [
+        "probeId",
+        "probeName"
+      ],
+      "fails": {
+        "step": 2,
+        "tool": "sf_list",
+        "code": "ROW_STILL_SHOWN"
+      },
+      "route": [
+        {
+          "tool": "sf_open_list",
+          "args": {
+            "objectApiName": "SfUiProbe__c",
+            "listView": "All"
+          }
+        },
+        {
+          "tool": "sf_list",
+          "args": {
+            "action": "search",
+            "text": "{{probeName}}"
+          }
+        },
+        {
+          "tool": "sf_list",
+          "args": {
+            "action": "search",
+            "text": "{{probeName}}",
+            "noRow": true
+          }
+        }
+      ],
+      "status": "tested"
+    },
+    {
+      "id": "list-edit-against-a-rule",
+      "component": "must-fail",
+      "container": "fixture org",
+      "interaction": "list-edit-against-a-rule",
+      "task": "A validation rule refuses a negative Count, so the list cannot save it.",
+      "needs": [
+        "probeId",
+        "probeName"
+      ],
+      "fails": {
+        "step": 4,
+        "tool": "sf_list",
+        "code": "NOT_SAVED"
+      },
+      "route": [
+        {
+          "tool": "sf_edit_record",
+          "args": {
+            "recordId": "{{probeId}}"
+          }
+        },
+        {
+          "tool": "sf_set_fields",
+          "args": {
+            "values": {
+              "Kind__c": "Fruit"
+            }
+          }
+        },
+        {
+          "tool": "sf_save",
+          "args": {}
+        },
+        {
+          "tool": "sf_open_list",
+          "args": {
+            "objectApiName": "SfUiProbe__c",
+            "listView": "Kanban_Probes"
+          }
+        },
+        {
+          "tool": "sf_list",
+          "args": {
+            "action": "edit",
+            "row": "{{probeName}}",
+            "column": "Count",
+            "value": -1
+          }
+        }
+      ],
+      "status": "tested"
+    },
+    {
+      "id": "save-against-a-rule",
+      "component": "must-fail",
+      "container": "fixture org",
+      "interaction": "save-against-a-rule",
+      "task": "A validation rule refuses a negative Count, so the form cannot save it.",
+      "needs": [
+        "probeId"
+      ],
+      "fails": {
+        "step": 2,
+        "tool": "sf_save",
+        "code": "SAVE_BLOCKED"
+      },
+      "route": [
+        {
+          "tool": "sf_edit_record",
+          "args": {
+            "recordId": "{{probeId}}",
+            "source": "pageLayout"
+          }
+        },
+        {
+          "tool": "sf_set_fields",
+          "args": {
+            "values": {
+              "Count__c": -1
+            }
+          }
+        },
+        {
+          "tool": "sf_save",
+          "args": {}
+        }
+      ],
+      "status": "tested"
+    },
+    {
+      "id": "access-that-is-not-there",
+      "component": "must-fail",
+      "container": "fixture org",
+      "interaction": "access-that-is-not-there",
+      "task": "A Standard User cannot delete a Case.",
+      "needs": [],
+      "fails": {
+        "step": 0,
+        "tool": "sf_verify_checks",
+        "code": "VERIFY_NOT_GREEN"
+      },
+      "route": [
+        {
+          "tool": "sf_verify_checks",
+          "args": {
+            "checksFile": "../../test/fixture/must-fail-checks.json"
           }
         }
       ],

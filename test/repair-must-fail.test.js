@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { replay, junit, order } = require('../src/replay');
+const { FAIL } = require('../src/checks');
 const { NOT_A_STEP } = require('../src/tool-limits');
 const { judge, main } = require('../.github/repair/must-fail');
 const again = require('../.github/repair/replay');
@@ -41,7 +42,6 @@ const said = (xml) => { const out = []; return [judge(xml, routes, (l) => out.pu
 test('each route names the step, the tool and the code it must fail with, and a replay can fill it', () => {
   assert.ok(routes.length >= 10, `${routes.length} routes`);
   assert.equal(new Set(routes.map((r) => r.id)).size, routes.length);
-  assert.ok(new Set(routes.map((r) => r.fails.tool)).size >= 6, 'over different tools');
   for (const r of routes) {
     assert.equal(r.route[r.fails.step]?.tool, r.fails.tool, r.id);
     assert.equal(r.fails.step, r.route.length - 1, `${r.id}: what must fail is its last step`);
@@ -50,6 +50,17 @@ test('each route names the step, the tool and the code it must fail with, and a 
     order(placeholders, r.needs);
     for (const [, name] of JSON.stringify(r.route).matchAll(/\{\{(\w+)\}\}/g)) assert.ok(r.needs.includes(name), `${r.id} uses ${name}`);
   }
+});
+
+test('each tool that checks has a route that it must fail, and so has each way a field or a wait fails', () => {
+  const at = (tool, code) => routes.some((r) => r.fails.tool === tool && (!code || r.fails.code === code));
+  // A route also fails on a save that did not hold and on an access check that is not true.
+  const tools = [...Object.keys(FAIL), 'sf_save', 'sf_verify_checks'];
+  assert.deepEqual(tools.filter((x) => !at(x)), [], `of ${tools.length} tools`);
+  for (const [tool, code] of [...FAIL.sf_assert_field.map((x) => ['sf_assert_field', x]), ...FAIL.sf_wait.map((x) => ['sf_wait', x])]) assert.ok(at(tool, code), `${tool} ${code}`);
+  assert.ok(routes.some((r) => r.fails.tool === 'sf_wait' && r.route.at(-1).args.any), 'sf_wait with any');
+  const { checksFile } = routes.find((r) => r.fails.tool === 'sf_verify_checks').route.at(-1).args;
+  assert.ok(fs.existsSync(path.resolve(path.dirname(FILE), checksFile)), checksFile);
 });
 
 test('all fail as they must: 0', async () => {
