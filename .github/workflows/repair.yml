@@ -200,11 +200,12 @@ jobs:
           (cd "$RUNNER_TEMP/repaired" && npm ci)
           .github/repair/tests.sh "$RUNNER_TEMP/repaired" "$GITHUB_SHA"
 
-  # The org login only. The failed routes must pass with the repair, and the must-fail routes must still fail.
+  # The org login only. The failed routes must still fail without the repair and pass with it, and the must-fail routes must
+  # still fail. Only the server is the repair's: the replay that asks it and judges it is the base's.
   replay:
     needs: [evidence, gate]
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 150
     permissions:
       contents: read
     concurrency:
@@ -225,16 +226,17 @@ jobs:
       - name: Install the repair and the Salesforce CLI
         run: |
           .github/repair/apply.sh "$RUNNER_TEMP/repair/repair.patch" "$RUNNER_TEMP/repaired"
+          npm ci
           (cd "$RUNNER_TEMP/repaired" && npm ci)
           npm install --global @salesforce/cli@2.154.4
       - name: Log in to the validation org
         env:
           AUTH_URL: ${{ secrets.SF_TESTER_VALIDATION_AUTH_URL }}
         run: .github/login-org.sh sf-tester-validation
-      - name: Replay the routes that failed, with the repair
+      - name: Replay the routes that failed, without the repair and with it
         env:
           ONLY: ${{ needs.evidence.outputs.only }}
-        run: node "$RUNNER_TEMP/repaired/src/cli.js" replay --org sf-tester-validation --app LightningSales --catalogue src/combinations.json --only "$ONLY"
+        run: node .github/repair/replay.js --org sf-tester-validation --src "$RUNNER_TEMP/repaired" --only "$ONLY"
       - name: Replay the routes that must fail, with the repair
         run: node .github/repair/must-fail.js --org sf-tester-validation --src "$RUNNER_TEMP/repaired"
 
