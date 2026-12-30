@@ -50,7 +50,9 @@ saved route keeps the run as it happened, dead ends included. Each record litera
 every record Id, and the Name or an autonumber of a record the run created. The name is the object's API name in lower
 camel case without its namespace or `__c`, then `Id`, `Name` or the field (`squawkId`, `squawkName`, `squawkSquawkID`). A
 second record of the same object gets `2` (`squawk2Id`), an Id whose object cannot be read gets `record1Id`, and a name
-that the catalogue already holds with another value gets `_` and the 6-character hash of the route id. The route's
+that the catalogue already holds with another value gets `_` and the 6-character hash of the route id. A password that a step
+typed is not kept: its placeholder is `password_` and the label of the box, with that hash for a second password, or for a name
+that the catalogue already holds, and its entry has no value. The route's
 `needs` lists them, the catalogue's `placeholders` gets an entry for each, with an `about` and the saved `value`, so a
 replay on the same org uses the same records, and `end` returns them as `placeholders`. On another org, give each its value with
 `--values`, or change its entry to one that makes a record. The route starts with the last passing `sf_verify_checks` call of the session that has no

@@ -2305,6 +2305,29 @@ test('end save: a password that a step typed is a placeholder with no value, in 
   assert.match(fs.readFileSync(file, 'utf8'), /hunter2/);
 });
 
+test('end save: a placeholder holds one password of one box, and never one the catalogue holds', { timeout: 30_000 }, async (t) => {
+  const { call, file } = await serve(t);
+  const typed = (name, value) => ['sf_fill', { name, value }];
+  const kept = async (title, fills) => {
+    assert.equal((await run(call, title, 'PASS', [open, ...fills, ['sf_api', check]])).body.route.saved, true);
+    const { candidates, placeholders } = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const { route, needs } = candidates.at(-1);
+    const names = route.slice(1, -1).map((x) => x.args.value.slice(2, -2));
+    assert.deepEqual([...needs].sort(), [...new Set(names)].sort());
+    return { names, about: names.map((n) => placeholders[n].about.match(/"(.*)"/)[1]) };
+  };
+  const [first, again, right] = (await kept('Wrong then right', [typed('Pass', 'wrong'), typed('Pass', 'wrong'), typed('Pass', 'right')])).names;
+  assert.equal(first, 'password_Pass');
+  assert.equal(again, first, 'control: the same password in the same box');
+  assert.notEqual(right, first, 'another password in that box');
+  const signs = await kept('Two labels', [typed('密码 pass', 'one'), typed('口令 pass', 'one')]);
+  assert.notEqual(signs.names[0], signs.names[1], 'two boxes whose labels give one name');
+  assert.deepEqual(signs.about, ['密码 pass', '口令 pass']);
+  const other = await kept('Another site', [typed('Pass', 'wrong')]);
+  assert.notEqual(other.names[0], first, 'a value given for the first route is not typed in this one');
+  assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /"(wrong|right|one)"/);
+});
+
 test('end save: under auto, a route whose Name read failed stays a candidate and says unread', { timeout: 30_000 }, async (t) => {
   for (const [fails, promoted] of [['1', false], ['', true]]) {
     const { call, file } = await serve(t, { env: { ...made([{ Id: LIT, Name: 'SQ00000001', made: 'after' }]), STUB_QUERY_FAILS: fails, SF_TESTER_PROMOTE: 'auto' } });

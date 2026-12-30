@@ -6,7 +6,7 @@
 const { AsyncLocalStorage } = require('node:async_hooks');
 const { dirname, isAbsolute, join, resolve } = require('node:path');
 const { existsSync, statSync } = require('node:fs');
-const { createHash } = require('node:crypto');
+const { createHash, randomBytes } = require('node:crypto');
 const { McpServer } = require('@modelcontextprotocol/sdk/server/mcp.js');
 const { StdioServerTransport } = require('@modelcontextprotocol/sdk/server/stdio.js');
 const { z } = require('zod');
@@ -105,6 +105,7 @@ const handlers = new Map();
 // A result's image rides beside its JSON as MCP image content, so nothing is written to disk for it.
 const IMAGE = Symbol('image');
 const SECRET = Symbol('secret'); // on the result of a fill in a password box
+const SALT = randomBytes(16); // two passwords of a run are told apart by a hash that no other run can compare
 // A call's milliseconds per stage, for its timings: mark(stage) closes the stage that ran since the last mark.
 // performance.now, not Date.now: a clock correction during a call would give a negative or stretched stage.
 const stopwatch = () => {
@@ -235,7 +236,7 @@ const captured = (name, run) => async (args, extra = {}) => {
     // What it typed in a password box is never kept: the saved step has a placeholder with no value.
     const secret = out?.[SECRET] && `password_${own.name.replace(/\W+/g, '_')}`;
     if (secret) own.value = `{{${secret}}}`;
-    led.steps.push({ tool: name, args: own, ...(secret && { secret, box: own.name }), url: state.s?.page?.url?.(), ...(back && { needs: out.closed ?? out.url }), ...(idAt && { recordId, idAt }), ...(viewport && { viewport }), ...(led.copies.has(args) && { weak: true }), ...(doubt && { doubt }), ...(edited && { edited }), ...(refused && { refused }) });
+    led.steps.push({ tool: name, args: own, ...(secret && { secret, box: own.name, typed: createHash('sha256').update(SALT).update(args.value).digest('hex') }), url: state.s?.page?.url?.(), ...(back && { needs: out.closed ?? out.url }), ...(idAt && { recordId, idAt }), ...(viewport && { viewport }), ...(led.copies.has(args) && { weak: true }), ...(doubt && { doubt }), ...(edited && { edited }), ...(refused && { refused }) });
   }
   return out;
 };
@@ -589,6 +590,8 @@ async function literalsOf(led, route, from = new Map()) {
 // The end save's swap (Dave, 2026-12-06): each literal becomes a {{name}} whose catalogue value is the saved one, so a same-org replay
 // runs. taken is the catalogue's placeholders; a name there with another value gets _<hash>. Gives the route, new entries, swaps and leftovers.
 const bare = (api) => api.replace(/__c$/, '').replace(/^[A-Za-z0-9]+?__/, ''); // stackng__SquawkID__c -> SquawkID
+// base, or base with the route's hash, and then a number, until it fits.
+const freeName = (base, hash, fits) => { let name = base; for (let k = 1; !fits(name); k += 1) name = k === 1 ? `${base}_${hash}` : `${base}_${hash}_${k}`; return name; };
 function swapLiterals(route, hits, taken, hash) {
   const index = new Map(); // a record's number among its object's records
   const count = {};
@@ -603,8 +606,7 @@ function swapLiterals(route, hits, taken, hash) {
     // Free when unused, or holding this value (an Id's 15- or 18-character form); an entry with no value (create, text) is not.
     const fits = (n) => { const had = entries[n] ?? (n in taken ? taken[n] ?? {} : undefined); return had === undefined || (h.kind === 'id' ? String(had.value).slice(0, 15) === h.record : had.value === h.value); };
     // The hashed name is checked too: one held with another value would replay against that record.
-    let name = base;
-    for (let k = 1; !fits(name); k += 1) name = k === 1 ? `${base}_${hash}` : `${base}_${hash}_${k}`;
+    const name = freeName(base, hash, fits);
     const where = h.object ? `a ${h.object} record` : 'a record whose object could not be read';
     if (!entries[name] && !(name in taken)) entries[name] = { about: `${h.kind === 'id' ? `${where} Id` : `the ${h.field} of ${where}`}, saved from ${h.label ?? h.value}`, value: h.value };
     named.set(h.value, name);
@@ -750,11 +752,21 @@ async function saveRun(led, title, steps, weak, from) {
     const validity = persona ? { ...own, persona } : Object.keys(own).length ? own : undefined;
     const hash = createHash('sha1').update(replaces ? `${title}\0${replaces}\0${JSON.stringify([route, validity?.app, validity?.page])}` : title).digest('hex').slice(0, 6);
     const slug = `${lib.combinations.slug(title) || 'scenario'}-${hash}`;
+    // One name for each password of each box, and none the catalogue holds: a value given for one is never typed in another.
+    const passwords = new Map(); // name -> its box and password
+    steps = steps.map((x, j) => {
+      if (!x.secret) return x;
+      const mine = JSON.stringify([x.box, x.typed]);
+      const secret = freeName(x.secret, hash, (n) => !(n in taken) && (passwords.get(n) ?? mine) === mine);
+      passwords.set(secret, mine);
+      route[j].args.value = `{{${secret}}}`;
+      return { ...x, secret };
+    });
     const { route: swappedRoute, entries, swapped, left: literals, needs } = swapLiterals(route, hits, taken, hash);
     for (const { secret, box } of steps) {
       if (!secret || needs.includes(secret)) continue;
       needs.push(secret);
-      if (!(secret in taken)) entries[secret] = { about: `what to type in the password box "${box}"; its value is not kept` };
+      entries[secret] = { about: `what to type in the password box "${box}"; its value is not kept` };
     }
     // A route with no literal left is promoted as sf_save_route promotes; a persona route, a remap or a doubtful one waits for a person.
     const doubts = doubtsOf(steps);
