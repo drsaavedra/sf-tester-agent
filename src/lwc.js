@@ -46,6 +46,7 @@ async function isAura(s, componentName, signal) {
 
 // Open recordId unless the page shows it: reopening reloads it and loses what earlier clicks opened there (an expanded panel, a row's editor).
 async function onRecord(s, recordId) {
+  nav.recordOnly(recordId);
   const under = !nav.showsRecord(s.page.url(), recordId);
   if (under && !nav.showsRecord(windows.base(s).url(), recordId)) return void await nav.openRecord(s, recordId);
   if (under) await windows.home(s); // the first page shows it, under a window

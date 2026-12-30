@@ -125,6 +125,8 @@ const byDeadline = (p, deadline, what) => { let t; return Promise.race([p, new P
 // not called a page that never got there.
 const startTimeout = (e, ms) => new SfUiError('START_TIMEOUT', `${e.read ? 'sf_start ran out of time after Lightning loaded' : 'the browser did not reach Lightning in time'}: ${e.message.split('\n')[0]}`, { ...e.evidence, deadlineMs: ms }); // a coded cut keeps its evidence (the app, the url it landed on)
 
+// The pages a login goes through.
+const LOGIN_PAGE = /\/(secur\/frontdoor\.jsp|servlet\/servlet\.su)/;
 // The token's own login to the Lightning home. server.js redacts sid= from every result, so a goto error is safe.
 const frontdoor = ({ instanceUrl, accessToken }) => `${instanceUrl}/secur/frontdoor.jsp?sid=${encodeURIComponent(accessToken)}&retURL=${encodeURIComponent('/lightning/page/home')}`;
 
@@ -381,4 +383,4 @@ async function end(s) {
   await Promise.race([closed, sleep(5_000)]);
 }
 
-module.exports = { START_MS, startTimeout, byDeadline, left: wait.left, sfCore, browserChannel, fromAlias, aliasUsername, latestVersion, ORG_QUERY, VIEW_ALL_DATA_QUERY, readAs, isProduction, hear, start, whoAmI, assertIs, loginAsEnabled, loginAs, apps, pickApp, nameWins, fold, distinct, distance, controlsOf, lastClickOf, settledCount, currentApp, openApp, requireEnglish, pageErrors, resize, viewportOf, keepChrome, end, skewFrom, VIEWPORT };
+module.exports = { LOGIN_PAGE, START_MS, startTimeout, byDeadline, left: wait.left, sfCore, browserChannel, fromAlias, aliasUsername, latestVersion, ORG_QUERY, VIEW_ALL_DATA_QUERY, readAs, isProduction, hear, start, whoAmI, assertIs, loginAsEnabled, loginAs, apps, pickApp, nameWins, fold, distinct, distance, controlsOf, lastClickOf, settledCount, currentApp, openApp, requireEnglish, pageErrors, resize, viewportOf, keepChrome, end, skewFrom, VIEWPORT };

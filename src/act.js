@@ -5,13 +5,16 @@
 // ponytail: rows are ARIA rows (tables, grids); a list of cards with no row role is scoped by component instead.
 const { SfUiError, AT } = require('./errors');
 const { composed } = require('./composed');
+const { within: inTime } = require('./wait');
 const windows = require('./window');
 
 // A page is read from its one main landmark (the app shell's header and nav otherwise fill the snapshot first);
 // an open modal hides main, so the body then shows the modal. ponytail: menus or toasts outside main are left out.
 async function mainOf(page) {
   const main = page.getByRole('main');
-  return (await main.count()) === 1 ? main : page.locator('body');
+  const n = await main.count();
+  // A flow's own page has a main inside the main.
+  return n === 1 || (n > 1 && await main.evaluateAll((els) => els.every((el) => els[0].contains(el)))) ? main.first() : page.locator('body');
 }
 // A cut snapshot says so: on a large page the target often sits past the cut.
 const cut = (text, max) => (text.length > max ? `${text.slice(0, max)}\n[cut at ${max} of ${text.length} characters]` : text);
@@ -436,16 +439,63 @@ async function hover(scope, { name, role = 'button', text, row, column, nth, foc
   return { [AT]: { hovered: new Date().toISOString() } };
 }
 
+// Keys the browser takes: back and forward, reload, and its tabs. Sent to the page here they go nowhere (26 pressed on a scratch org).
+const GO_KEY = /^((alt|meta)\+arrow|meta\+bracket)(left|right)$/;
+const RELOAD_KEY = /^((shift\+|control\+)?f5|(meta|control)\+(shift\+)?r)$/;
+const TAB_KEY = /^((meta|control)\+(shift\+)?[tnw]|control\+(shift\+)?tab)$/;
+// On a Mac these edit a text box: a caret move by word or line, two letters swapped, a line down.
+const TEXT_KEY = process.platform === 'darwin' ? /^((alt|meta)\+arrow(left|right)|control\+[tn])$/ : /^$/;
+const keyOf = (key) => {
+  const parts = key.toLowerCase().split('+').map((k) => ({ controlormeta: 'meta', '[': 'bracketleft', ']': 'bracketright' }[k] ?? k.replace(/^key(?=.$)/, '')));
+  return [...parts.slice(0, -1).sort(), parts.at(-1)].join('+');
+};
+// No page hears these from a browser. edits: a text box takes the key; before a route runs, one that could is let by.
+function refuseTabKey(key, edits = TEXT_KEY.test(keyOf(key))) {
+  if (TAB_KEY.test(keyOf(key)) && !edits) throw new SfUiError('BAD_ARGS', `${key} opens, closes or changes a browser tab, which no page hears; a click that opens a window moves the session to it, and sf_go back leaves it`, { key });
+}
+// The element that has the focus in a frame, through shadow roots.
+const active = (frame) => frame.evaluateHandle(() => {
+  let at = document.activeElement;
+  while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
+  return at;
+});
+// The innermost frame that has the focus, the element there, and whether it is a text box.
+async function focused(frame) {
+  const at = await active(frame);
+  const el = at.asElement();
+  const inner = el && await el.contentFrame();
+  return inner ? focused(inner) : { frame, at, typing: !!el && await el.evaluate((e) => e.isContentEditable
+    || e.matches('textarea, input:not([type=checkbox], [type=radio], [type=button], [type=submit], [type=reset], [type=file], [type=range], [type=color], [type=image])')) };
+}
+// Whether it can be read that the page took a key: its event was stopped, or the focus or the address changed. The DOM is no
+// sign, since a clock or a spinner changes it too.
+async function took(page, { frame, at }, send) {
+  const url = page.url();
+  const seen = await frame.evaluateHandle(() => { const seen = {}; addEventListener('keydown', (e) => { seen.event = e; }, { capture: true, once: true }); return seen; });
+  await send();
+  await new Promise((r) => { setTimeout(r, 150); }); // a handler can wait a task before it acts
+  const idle = async () => frame.evaluate(([a, b, x]) => a === b && !x.event?.defaultPrevented, [at, await active(frame), seen]);
+  const still = await inTime(idle().catch(() => false), 2_000, true); // a document that is gone was left; a busy one says nothing
+  return !still || page.isClosed?.() || page.url() !== url;
+}
+
 // A key (Tab, Enter, Escape, Shift+Tab) on whatever has focus: leaves a box that reads its value on change, confirms,
 // or closes a dropdown. It starts a new toast window, as a click does, so a save by Enter reads only its own.
 async function press(page, { key }) {
+  const k = keyOf(key);
+  const browsers = GO_KEY.test(k) || RELOAD_KEY.test(k);
+  const focus = browsers || TAB_KEY.test(k) ? await focused(page) : {};
+  const edits = focus.typing && TEXT_KEY.test(k);
+  refuseTabKey(key, !!edits);
   await armToasts(page);
   const sent = !page.isClosed?.();
-  await page.keyboard.press(key).catch((e) => {
+  const send = () => page.keyboard.press(key).catch((e) => {
     if (sent && page.isClosed?.()) return; // the key closed its own window
     throw /Unknown key/.test(e.message) ? new SfUiError('BAD_ARGS', `unknown key "${key}"; use names like Tab, Enter, Escape, ArrowDown, Shift+Tab`, { key }) : e;
   });
-  return { [AT]: { pressed: new Date().toISOString() } };
+  const taken = !browsers || edits ? !(await send()) : await took(page, focus, send);
+  const next = RELOAD_KEY.test(k) ? 'sf_go reload loads the page again' : /left$/.test(k) ? 'sf_go back goes back' : 'no tool goes forward: open the page again';
+  return { ...(!taken && { warning: `this browser does not act on ${key} itself, and it cannot be read that the page took it: no handler stopped it, and the focus and the address are as before; ${next}` }), [AT]: { pressed: new Date().toISOString() } };
 }
 
 // A Rich Text Area's group: one of that name that holds a toolbar. form's shownOf counts it, openRich opens it (R13).
@@ -860,4 +910,4 @@ async function waitFor(scope, { text, gone = false, any, timeout = WAIT_MS, stop
   throw new SfUiError('TIMEOUT', `none of ${what.join(', ')} within ${timeout} ms`, { conditions: conds, timeout, toasts: raised(page), snapshot: await snapshot(scope) });
 }
 
-module.exports = { lost, near, click, hover, press, fill, within, openRich, richGroup, replaceText, boxValue, readBack, NUMBER, hostNumber, plainNumber, typeNumber, WAIT_MS, TOAST_TYPES, conditions, waitFor, toasts, armToasts, recordToasts, raised, mainOf, ariaOf, snapshot, marked, cut, DIALOG_MAX, resolve, rowsOf };
+module.exports = { lost, near, click, hover, press, refuseTabKey, fill, within, openRich, richGroup, replaceText, boxValue, readBack, NUMBER, hostNumber, plainNumber, typeNumber, WAIT_MS, TOAST_TYPES, conditions, waitFor, toasts, armToasts, recordToasts, raised, mainOf, ariaOf, snapshot, marked, cut, DIALOG_MAX, resolve, rowsOf };

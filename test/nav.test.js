@@ -1208,3 +1208,13 @@ test('an empty Table that says "No items to display." is not an empty Split View
   assert.equal(await nav.displays(page, "Today's Agenda")['Split View'].isVisible(), false);
   assert.equal(await nav.displayOf(page, "Today's Agenda"), 'Table');
 });
+
+test('two URLs of one page have one key: a record by its id, a list by its object and view, else the path', () => {
+  const key = (path) => nav.pageKey(`https://x.lightning.force.com${path}`);
+  const id = '001000000000001AAA';
+  assert.equal(key(`/lightning/r/${id}/view`), key(`/lightning/r/Account/${id}/view?ws=%2Flightning%2Fpage%2Fhome`));
+  assert.notEqual(key(`/lightning/r/${id}/view`), key(`/lightning/r/Account/${id}/related/Cases/view`));
+  assert.equal(key('/lightning/o/Case/list?filterName=All&0.source=x'), key('/lightning/o/Case/list?filterName=All'));
+  assert.notEqual(key('/lightning/o/Case/list?filterName=All'), key('/lightning/o/Case/list?filterName=Mine'));
+  assert.equal(key('/lightning/n/First?c__x=1'), key('/lightning/n/First'));
+});

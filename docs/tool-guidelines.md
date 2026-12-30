@@ -25,6 +25,7 @@ change the org, a PASS can show an org that the repo does not ship.
 4. A GET can change an org. `/tooling/executeAnonymous` runs Apex on a GET. Read the Salesforce documentation of a path
    before you add it to the list.
 5. A tool argument that goes into a page URL is one path segment. Call `nav.segment` before you open the page.
+   Add a page to `PLACES` in `src/go.js` only if the Salesforce documentation gives its URL.
 6. No tool writes metadata. Custom metadata records stay UI-only, because they are metadata. Exception: `sf_list filter`
    saves a list view filter, and a test that adds one removes it with `sf_list removeFilter` in the same test.
 7. A tool that reads a local file runs behind `agents/guard.js`. Add the tool to the hook matcher in each tester agent

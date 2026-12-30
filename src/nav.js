@@ -12,6 +12,12 @@ const windows = require('./window');
 // A tool argument that goes into a page URL is one path segment: a slash or a ? would open another page.
 const segment = (...values) => { for (const v of values) if (v !== undefined && !/^\w+$/.test(v)) throw new SfUiError('BAD_ARGS', `not an id or an API name: ${v}`, { value: v }); };
 
+// Report or Dashboard, for the id of one.
+const reportOf = (id) => ({ '00O': 'Report', '01Z': 'Dashboard' }[String(id).slice(0, 3)]);
+
+// A report or a dashboard has no record page, so a tool that works on one names what does.
+const recordOnly = (id) => { if (reportOf(id)) throw new SfUiError('BAD_ARGS', `${id} is a ${reportOf(id)}, which has no record page: open it with sf_open_record, then pass the frame that returns in place of recordId`, { recordId: id }); };
+
 // Loaded = the highlights panel renders, or the record home draws and no panel follows within PANEL_MS (a template
 // with none: highlights false); failed = the flexipage error card, which comes with the record home.
 const PANEL_MS = 5_000; // the panel came 0 to 0.3 s after the record home, cold page included (measured on sfui-pool-2)
@@ -19,6 +25,7 @@ const PANEL_MS = 5_000; // the panel came 0 to 0.3 s after the record home, cold
 const FOCUS_MS = 3_000;
 async function openRecord(s, recordId, { objectApiName, timeout = 60_000 } = {}) {
   segment(recordId, objectApiName);
+  recordOnly(recordId);
   const path = `/lightning/r/${objectApiName ? `${objectApiName}/` : ''}${recordId}/view`;
   await windows.home(s);
   await s.page.goto(s.origin + path, { timeout });
@@ -502,4 +509,10 @@ const showsRecord = (url, recordId) => new RegExp(`/lightning/r/[^/]+/${String(r
 // tail: what may follow the id; a record's edit dialog ends in edit.
 const recordIdOf = (url, tail = 'view') => (new RegExp(`/lightning/r/(?:\\w+/)?(\\w{18})/${tail}`).exec(url) || [])[1];
 
-module.exports = { SPLIT, splitPane, mainPane, consolePanel, titled, hold, held, tellReload, PANEL_WAY, listInfo, displays, displayOf, listShown, segment, openRecord, openList, openRelatedList, openTab, pickTab, navItems, search, recordIdOf, isId, idsIn, NON_ID_CODE, ID_CODE, showsRecord };
+// One key for the URLs of one page, which Lightning rewrites once it shows it: a record, a list view of an object, else the path.
+function pageKey(url) {
+  const { pathname, searchParams } = new URL(url);
+  return recordIdOf(url)?.slice(0, 15) ?? `${pathname}${/^\/lightning\/o\/\w+\/list/.test(pathname) ? ` ${searchParams.get('filterName')}` : ''}`;
+}
+
+module.exports = { pageKey, SPLIT, splitPane, mainPane, consolePanel, titled, hold, held, tellReload, PANEL_WAY, listInfo, displays, displayOf, listShown, segment, reportOf, recordOnly, openRecord, openList, openRelatedList, openTab, pickTab, navItems, search, recordIdOf, isId, idsIn, NON_ID_CODE, ID_CODE, showsRecord };

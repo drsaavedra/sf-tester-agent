@@ -446,6 +446,18 @@ test('an end of a session leaves the browser that a start beside it opened', { t
   assert.equal((await call('sf_open_tab', { tab: 'First' })).code, undefined);
 });
 
+test('a window with a leave prompt that does not answer is closed by force, and one that closed already is no error', { timeout: 60_000 }, async (t) => {
+  const call = await server(t);
+  await call('sf_click', { name: 'Open hang' });
+  await call('sf_click', { role: 'heading', name: 'Hang' }); // Chrome asks only after the user touched the page
+  await new Promise((r) => { setTimeout(r, 1_000); });
+  const r = await Promise.race([timed(() => call('sf_open_tab', { tab: 'First' })), new Promise((ok) => { setTimeout(ok, 20_000, [{ code: 'still waiting' }]); })]);
+  assert.deepEqual([r[0].code, r[0].windowClosed, r[1] < 8_000], [undefined, ['http://org.test/hang'], true], `${r[1]} ms ${JSON.stringify(r[0])}`);
+  const closed = (after) => { const p = { isClosed: () => after || p.done, waitForEvent: async () => {}, close: async () => { p.done = true; throw new Error('Target page, context or browser has been closed'); } }; return p; };
+  await window.leave({}, closed(true));
+  await window.leave({}, closed(false)); // it closed while this asked
+});
+
 test('a tool that opens a page lets the file of an empty tab arrive before it closes the tab', async () => {
   let here;
   const page = (url) => { const p = { closed: false, url: () => url, isClosed: () => p.closed, close: async () => { p.closed = true; } }; return p; };
@@ -473,7 +485,7 @@ test('a click for a download closes the empty tab the file came through, tracked
 // A first page and a window over it, which record what is asked of them; every read of the first answers body.
 function two(body = {}) {
   const page = (url) => {
-    const p = { asked: [], closed: false, url: () => url, isClosed: () => p.closed, close: async () => { p.closed = true; } };
+    const p = { asked: [], closed: false, url: () => url, isClosed: () => p.closed, close: async () => { p.closed = true; }, waitForEvent: async () => {} };
     const no = (what) => async () => { p.asked.push(what); throw new Error(`${url}: ${what}`); };
     return Object.assign(p, { goto: no('goto'), evaluate: async () => { p.asked.push('evaluate'); return { status: 200, text: JSON.stringify(body) }; }, waitForFunction: no('waitForFunction'), locator: () => { throw new Error(`${url}: locator`); } });
   };

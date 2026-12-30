@@ -169,13 +169,28 @@ const facts = (out) => Object.fromEntries(['window', 'windowsUnder', 'windowPend
 // The first window, which has Lightning when a later one is a Classic page.
 const base = (s) => (s.windows && open(s)[0]) || s.page;
 
+// Closes a window as a user does, so its leave-the-page prompt shows. One still open after 2 s is closed over CDP:
+// Playwright's own close sends nothing once it has asked, and waits for good.
+async function leave(s, page) {
+  const closing = (ms) => page.waitForEvent('close', { timeout: ms }).catch(() => {});
+  const asked = closing(2_000);
+  await wait.within(page.close({ runBeforeUnload: true }).catch(() => {}), 2_000);
+  await asked;
+  if (page.isClosed()) return;
+  const forced = closing(5_000);
+  const cdp = await s.context.newCDPSession(page);
+  const { targetInfo: { targetId } } = await cdp.send('Target.getTargetInfo');
+  await cdp.send('Target.closeTarget', { targetId }).catch(() => {}); // its session can end before it answers
+  await forced;
+}
+
 // Back to the first window, the others closed: a tool that opens a page opens it there.
 async function home(s) {
   if (!s.windows) return;
   const [files, empty] = [[], []]; // still to show something: not over the page this tool opens
   for (const w of s.arriving.splice(0)) (w.download && blank(w.page) ? files : empty).push(w);
   files.forEach(drop);
-  await Promise.all([...open(s).slice(1), ...empty.map((w) => w.page)].map((p) => p.close()));
+  await Promise.all([...open(s).slice(1), ...empty.map((w) => w.page)].map((p) => leave(s, p)));
   front(s);
   s.left.push(...empty.map(({ page }) => (blank(page) ? 'a window that had not loaded yet' : page.url())));
 }
@@ -199,4 +214,4 @@ async function watching(s, run) {
   return seen.size > 1 ? { ok: true, ...won.out, on: won.page.url() } : won.out;
 }
 
-module.exports = { LOAD_MS, blank, download, track, settle, take, facts, opens, front, base, home, resize, watching, answering };
+module.exports = { LOAD_MS, blank, download, track, settle, take, facts, opens, front, base, leave, home, resize, watching, answering };

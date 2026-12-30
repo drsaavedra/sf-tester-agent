@@ -16,7 +16,7 @@ const { keyed } = checks;
 const { explain } = require('./explain');
 const { UNHELD } = require('./explain/field');
 const { gather } = require('./explain/gather');
-const { CLASSES, NOT_CAPTURED, NO_PAGE, ENTRY, PAGE_OPENERS, LOOKS } = require('./tool-limits');
+const { CLASSES, NOT_CAPTURED, NO_PAGE, MOVES, opensPage, PAGE_OPENERS, LOOKS } = require('./tool-limits');
 
 // Sessions by id, each with its browser (s), open form and Apex recorder. A call with no session input uses
 // 'default', as before ids existed; sf_start with session "new" opens another, so testers can run in parallel.
@@ -162,7 +162,7 @@ const ERROR_CHARS = 2000;
 const codeOf = (e) => e instanceof lib.SfUiError ? e.code : e.name === 'TimeoutError' ? 'LOCATOR_TIMEOUT' : 'UNEXPECTED';
 // A step that succeeded joins its session's steps, so a scenario that passes can be saved as a route. A call the client
 // cancelled, one that outlived its scenario's reset, or one on a session with no plan (a CLI replay) adds nothing.
-const isEntry = (x) => ENTRY.includes(x.tool) || (PAGE_OPENERS.includes(x.tool) && !!x.args.recordId && x.args.via !== 'api');
+const isEntry = (x) => opensPage(x) || (PAGE_OPENERS.includes(x.tool) && !!x.args.recordId && x.args.via !== 'api');
 // A step given the record the page shows reuses that page; a look (sf_whoami) or an API-only assert never does.
 const reuses = (name, args, url) => !!url && lib.nav.isId(args.recordId) && args.via !== 'api' && !LOOKS.includes(name) && lib.nav.showsRecord(url, args.recordId);
 // The username an alias or username names, lower case as Salesforce compares them; undefined when the alias cannot be read.
@@ -207,6 +207,9 @@ const captured = (name, run) => async (args, extra = {}) => {
     && !(readsRecords(name, args) && !args.expect); // step 8's list of the run's records, read before the last scenario ends, is no step of it
   // A new page: a look at the last one is not one an expect copies. One not recorded (cancelled, or past its scenario) is not a known page.
   if (led && isEntry({ tool: name, args })) Object.assign(led, { readings: [] }, recorded ? { lost: false } : { lastEntry: undefined, lost: true });
+  // Back to a page no entry of this run may name, unless it closed a window: the page under it is as it was.
+  const back = name === 'sf_go' && args.to === 'back';
+  if (led && name === 'sf_go' && MOVES.includes(args.to)) Object.assign(led, { readings: [] }, back && !out.closed && { lastEntry: undefined, lost: true });
   if (recorded) {
     const own = stored(name, args);
     const since = name === 'sf_wait' ? led.waits.get(waitKey(args)) : undefined;
@@ -222,11 +225,13 @@ const captured = (name, run) => async (args, extra = {}) => {
     const refused = name === 'sf_save' && (out?.unchanged ? 'changed nothing' : { blocked: 'was blocked', conflict: 'met a conflict', duplicate: DUPLICATE }[out?.outcome]);
     // A later step that uses the id is saved as a reference into the result as sf_run_route sees it: an answer with its own at is boxed.
     const shown = wrap(out);
-    const [idAt, recordId] = typeof shown.recordId === 'string' ? ['recordId', shown.recordId]
+    const [idAt, recordId] = name === 'sf_go' ? [] // it shows a record and makes none
+      : typeof shown.recordId === 'string' ? ['recordId', shown.recordId]
       : typeof shown.result?.recordId === 'string' ? ['result.recordId', shown.result.recordId] : [];
     // A layout check reads px at the size live now, so the step keeps it for the route to set before the check.
     const viewport = checks.LAYOUT.includes(name) && args.expect && state.s ? { ...lib.session.viewportOf(state.s) } : undefined;
-    led.steps.push({ tool: name, args: own, ...(idAt && { recordId, idAt }), ...(viewport && { viewport }), ...(led.copies.has(args) && { weak: true }), ...(doubt && { doubt }), ...(edited && { edited }), ...(refused && { refused }) });
+    // needs: the page back goes to, or the window it closes, which the route must have opened.
+    led.steps.push({ tool: name, args: own, url: state.s?.page?.url?.(), ...(back && { needs: out.closed ?? out.url }), ...(idAt && { recordId, idAt }), ...(viewport && { viewport }), ...(led.copies.has(args) && { weak: true }), ...(doubt && { doubt }), ...(edited && { edited }), ...(refused && { refused }) });
   }
   return out;
 };
@@ -670,8 +675,10 @@ async function saveRun(led, title, steps, weak, from) {
     // (sf_open_record for a page opener); one that opens its own after a step that is not a look stays NO_ENTRY.
     // Only a step that moves the page counts (a page opener on the kept record does not); a first step that opens it needs none.
     const kept = from?.tool === 'sf_open_record' ? String(from.args.recordId).slice(0, 15) : undefined;
-    const moves = (x) => isEntry(x) && (ENTRY.includes(x.tool) || String(x.args.recordId).slice(0, 15) !== kept);
+    const moves = (x) => isEntry(x) && (opensPage(x) || String(x.args.recordId).slice(0, 15) !== kept);
     if (from && rest[0] && !isEntry(rest[0]) && !rest.some(moves)) rest.unshift({ ...from, weak: true });
+    const pageKey = (url) => url && lib.nav.pageKey(url);
+    if (rest.some((x, i) => x.needs && !rest.slice(0, i).some((y) => pageKey(y.url) === pageKey(x.needs)))) return no('NO_ENTRY', { message: 'sf_go back went to a page, or closed a window, that no step before it in this scenario opened: open that page in the scenario first' });
     const later = rest.map((y) => strings(y.args));
     // The first sf_api that returned each id is the one the swap points at, so a later read of the same id would replay for nothing.
     const first = new Map();
@@ -779,7 +786,7 @@ const needsMore = ({ access, overruled, weak, route }, pageFailed) => (overruled
   access && 'a failed access check overruled the result: the FAIL stands, unless the check was at fault, then correct it, run it and run the scenario again'].filter(Boolean).join('; ')
   : weak ? 'no check proves the PASS: run the scenario again with a check of what the requirement says'
     : route?.saved === false && !UNSAVED_FOR_GOOD.includes(route.reason) ? `the route was not saved (${route.reason}): save it with sf_save_route after one replay, unless the brief says not to save` : undefined);
-tool('sf_scenario', 'Plan, start and end the scenarios that test the requirements: each gets a verdict by code, and a passing one is saved as a route. Send plan before the first step, then start each scenario and end it with result, on the session your checks run on. One call can end one scenario and start the next; the same title as start and end is a FAIL you did not try.\nend returns:\n- verdict, the result to report: on a positive scenario a check whose last record failed makes it FAIL, whatever result says (overruled: true); a negative keeps result, unless access. unplanned: true means no plan on this session named it, so it was judged as positive\n- checks, what sf_wait, sf_assert_field, sf_list (not its display or mass), and sf_api, sf_measure and sf_on_top with expect compared since start. weak: true on a PASS means that no check proves it: each is missing, or is marked weak because its expect copied a px number or a style value from a reading in this run, or because only an error toast met an sf_wait that named no type\n- access, the [verified] FAIL lines of sf_verify_checks on this scenario\'s requirement for a persona it ran as: they make a PASS a FAIL, a negative scenario\'s too, until the same check (id, kind, requirement, persona, expect) gives a [verified] PASS there. accessWarning, its FAIL lines that decide nothing: [predicted], another persona\'s, or of a check since corrected. personaUnread, why the org did not say who it ran as: every [verified] line then counted\n- explain, on a FAIL that access alone did not make, read after the verdict and never changing it: CAUSE is a likely cause, NOT SEARCHED a source that was not read, NO CAUSE that none was found in the rest. STALE or NOT STALE says if a reload showed the value the record holds\n- route, on a PASS: { saved: true, id, file, replay, promoted, placeholders } or { saved: false, reason }. replay is the command that runs it again: at once when promoted is true, and for a candidate only after sf_promote_route. Each record Id, and the Name of a record made in the run, is swapped for a {{name}} placeholder with its saved value, which a replay on another org must be given; literals lists one that could not be swapped, and unread says that a Name could not be read. Either keeps the route a candidate, as do a persona, a remap and an SF_TESTER_PROMOTE that is not auto. So does a doubt that note names: an edit saved to a record that no sf_create_record of the route made, or an sf_wait met by an error toast, or given several conditions and met by no success toast, or an sf_save that was blocked, in conflict or unchanged. A green sf_verify_checks with no since is kept where it ran; the session\'s last one outside a scenario, with no only, leads each route until the session closes or a start that is not a live restart\nReasons: NO_STEPS, no plan was sent before the steps; NEGATIVE, a negative scenario saves none; NO_ENTRY, no step opened the page, or another step came before the one that did (only sf_whoami, sf_object_context, sf_toasts, sf_page_errors, sf_page_snapshot, sf_api and sf_verify_checks may); NO_CHECK, only weak checks, or none, came after the page opened; SAVE_ROUTES_OFF, sf_start\'s saveRoutes is off; NO_CATALOGUE, DUPLICATE_ID, BAD_ARGS or another error\'s code, with its message.\nstart may return routeFirst, the tested routes of this requirement, each with its sf_run_route call and saved values: replay one, each placeholder filled and no step changed, before any tool that opens or acts on the page (ROUTE_FIRST until then).\nChanges nothing in the org.',
+tool('sf_scenario', 'Plan, start and end the scenarios that test the requirements: each gets a verdict by code, and a passing one is saved as a route. Send plan before the first step, then start each scenario and end it with result, on the session your checks run on. One call can end one scenario and start the next; the same title as start and end is a FAIL you did not try.\nend returns:\n- verdict, the result to report: on a positive scenario a check whose last record failed makes it FAIL, whatever result says (overruled: true); a negative keeps result, unless access. unplanned: true means no plan on this session named it, so it was judged as positive\n- checks, what sf_wait, sf_assert_field, sf_list (not its display or mass), and sf_api, sf_measure and sf_on_top with expect compared since start. weak: true on a PASS means that no check proves it: each is missing, or is marked weak because its expect copied a px number or a style value from a reading in this run, or because only an error toast met an sf_wait that named no type\n- access, the [verified] FAIL lines of sf_verify_checks on this scenario\'s requirement for a persona it ran as: they make a PASS a FAIL, a negative scenario\'s too, until the same check (id, kind, requirement, persona, expect) gives a [verified] PASS there. accessWarning, its FAIL lines that decide nothing: [predicted], another persona\'s, or of a check since corrected. personaUnread, why the org did not say who it ran as: every [verified] line then counted\n- explain, on a FAIL that access alone did not make, read after the verdict and never changing it: CAUSE is a likely cause, NOT SEARCHED a source that was not read, NO CAUSE that none was found in the rest. STALE or NOT STALE says if a reload showed the value the record holds\n- route, on a PASS: { saved: true, id, file, replay, promoted, placeholders } or { saved: false, reason }. replay is the command that runs it again: at once when promoted is true, and for a candidate only after sf_promote_route. Each record Id, and the Name of a record made in the run, is swapped for a {{name}} placeholder with its saved value, which a replay on another org must be given; literals lists one that could not be swapped, and unread says that a Name could not be read. Either keeps the route a candidate, as do a persona, a remap and an SF_TESTER_PROMOTE that is not auto. So does a doubt that note names: an edit saved to a record that no sf_create_record of the route made, or an sf_wait met by an error toast, or given several conditions and met by no success toast, or an sf_save that was blocked, in conflict or unchanged. A green sf_verify_checks with no since is kept where it ran; the session\'s last one outside a scenario, with no only, leads each route until the session closes or a start that is not a live restart\nReasons: NO_STEPS, no plan was sent before the steps; NEGATIVE, a negative scenario saves none; NO_ENTRY, no step opened the page, or another step came before the one that did (only sf_whoami, sf_object_context, sf_toasts, sf_page_errors, sf_page_snapshot, sf_api and sf_verify_checks may), or sf_go back went to a page that no step opened (message says so); NO_CHECK, only weak checks, or none, came after the page opened; SAVE_ROUTES_OFF, sf_start\'s saveRoutes is off; NO_CATALOGUE, DUPLICATE_ID, BAD_ARGS or another error\'s code, with its message.\nstart may return routeFirst, the tested routes of this requirement, each with its sf_run_route call and saved values: replay one, each placeholder filled and no step changed, before any tool that opens or acts on the page (ROUTE_FIRST until then).\nChanges nothing in the org.',
   {
     plan: z.array(z.object({
       title: z.string().min(1),
@@ -850,15 +857,15 @@ tool('sf_scenario', 'Plan, start and end the scenarios that test the requirement
       led.steps = [];
       // The page this scenario started on, then the one it leaves.
       const from = led.lastEntry;
-      // A create or edit leaves a form, not a page a replay can reopen: no page is kept after one.
+      // A create or edit leaves a form, not a page a replay can reopen, and a flow starts again and can save: neither is kept.
       const last = steps.findLast(isEntry);
       // A page opener (an assert, a form read) is kept as its record page, so the next route never replays its check.
-      const page = (x) => (PAGE_OPENERS.includes(x.tool) ? { tool: 'sf_open_record', args: { recordId: x.args.recordId } } : x);
+      const page = (x) => (PAGE_OPENERS.includes(x.tool) ? { tool: 'sf_open_record', args: { recordId: x.args.recordId }, url: x.url } : x);
       // An id a step of this scenario returned is a reference in its own route, never a literal another route can open;
       // a step whose own args held the id it returned (an open, an assert) only echoed it.
       const has = (x, id) => strings(x.args).some((v) => new RegExp(idPattern(id).source).test(v));
       const made = (x) => steps.slice(0, steps.lastIndexOf(x)).some((y) => y.recordId && !has(y, y.recordId) && has(x, y.recordId));
-      const kept = led.lost ? undefined : !last ? from : ['sf_create_record', 'sf_edit_record'].includes(last.tool) || made(last) ? undefined : page(last);
+      const kept = led.lost ? undefined : !last ? from : ['sf_create_record', 'sf_edit_record'].includes(last.tool) || last.args.to === 'flow' || made(last) ? undefined : page(last);
       // A record page is kept only while the page still shows it: a click may have moved to another record since.
       // ponytail: a tab, list, related list or search entry is not checked against the URL; check it if such a replay fails.
       led.lastEntry = kept?.tool === 'sf_open_record' && !lib.nav.showsRecord(state.s?.page?.url?.() ?? '', kept.args.recordId) ? undefined : kept;
@@ -1040,9 +1047,13 @@ tool('sf_whoami', 'The user Id the page runs as, app (the Lightning app the page
   return { userId, ...(await appNow(s, list)), apps: list.map(({ id, ...a }) => a) };
 });
 
-tool('sf_open_record', 'Open a record page and wait until it has loaded. Returns highlights false when the page has no Highlights Panel (a template with none): the tools that use its actions cannot. Throws RECORD_UNAVAILABLE when the user cannot see it, UNSUPPORTED_LANGUAGE for a non-English user.',
+tool('sf_open_record', 'Open a record page, a report (00O) or a dashboard (01Z) and wait until it has loaded. A report or dashboard sits in an iframe: it returns frame, to pass to the tools that take one, and the snapshot inside it. Returns highlights false when the page has no Highlights Panel (a template with none): the tools that use its actions cannot. Throws RECORD_UNAVAILABLE when the user cannot see it, UNSUPPORTED_LANGUAGE for a non-English user.',
   { recordId: z.string(), objectApiName: z.string().optional() },
   async ({ recordId, objectApiName }) => {
+    if (lib.nav.reportOf(recordId)) {
+      const { root, ...r } = await lib.go.openReport(need(), recordId);
+      return { ...r, snapshot: await snapshot(root) };
+    }
     const r = await lib.nav.openRecord(need(), recordId, { objectApiName });
     return { ...r, flexiPage: await lib.discover.renderedPage(state.s) };
   });
@@ -1058,6 +1069,16 @@ tool('sf_open_list', 'Open an object\'s list view by its API name (DeveloperName
 tool('sf_open_related_list', 'Open a record\'s related list by relationship name (Contacts, Things__r). Returns the main area snapshot. Throws LIST_UNAVAILABLE.',
   { recordId: z.string(), relationship: z.string() },
   async ({ recordId, relationship }) => { const main = await lib.nav.openRelatedList(need(), recordId, relationship); return { url: state.s.page.url(), snapshot: await snapshot(main) }; });
+
+tool('sf_go', 'Go where no other tool goes. back: the page before, as the browser\'s Back does, in a window too; one with no page before closes (closed); NOTHING_BACK on the session\'s first page. reload: load the page again. Or a page: home, chatter, flow (a screen flow run on its own page, name its API name, recordId its recordId input) or component (one with its own URL, name its API name; recordId arrives as the state c__recordId, or ns__recordId in a namespace). Returns url and snapshot once drawn, with frame for a report or dashboard; PLACE_UNAVAILABLE with the page\'s own words when it does not open.',
+  { to: z.enum(lib.go.TO), name: z.string().min(1).optional().describe('flow or component: its API name'), recordId: z.string().optional().describe('flow or component: the record to give it') },
+  async ({ to, name, recordId }) => {
+    const r = await lib.go.go(need(), { to, name, recordId });
+    const url = state.s.page.url();
+    const shown = lib.nav.recordIdOf(url);
+    const { root = await lib.act.mainOf(state.s.page), ...more } = r;
+    return { url, ...(shown && { recordId: shown }), ...more, snapshot: await snapshot(root) };
+  });
 
 // sf_list: one tool for the actions on an open list view (src/list.js), each confirmed by a second signal.
 const list = require('./list');
@@ -1232,7 +1253,7 @@ tool('sf_fill', 'Type into a textbox by accessible name in a component, the newe
     if (formHere()) lib.form.filled(state.form, name, value, tag); // a left save then checks it
   });
 
-tool('sf_press', 'Press a key on whatever has focus: Tab after sf_fill so a box that reads its value on change takes it (sf_fill already leaves a Lightning date, time or number box), Enter to confirm, Escape to close a dropdown or dialog, a chord like Shift+Tab. Throws BAD_ARGS on an unknown key name; at.pressed says when.',
+tool('sf_press', 'Press a key on whatever has focus: Tab after sf_fill so a box that reads its value on change takes it (sf_fill already leaves a Lightning date, time or number box), Enter to confirm, Escape to close a dropdown or dialog, a chord like Shift+Tab. Throws BAD_ARGS on an unknown key name, or a browser tab key; a back or reload key gives a warning when it cannot be read that the page took it; at.pressed says when.',
   { key: z.string() },
   async ({ key }) => {
     const { page } = need();
@@ -1294,7 +1315,7 @@ tool('sf_measure', 'Layout readings in CSS px of the viewport, for one element b
     return expect ? checks.expectReading(out, expect) : out;
   });
 
-tool('sf_toasts', 'The toasts raised since the last action (sf_click, sf_drag, sf_save, sf_press, sf_upload_file, sf_launch_action), edit (sf_fill, sf_set_fields, sf_edit_inline) or page open (sf_open_record, sf_open_tab, sf_open_list, sf_open_related_list, sf_search, sf_create_record, sf_edit_record, and sf_form_model or sf_assert_field when they open the record) (type, title, message), even ones already gone or raised before a page load; a toast during a look (sf_api, sf_page_snapshot, sf_measure...) joins that window, and one from before the action, edit or page open never does. Waits up to 5 s for the first.', {},
+tool('sf_toasts', 'The toasts raised since the last action (sf_click, sf_drag, sf_save, sf_press, sf_upload_file, sf_launch_action), edit (sf_fill, sf_set_fields, sf_edit_inline) or page open (sf_open_record, sf_open_tab, sf_open_list, sf_open_related_list, sf_search, sf_go, sf_create_record, sf_edit_record, and sf_form_model or sf_assert_field when they open the record) (type, title, message), even ones already gone or raised before a page load; a toast during a look (sf_api, sf_page_snapshot, sf_measure...) joins that window, and one from before the action, edit or page open never does. Waits up to 5 s for the first.', {},
   async () => ({ toasts: await lib.act.toasts(need().page) }));
 
 tool('sf_wait','Wait until text shows (or, with gone, leaves) in a component, the newest modal or the page: a result, a status line, a spinner. A wait on the page also looks in a window that opens; on is then the url that met it. any, in place of text, waits for the first of several texts or toasts, and returns matched (with the toast\'s type) and toasts, so one call tells success from error; the toasts are those raised since the last action or page open, even ones already gone. A saved route keeps only the matched condition. Give a toast its type: a check that only an error toast met, with no type named, is weak. at.seen is when it held.\nShown means in the page, not covered and not cut off. It does not read opacity: a faded text, or one at opacity 0, counts as shown, so gone waits for it too. When a person must see the text, also expect elements.0.drawnOpacity 1 with sf_measure on it, unless it is disabled or meant to be faded. Covered text throws TEXT_COVERED, naming the cover; text off-screen or under a fixed layer is first scrolled to the centre and read again. Text cut off by its box (a closed accordion, an off-stage slide) is not shown, and counts as gone; visually hidden text (slds-assistive-text) counts as shown. A text that runs across elements, such as a label and its value, matches as the snapshot prints it: one line, a space at each break.\ncoverUnchecked: true on a pass means that not every copy\'s cover was read in time, so the text may be covered: wait again, or report it as unproved. neverSeen: true on a gone pass means that no poll saw it showing: check its spelling, and if it should show first, wait for that before the gone. Polls are 100 ms apart, so a shorter flash can be missed.\nThrows TIMEOUT with a snapshot.',
@@ -1429,6 +1450,9 @@ function stepLimits(name, { path, recordId, objectApiName, ...rest }) {
   if (name === 'sf_screenshot' && plain(path)) assertPng(path);
   if (name === 'sf_wait') lib.act.conditions(rest);
   if (name === 'sf_drag') lib.drag.check(rest);
+  if (name === 'sf_press' && plain(rest.key)) lib.act.refuseTabKey(rest.key);
+  if (name === 'sf_go') { lib.go.check({ ...rest, recordId }); lib.nav.segment(...[rest.name].filter(plain)); }
+  else if (name !== 'sf_open_record' && !LOOKS.includes(name) && rest.via !== 'api' && !rest.inModal && plain(recordId)) lib.nav.recordOnly(recordId);
   if (name === 'sf_verify_checks') require('./access').check(rest); // the call's own rules
   // A step runs around the agent's guard hook, which judges the catalogue file of a call only.
   if (name === 'sf_combinations' && rest.catalogue !== undefined) throw new lib.SfUiError('BAD_ARGS', 'a route step reads the route session\'s catalogue: leave catalogue out', { catalogue: rest.catalogue });
