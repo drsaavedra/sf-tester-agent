@@ -65,6 +65,7 @@ test('a wait with stays is a check of its own, and a text that left fails it wit
   assert.deepEqual(left, { tool: 'sf_wait', oracle: 'rendered', expected: args, actual: { afterMs: 900 }, pass: false });
   const top = { tag: 'div' };
   assert.deepEqual(checks.map('sf_wait', args, undefined, fail('TEXT_LEFT', { afterMs: 900, coveredBy: top })).actual, { afterMs: 900, coveredBy: top });
+  assert.deepEqual(checks.map('sf_wait', args, undefined, fail('TEXT_LEFT', { afterMs: 900, movedTo: 'http://x/b' })).actual, { afterMs: 900, movedTo: 'http://x/b' });
   const verdict = (then) => checks.decide([left, checks.map('sf_wait', then, { found: 'On the board' })], 'positive', 'PASS');
   assert.equal(verdict({ text: 'On the board' }), 'FAIL', 'a text that shows once does not prove that it stays');
   assert.equal(verdict(args), 'PASS', 'control: the same wait again');

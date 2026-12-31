@@ -1189,25 +1189,32 @@ async function waitFor(scope, { text, gone = false, exact = false, stays = false
   const wents = new Map(); // gone condition's index -> whether the last action took its text away, read once
   const went = async (c, index) => { if (!wents.has(index)) wents.set(index, await inTime(wentSince(page, c, began), 2_500, false)); return wents.get(index); };
   const done = async (h) => ({ ...(any ? { matched: { index: h.index, ...h.c, ...(typeOf(h.c) && { type: typeOf(h.c) }) }, toasts: raised(page) } : {}), ...(found.has(h.index) && { found: found.get(h.index) }), ...(inBox.has(h.index) && { inBox: true, ...(inBox.get(h.index) && { maybeUnsaved: true }) }), ...(h.c.gone && !seenOnce.has(h.index) && !(await went(h.c, h.index)) && await neverSeen(page, h.c, unshown.get(h.index).copies ?? 0)), [AT]: { seen: h.seen } });
-  // Looks on at a text that showed, past the time limit too, until a poll begun STAYS_MS later still shows it. One poll without it is
-  // no leaving, two in a row are; one that the page did not answer, or that a document swap crossed, says neither.
+  // The page by its address: a reload is the same page, and so is a record once its edit dialog, which has an address of its own, closed.
+  const pageAt = () => { const { recordIdOf, pageKey } = require('./nav'); return recordIdOf(page.url(), '(?:view|edit)') ?? pageKey(page.url()); };
+  // Looks on at a text that showed, past the time limit too, until a poll begun STAYS_MS later tells. One poll without it is no
+  // leaving, two in a row are; one that the page did not answer, or that a document swap crossed, says neither.
   const stay = async ({ c, index, seen }) => {
-    const from = Date.parse(seen);
-    [staying, blocked, end] = [true, false, from + 2 * STAYS_MS]; // the time past the look is for a page slow to answer
+    const [from, over, was] = [Date.parse(seen), Date.parse(seen) + STAYS_MS, pageAt()];
+    [staying, blocked, end] = [true, false, over + STAYS_MS]; // the time past the look is for a page slow to answer
     let left = null; // the first of the polls in a row without it
+    let asked = from;
     while (!blocked && Date.now() < end) {
-      await new Promise((r) => setTimeout(r, 100));
+      const rest = asked < over ? Math.max(0, over - Date.now()) : 100;
+      await new Promise((r) => setTimeout(r, Math.min(100, rest)));
       covers.clear();
       unread.clear();
       swapped = false;
-      const asked = Date.now();
-      if (await holds(c, index)) { if (asked >= from + STAYS_MS) return {}; left = null; continue; }
-      if (blocked || swapped || unread.size) continue;
-      const [cover] = covers.get(index) || [];
-      if (!left) { left = { at: asked, cover }; continue; }
-      const [ms, by] = [Math.max(0, left.at - from), left.cover?.top];
-      throw new SfUiError('TEXT_LEFT', `"${text}"${exact ? ' (exact)' : ''} showed, but ${by ? `${by.tag}${by.label ? ` (${by.label})` : ''} covered it` : 'left'} after ${ms} ms: with stays it must show for ${STAYS_MS} ms`,
-        { text, ...(exact && { exact }), seen, left: new Date(left.at).toISOString(), afterMs: ms, ...(by && { coveredBy: by }), snapshot: await shot() });
+      asked = Date.now();
+      const movedTo = pageAt() !== was && page.url();
+      if (!movedTo && await holds(c, index)) { if (asked >= over) return {}; left = null; continue; }
+      if (unread.size) left = null; // it is in the page
+      if (!movedTo && (blocked || swapped || unread.size)) continue;
+      const again = !!left;
+      left ??= { at: Math.min(asked, over), cover: covers.get(index)?.[0] };
+      if (!again && !movedTo) continue;
+      const [ms, by] = [left.at - from, left.cover?.top];
+      throw new SfUiError('TEXT_LEFT', `"${text}"${exact ? ' (exact)' : ''} showed, but ${movedTo ? `the page moved to ${movedTo}` : by ? `${by.tag}${by.label ? ` (${by.label})` : ''} covered it` : 'left'} after ${ms} ms: with stays it must still show there after ${STAYS_MS} ms`,
+        { text, ...(exact && { exact }), seen, left: new Date(left.at).toISOString(), afterMs: ms, ...(movedTo ? { movedTo } : by && { coveredBy: by }), snapshot: await shot() });
     }
     if (unread.size) return { coverUnchecked: true };
     throw new SfUiError('TIMEOUT', `"${text}"${exact ? ' (exact)' : ''} showed, but the page did not answer in time to say if it stayed for ${STAYS_MS} ms`, { text, stays, ...(exact && { exact }), seen, timeout, snapshot: await shot() });
@@ -1247,8 +1254,7 @@ async function waitFor(scope, { text, gone = false, exact = false, stays = false
     const hit = { index: blind, c: conds[blind], seen: new Date().toISOString() };
     const { copies: all, held } = unshown.get(blind);
     if (held && held === all) inBox.set(blind, true); // no read of the box says that it is saved
-    if (stays) await stay(hit);
-    return { ...await done(hit), coverUnchecked: true };
+    return { ...(stays ? await stay(hit) : { coverUnchecked: true }), ...await done(hit) };
   }
   const covered = [...covers].filter(([, c]) => c.length);
   if (covered.length) {

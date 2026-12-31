@@ -1385,7 +1385,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `TARGET_COVERED` | 1 | `act.js` | {...} is covered by {over}, so the mouse does not reach it: close or wait out what covers it, or, for a `selector`, none of the points tried on it shows, so what covers it takes the mouse of a user too |
 | `TARGET_MOVED` | 1 | `act.js` | "{...}" moved during the click ({...} px {...}), so the release missed it and no click reached it: a layout shift, such as a validation line opening or closing when the click took focus from a field |
 | `TEXT_COVERED` | 1 | `act.js` | "{c.text}" is on the page but covered by {...} |
-| `TEXT_LEFT` | 1 | `act.js` | "{text}" showed, but left after {ms} ms: with stays it must show for {STAYS_MS} ms |
+| `TEXT_LEFT` | 1 | `act.js` | "{text}" showed, but left after {ms} ms: with stays it must still show there after {STAYS_MS} ms |
 | `TIMEOUT` | 10 | `act.js`, `action.js`, `form.js` | "{text}" did not {...} within {timeout} ms |
 | `TOO_MANY_SESSIONS` | 1 | `server.js` | {MAX_SESSIONS} sessions are open ({...}); sf_end one, or raise SF_TESTER_MAX_SESSIONS |
 | `UNEXPECTED` | 1 | `form.js` | {field.label}: {e.message} |
@@ -1462,8 +1462,9 @@ Some codes have cases that their message in the table does not show:
   - With `exact`, the text is the whole text of one element, in the letter case that the page shows: a CSS `text-transform` counts. A component that draws more text round its own text does not match.
   - The text of a toast also matches in a longer word.
 - `found` in an `sf_wait` result is the text of the element that matched, cut to about 200 characters. It is the first copy that shows. The check in `sf_scenario` keeps it.
-- `TEXT_LEFT` from `sf_wait` with `stays`: the text showed, but in the next 3 s it left or something covered it. `afterMs` tells how long it showed, and
-  `coveredBy` names the cover. The check in `sf_scenario` keeps both. The 3 s are not a part of `timeoutMs`. If the page does not answer
+- `TEXT_LEFT` from `sf_wait` with `stays`: the text showed, but in the next 3 s it left, something covered it, or the page moved to a different page.
+  `afterMs` tells how long it showed, `coveredBy` names the cover, and `movedTo` is the address of the other page. A text that also shows on the other page
+  is not "still there". A reload of the same page is no other page. The check in `sf_scenario` keeps all three. The 3 s are not a part of `timeoutMs`. If the page does not answer
   during the 3 s, the code is `TIMEOUT`.
 - A `gone` for a text that was not there takes 3 s, also in a replay. With `any`, a different condition can win before that.
 - `neverSeen`, `neverSeenSince`, `coverUnchecked` and `inBox` of an `sf_wait` are in the result, and in its check in `sf_scenario`. They do not

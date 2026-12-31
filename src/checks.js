@@ -243,7 +243,7 @@ function map(tool, args, out, err) {
   }
   if (tool === 'sf_wait') {
     const cond = args.gone || args.exact || args.stays ? { text: args.text, ...(args.gone && { gone: true }), ...(args.exact && { exact: true }), ...(args.stays && { stays: true }) } : args.text;
-    const actual = pass ? (args.any ? (got.matched ? { ...got.matched, ...pick(got, ['found']) } : null) : got.found ?? cond) : code === 'TEXT_COVERED' ? { covered: got.covered } : code === 'TEXT_LEFT' ? pick(got, ['afterMs', 'coveredBy']) : null; // covered: the text was there, under a layer; afterMs: it showed for so long
+    const actual = pass ? (args.any ? (got.matched ? { ...got.matched, ...pick(got, ['found']) } : null) : got.found ?? cond) : code === 'TEXT_COVERED' ? { covered: got.covered } : code === 'TEXT_LEFT' ? pick(got, ['afterMs', 'coveredBy', 'movedTo']) : null; // covered: the text was there, under a layer; afterMs: it showed for so long
     // An error toast that a condition with no type met does not show that the wait meant the error.
     const met = pass && args.any && got.matched;
     const untyped = met && met.toast != null && met.type === 'error' && !args.any[met.index]?.type;

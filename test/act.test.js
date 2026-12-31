@@ -3751,7 +3751,7 @@ test('waitFor stays holds only for a text that shows on for 3 s, no org', { time
 test('waitFor stays takes one poll without the text for no leaving, nor one it cannot tell, no org', { timeout: 60_000 }, async () => {
   const wait = async ({ count = () => 1, doc = () => 1, read = () => ({ covered: [], checked: 1 }) }) => {
     let [poll, reads] = [0, 0];
-    const scope = { page: () => ({ context: () => ({}), evaluate: async () => doc((reads += 1)) }), ariaSnapshot: async () => '',
+    const scope = { page: () => ({ context: () => ({}), url: () => 'http://org.test/', evaluate: async () => doc((reads += 1)) }), ariaSnapshot: async () => '',
       ...copiesOf({ count: async () => count((poll += 1)), nth: () => ({ evaluate: async () => read(poll) }) }) };
     const from = Date.now();
     const r = await act.waitFor(scope, { text: 'x', stays: true, timeout: 500 }).then((x) => x.coverUnchecked ?? 'held', (e) => e.code);
@@ -3771,6 +3771,8 @@ test('waitFor stays takes one poll without the text for no leaving, nor one it c
     ['no document answered', { count: but(3, 4), doc: () => null }, 'held'],
     ['covered once, then a read that was lost', { read: (n) => (n === 3 ? layer : n === 4 ? null : shown) }, 'held'],
     ['a 0 counted across a swap, then covered twice', { count: but(3), doc: (n) => n, read: (n) => ([4, 5].includes(n) ? layer : shown) }, 'TEXT_LEFT'],
+    ['lost, then in the page with its cover unread, then lost', { count: but(3, 5), read: (n) => (n === 4 ? null : shown) }, 'held'],
+    ['no cover read until the time limit, then each one', { read: () => (Date.now() - t0 < 700 ? null : shown) }, 'held', 3_000],
     ['covered twice', { read: (n) => ([3, 4].includes(n) ? layer : shown) }, 'TEXT_LEFT'],
     // A cover that no read reaches is said, as on a wait without stays, and looked for until 6 s.
     ['no cover read at all', { read: () => null }, true, 5_900],
@@ -3786,6 +3788,39 @@ test('waitFor stays takes one poll without the text for no leaving, nor one it c
     assert.ok(ms >= least && ms < 8_000, `${name}: took ${ms} ms`);
   }));
   assert.equal(slow, 1, 'control: the slow read ran');
+});
+
+// No org, no browser: the text shows from the first count to lastMs after it; a count answers takes(ms) later.
+test('waitFor stays asks once more when the 3 s are over, and that look decides, no org', { timeout: 30_000 }, async () => {
+  const wait = async (lastMs, takes) => {
+    let from;
+    const count = async () => { from ??= Date.now(); const ms = Date.now() - from; await new Promise((r) => { setTimeout(r, takes(ms)); }); return Number(ms < lastMs); };
+    const scope = { page: () => ({ context: () => ({}), url: () => 'http://org.test/', evaluate: async () => 1 }), ariaSnapshot: async () => '', ...copiesOf({ count, nth: () => ({ evaluate: async () => ({ covered: [], checked: 1 }) }) }) };
+    return act.waitFor(scope, { text: 'x', stays: true }).then(() => 'held', (e) => e);
+  };
+  // Seen at 150 ms, so the 3 s are over at 3,150 ms; a look each 250 ms alone would miss that moment.
+  const [late, slow] = await Promise.all([wait(3_210, () => 150), wait(3_300, (ms) => (ms > 2_700 && ms < 3_300 ? 1_000 : 0))]);
+  assert.equal(late, 'held', `it left after the 3 s: ${late.message}`);
+  assert.deepEqual([slow.code, slow.evidence?.afterMs, Date.parse(slow.evidence?.left) - Date.parse(slow.evidence?.seen)], ['TEXT_LEFT', 3_000, 3_000], 'a look that began too early tells nothing of the end');
+});
+
+test('waitFor stays fails for a text that shows on, but on another page, no org', { timeout: 60_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.route('http://org.test/**', (r) => r.fulfill({ contentType: 'text/html', body: '<main><p>On the board</p></main>' }));
+  const at = (id, tail = 'view') => `http://org.test/lightning/r/Account/${id}/${tail}`;
+  const [one, two] = ['001000000000001AAA', '001000000000002AAA'];
+  const stays = async (start, js) => {
+    await page.goto(start);
+    await page.evaluate((x) => { setTimeout(() => eval(x), 700); }, js);
+    return act.waitFor(page, { text: 'On the board', stays: true }).then(() => 'held', (e) => e);
+  };
+  for (const [start, js, to] of [[at(one), `history.pushState(null, '', '${at(two)}')`, at(two)], [at(one), `location.href = '${at(two)}'`, at(two)], ['http://org.test/lightning/n/One', "history.pushState(null, '', '/lightning/n/Two')", 'http://org.test/lightning/n/Two']]) {
+    const e = await stays(start, js);
+    assert.deepEqual([e.code, e.evidence?.movedTo], ['TEXT_LEFT', to], js);
+    assert.ok(e.message.includes(`showed, but the page moved to ${to} after `) && e.evidence.afterMs >= 300 && e.evidence.afterMs < 2_000, e.message);
+  }
+  assert.equal(await stays(at(one), 'location.reload()'), 'held', 'the same page again');
+  assert.equal(await stays(at(one, 'edit'), `history.pushState(null, '', '${at(one)}')`), 'held', 'its edit dialog closed');
 });
 
 test('waitFor gone marks neverSeen when the text was at no time on the page, no org', { timeout: 30_000 }, async (t) => {

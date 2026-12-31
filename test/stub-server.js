@@ -213,7 +213,7 @@ lib.nav.openTab = (s, tab, opts) => {
     goto: async (u) => { at = u; s.page.url = () => u; s.page.emit?.('framenavigated', s.page.mainFrame?.()); s.page.emit?.('domcontentloaded', s.page); }, // a reload of the same URL is heard too
     getByRole: (role) => (role === 'main' ? main : { waitFor: async () => {}, isVisible: async () => !at.endsWith('/lightning/n/SfUi_Vf') }),
   };
-  return realOpenTab({ ...s, origin: '', page }, tab, opts);
+  return realOpenTab({ ...s, origin: 'https://x', page }, tab, opts);
 };
 // An object home that a custom page replaces: openList returns main with its warning, as nav does (any other object as before).
 const realOpenList = lib.nav.openList;

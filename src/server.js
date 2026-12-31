@@ -1380,7 +1380,7 @@ tool('sf_wait','Wait until text shows (or, with gone, leaves) in a component, th
     text: z.string().optional(),
     gone: z.boolean().optional(),
     exact: z.boolean().optional().describe('text is the whole text of one element, in the letter case given; white space is folded'),
-    stays: z.boolean().optional().describe('for "still here" after an action, with text only: once the text showed within timeoutMs, it must stay shown for 3 s more, on this page, else TEXT_LEFT says when it left or what covered it'),
+    stays: z.boolean().optional().describe('for "still here" after an action, with text only: once the text showed within timeoutMs, it must stay shown for 3 s more, on this page, else TEXT_LEFT says when it left, what covered it, or where the page moved to'),
     any: z.array(z.object({ text: z.string().optional(), gone: z.boolean().optional(), exact: z.boolean().optional(), toast: z.string().optional().describe('text in a toast\'s title or message, any case'), type: z.enum(lib.act.TOAST_TYPES).optional().describe('the toast\'s type') }).strict())
       .optional().describe('conditions, each a text (with gone, exact) or a toast; the first to hold wins'),
     timeoutMs: z.number().optional().describe('default 30000; 0 checks once and does not wait'),
