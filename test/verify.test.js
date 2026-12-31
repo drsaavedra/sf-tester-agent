@@ -867,6 +867,34 @@ test('pageRequired takes the layout from the branch first, the org otherwise, an
   assert.equal(weak.out.at(-1), 'changed 0, covered 0, uncovered 0, ran 1, passed 0, failed 1');
 });
 
+test('pageRequired finds a branch layout whose file name Salesforce escaped, by its decoded name', { timeout: 30_000 }, async (t) => {
+  const ask = async (layout, files) => {
+    const p = pageProject(t);
+    for (const [name, behavior] of files) { const f = path.join(p.dir, D, `layouts/${name}.layout-meta.xml`); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, LAYOUT_XML(behavior)); }
+    return (await go(p, org({ layout, md: ORG_MD('Edit') }))).out[0];
+  };
+  const found = (layout) => `PASS size Size__c (layout ${layout} from branch file: Required; readable from org) [predicted]`;
+  for (const [layout, file] of [
+    ['Typed (Sales) Layout', 'SfUiTyped__c-Typed %28Sales%29 Layout'],
+    ['Typed A/B Layout', 'SfUiTyped__c-Typed A%2FB Layout'],
+    ['Typed (Sales) Layout', 'sfuityped__c-typed %28sales%29 layout'],
+    ['Typed 50% Layout', 'SfUiTyped__c-Typed 50% Layout'], // does not decode: compared as it is
+    ['Typed %28 Layout', 'SfUiTyped__c-Typed %2528 Layout'],
+  ]) assert.equal(await ask(layout, [[file, 'Required']]), found(layout), file);
+  const other = await ask('Typed (Sales) Layout', [['SfUiTyped__c-Typed %28Service%29 Layout', 'Required']]);
+  assert.match(other, /^FAIL size .*layout Typed \(Sales\) Layout from org: Edit/, 'another layout\'s file never answers');
+  const literal = await ask('Typed %28 Layout', [['SfUiTyped__c-Typed %28 Layout', 'Required']]);
+  assert.match(literal, /^FAIL size .*from org: Edit/, 'the file of "Typed ( Layout" is not the file of "Typed %28 Layout"');
+  // The two names differ by escape too, so that a disk that ignores case holds both files.
+  const exact = await ask('Typed (b) Layout', [['SfUiTyped__c-Typed %28B%29 Layout', 'Edit'], ['SfUiTyped__c-Typed (b) Layout', 'Required']]);
+  assert.equal(exact, found('Typed (b) Layout'), 'the exact name wins over a differently cased one');
+  const two = pageProject(t, LAYOUT_XML('Edit'));
+  fs.writeFileSync(path.join(two.dir, 'sfdx-project.json'), JSON.stringify({ packageDirectories: [{ path: 'force-app' }, { path: 'other' }], sourceApiVersion: '66.0' }));
+  fs.mkdirSync(path.join(two.dir, 'other/layouts'), { recursive: true });
+  fs.writeFileSync(path.join(two.dir, 'other/layouts/SfUiTyped__c-Typed %28Sales%29 Layout.layout-meta.xml'), LAYOUT_XML('Required'));
+  assert.equal((await go(two, org({ layout: 'Typed (Sales) Layout', md: ORG_MD('Edit') }))).out[0], found('Typed (Sales) Layout'), 'a second package directory is read when the first has no such layout');
+});
+
 test('a check whose branch file resolves into the bench key at read time is refused, not an ERROR line, no org', { timeout: 30_000 }, async (t) => {
   const key = benchKey(t);
   const p = pageProject(t, LAYOUT_XML('Required'));

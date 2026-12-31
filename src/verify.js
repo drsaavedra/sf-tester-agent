@@ -52,9 +52,10 @@ function readProject(file) {
 }
 
 // The entry of folder at named seg in any case, an exact name first (macOS and Linux CI differ); none when at is no folder.
-const entryCI = (at, seg) => {
+// nameOf reads an entry's name before it is compared.
+const entryCI = (at, seg, nameOf = (n) => n) => {
   const names = fs.existsSync(at) && fs.statSync(at).isDirectory() ? fs.readdirSync(at) : [];
-  return names.find((n) => n === seg) ?? names.find((n) => n.toLowerCase() === seg.toLowerCase());
+  return names.find((n) => nameOf(n) === seg) ?? names.find((n) => nameOf(n).toLowerCase() === seg.toLowerCase());
 };
 // A package directory as the folder on disk spells it, so every lookup joined to it finds the folder on Linux CI too;
 // a folder not on disk keeps the json's spelling.
@@ -1028,8 +1029,18 @@ const muteFile = (n) => `mutingpermissionsets/${n}.mutingpermissionset-meta.xml`
 const groupFile = (n) => `permissionsetgroups/${n}.permissionsetgroup-meta.xml`;
 const ruleFile = (n) => `restrictionRules/${n}.rule-meta.xml`;
 const targetOf = (xml) => (xml == null ? null : unxml(xml.match(/<targetEntity>([^<]*)<\/targetEntity>/)?.[1] ?? '').trim());
-// A file name and a metadata name are one in any case, with the characters Salesforce escapes in a file name (%28) read back.
-const fileNamed = (a, b) => { const plain = (n) => { try { return decodeURIComponent(n); } catch { return n; } }; return plain(a).toLowerCase() === plain(b).toLowerCase(); };
+// A file name with the characters Salesforce escapes in it (%28) read back; one that does not decode stays as it is.
+const plainName = (n) => { try { return decodeURIComponent(n); } catch { return n; } };
+// A file name and a metadata name are one in any case, escaped or not.
+const fileNamed = (a, b) => plainName(a).toLowerCase() === plainName(b).toLowerCase();
+// A layout's XML by the name the org gives it, which can hold a character the file name escapes, a slash included.
+const layoutFile = (proj, name) => {
+  for (const dir of resolveCI(proj, 'layouts', true)) {
+    const hit = entryCI(dir, `${name}.layout-meta.xml`, plainName);
+    if (hit) return readIn(path.join(dir, hit), 'utf8');
+  }
+  return null;
+};
 // A set or group file that needs session activation; a session group's own org set says so too (Type Session, measured).
 const sessionFile = (xml) => /<hasActivationRequired>true<\/hasActivationRequired>/.test(xml);
 // A group component's PermissionSet as ns__Name, or Name.
@@ -1378,8 +1389,7 @@ async function pageCheck(c, ctx) {
     if (!row && c.recordType) throw new Error(`no layout row for record type ${c.recordType} on ${c.object}`);
     if (!row) throw new Error(`no layout assigned to ${c.persona.profile} for ${c.object}`);
     label = `layout ${row.Layout.Name}`;
-    // ponytail: a layout whose name has characters Salesforce escapes in a file name (%28) is not found on the branch.
-    const xml = branchFile(proj, `layouts/${c.object}-${row.Layout.Name}.layout-meta.xml`);
+    const xml = layoutFile(proj, `${c.object}-${row.Layout.Name}`);
     from = xml ? 'branch file' : 'org';
     const md = xml ? null : (await q(`SELECT Metadata FROM Layout WHERE Id = '${sq(row.LayoutId)}'`))[0]?.Metadata;
     if (!xml && !md) throw new Error(`no layout ${row.Layout.Name} on the branch or in the org`);
