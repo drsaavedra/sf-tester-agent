@@ -548,7 +548,7 @@ function methodsOf(code, own) {
     const f = new Set();
     for (const x of s) { for (const y of direct.get(x)) (fut.has(y) ? f : s).add(y); for (const y of queues.get(x)) f.add(y); }
     const p = new Set(s);
-    for (const x of p) for (const y of [...direct.get(x), ...loosely.get(x)]) p.add(y);
+    for (const x of p) for (const y of [...direct.get(x), ...loosely.get(x), ...(s.has(x) ? [] : queues.get(x))]) p.add(y);
     reach[n] = [...s].filter(Boolean);
     may[n] = [...p].filter((x) => x && !s.has(x));
     futures[n] = [...f];
@@ -797,7 +797,7 @@ function apexFacts(code, classes, own = null, object = null, part = null) {
     if (c && handedOver(code, m.index, m.index + m[0].length)) calls.push({ cls: c.name, method: m[2] ? `:${m[2]}` : null, at: m.index, async: null, open: true });
   }
   // A class's write or DML belongs to the method, property or inner class it is in: a call carries only what it reaches.
-  for (const x of [...writes, ...dml, ...unread]) { const n = ms?.partAt(x.at); if (n) x.in = n; }
+  for (const x of [...writes, ...dml, ...unread, ...calls]) { const n = ms?.partAt(x.at); if (n) x.in = n; }
   if (part) for (const xs of [writes, dml, unread, outside]) xs.splice(0, xs.length, ...xs.filter((x) => x.at >= part[0] && x.at < part[1]));
   return { writes, dml, unread, limits, calls, outside, callout: CALLOUT.test(code), ms };
 }
@@ -900,14 +900,14 @@ function triggerGraph(name, src, meta, classes, source) {
     if (h.callout) Object.assign(cls, { blindSpot: true, blindSpotReason: 'callout: the response is not in the metadata' });
     // Base.m( is read with the class; new Base( is another object.
     const read = (x) => x.method && !x.chained && bases.some((b) => b.name === x.cls);
-    const deeper = [...new Set(h.calls.filter((x) => !read(x)).map((x) => x.cls).filter((x) => x !== k.name))];
-    if (deeper.length) cls.limits.push(`calls ${deeper.join(', ')}: not read (one level)`);
+    const calls = h.calls.filter((x) => !read(x) && x.cls !== k.name);
+    if (calls.length) cls.limits.push(`calls ${[...new Set(calls.map((x) => x.cls))].join(', ')}: not read (one level)`);
     const alien = (b) => b && !classes.has(b.toLowerCase()) && !STANDARD.has(b.split('.')[0].toLowerCase()) && !/exception$/i.test(b);
     const away = [...new Set([...h.outside.map((x) => x.cls), ...[kc.match(/\bclass\s+\w+\s+extends\s+([\w.]+)/i)?.[1], ...bases.map(baseOf)].filter(alien)])];
     if (away.length) cls.limits.push(`runs ${away.join(', ')}: not in the project, not read`);
     out.nodes.push(cls);
     facts(to, h, (x) => (x.in ? { in: x.in } : {}));
-    return { ms, to };
+    return { ms, to, calls };
   };
   const nodeOf = (k) => built.get(k.name) ?? built.set(k.name, classNode(k)).get(k.name);
   const call = (to, ops, c) => out.edges.push({ from: id, to, kind: c.async ? 'async_boundary' : 'calls', async: c.async ?? null, method: c.method ?? null, ...(c.made ? { made: true } : {}), ...(c.open ? { open: true } : {}), ...(c.possible ? { possible: true } : {}), confidence: 'inferred', ops });
@@ -924,10 +924,11 @@ function triggerGraph(name, src, meta, classes, source) {
     const opsOf = (u) => { const from = ctx(u.from); return ctx(u.at).filter((o) => from.includes(o)); };
     const sub = /\b(?:virtual|abstract)\b/i.test(header);
     for (const u of uses.calls) {
-      // equals( or toString( that the class does not have is Apex's own. A field, and a property that writes nothing, is no call.
+      // equals( or toString( that the class does not have is Apex's own. A field is no call, nor a property that runs no write, job or other class.
       if (!has(u.method) && (DATA_METHODS.has(u.method) || u.method[0] === '.')) continue;
-      const { ms, to } = nodeOf(k);
-      if (u.method[0] === '.' && !out.edges.some((e) => e.from === to && [...ms.reach[u.method], ...ms.may[u.method]].includes(e.in))) continue;
+      const { ms, to, calls } = nodeOf(k);
+      const runs = (x) => ms.reach[u.method].includes(x.in) || ms.may[u.method].includes(x.in);
+      if (u.method[0] === '.' && !ms.futures[u.method].length && !out.edges.some((e) => e.from === to && runs(e)) && !calls.some(runs)) continue;
       const ops = opsOf(u);
       call(to, ops, { method: u.method, possible: (u.typed && sub) || u.over?.some((x) => ctx(x).some((o) => ops.includes(o))) });
     }

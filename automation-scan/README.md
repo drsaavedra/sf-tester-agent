@@ -359,9 +359,10 @@ The code reaches an inner class when it makes an object of the class or calls a 
 when it reads the property. A static property that the trigger names (`H.ready`) is an exception: each write in it is a
 possible writer, never the sure one, since the scan does not tell a read from a set, a type or a variable with the name
 of the class. When the code sets a property of an object, each write in the property is also a possible writer. A
-property that writes nothing in its own class is no call. Thus, when it calls a different class, the scan gives no
-blind spot, and it can name an earlier writer as sure. The scan reads an inner class as one block. Thus, when the code
-uses one method of an inner class, the scan can name the class as sure for a write in a different method of it.
+property is no call when it writes nothing, queues no job and calls no other class of the project. Thus, when it calls
+a class that is not in the project, the scan gives no blind spot, and it can name an earlier writer as sure. The scan
+reads an inner class as one block. Thus, when the code uses one method of an inner class, the scan can name the class
+as sure for a write in a different method of it.
 
 ### Scheduled paths of a flow
 

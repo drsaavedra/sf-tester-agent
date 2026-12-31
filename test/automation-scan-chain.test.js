@@ -2012,3 +2012,14 @@ test('a static property that a trigger names is a possible writer, never the sur
   // A field, and a property that writes nothing, are no call, so what the scan cannot read of their class is no doubt.
   for (const code of ['public static Boolean ready { get; private set; }', 'public static Boolean ready { get { return Setting.on(); } }', 'public static final Boolean ready = true;']) assert.equal(run('if (H.ready) { }', own(`${code} public static void go(String n) { Type.forName(n).newInstance(); ${SETS} }`)), F, code);
 });
+
+test('a property that queues a job or calls a class of the project is a call, though its own class writes nothing in it', (t) => {
+  const run = afterFlow(t);
+  const job = (get) => ({ H: `public class H implements Queueable { public static Boolean ready { get { ${get} return true; } } public Boolean mine { get { ${get} return true; } } static void kick() { System.enqueueJob(new H()); } @future static void later() { set(); } static void set() { update new A__c(Id = '001', S__c = 'x'); } public void execute(QueueableContext c) { set(); } }` });
+  for (const get of ['System.enqueueJob(new H());', 'kick();', 'later();']) assert.equal(run('if (H.ready) { }', job(get), 'after insert'), MAYBE, get);
+  assert.equal(run('H h = new H(); if (h.mine) { }', job('System.enqueueJob(new H());'), 'after insert'), H, 'the property of an object, that queues the job itself');
+  assert.equal(run('if (H.ready) { }', job(''), 'after insert'), F, 'control: it queues nothing');
+  const calls = (get, W = SETS) => ({ H: `public class H { public static Boolean ready { get { ${get} return true; } } static void idle() { W.go(); } static void help() { W.go(); } }`, W: `public class W { public static void go() { ${W} } }` });
+  for (const get of ['W.go();', 'new W().toString();', 'help();']) assert.equal(run('if (H.ready) { }', calls(get)), MAYBE, get);
+  assert.equal(run('if (H.ready) { }', calls('')), F, 'control: only a method that nothing calls uses the other class');
+});
