@@ -60,8 +60,8 @@ async function calibrate(s, session, cases, resolve) {
   return { checked: rows.length, matched: rows.filter((r) => r.ok).length, rows };
 }
 
-// Every component and field on a FlexiPage, from its XML or Tooling Metadata: { region, facet, componentName | field,
-// identifier, props, rule, actions }; rule is { booleanFilter, criteria } or null, actions are a highlights panel's { name, rule }.
+// Every component and field on a FlexiPage, from its XML or Tooling Metadata: { region, facet, componentName | field, identifier, props, rule, actions }, a field with
+// its behavior (required, readonly, none); rule is { booleanFilter, criteria } or null, actions are a highlights panel's { name, rule }.
 const ruleOf = (r) => (r ? { booleanFilter: r.booleanFilter ?? null, criteria: (r.criteria || []).map((k) => ({ leftValue: k.leftValue, operator: k.operator, rightValue: k.rightValue ?? '' })) } : null);
 const ruleXml = (b) => { const vr = block(b, 'visibilityRule')[0]; return vr ? { booleanFilter: field(vr, 'booleanFilter'), criteria: block(vr, 'criteria').map((k) => ({ leftValue: field(k, 'leftValue'), operator: field(k, 'operator'), rightValue: field(k, 'rightValue') ?? '' })) } : null; };
 function components(src) {
@@ -74,7 +74,7 @@ function components(src) {
           actions: (props.find((p) => p.name === 'actionNames')?.valueList?.valueListItems || []).map((a) => ({ name: a.value, rule: ruleOf(a.visibilityRule) })) }];
       }
       const f = i.fieldInstance;
-      return f ? [{ region: r.name, facet: r.type === 'Facet', field: f.fieldItem.replace(/^Record\./, ''), identifier: f.identifier, props: {}, rule: ruleOf(f.visibilityRule) }] : [];
+      return f ? [{ region: r.name, facet: r.type === 'Facet', field: f.fieldItem.replace(/^Record\./, ''), identifier: f.identifier, behavior: (f.fieldInstanceProperties || []).find((p) => p.name === 'uiBehavior')?.value ?? 'none', props: {}, rule: ruleOf(f.visibilityRule) }] : [];
     }));
   }
   return block(src, 'flexiPageRegions').flatMap((rb) => block(rb, 'itemInstances').flatMap((ib) => {
@@ -82,7 +82,10 @@ function components(src) {
     const own = rb.replace(/<itemInstances>[\s\S]*?<\/itemInstances>/g, '');
     const [region, facet] = [field(own, 'name'), field(own, 'type') === 'Facet'];
     const fi = block(ib, 'fieldInstance')[0];
-    if (fi) return [{ region, facet, field: unxml(field(fi, 'fieldItem') ?? '').replace(/^Record\./, ''), identifier: field(fi, 'identifier'), props: {}, rule: ruleXml(fi) }];
+    if (fi) {
+      const ui = block(fi, 'fieldInstanceProperties').find((p) => field(p, 'name') === 'uiBehavior');
+      return [{ region, facet, field: unxml(field(fi, 'fieldItem') ?? '').replace(/^Record\./, ''), identifier: field(fi, 'identifier'), behavior: (ui && field(ui, 'value')) ?? 'none', props: {}, rule: ruleXml(fi) }];
+    }
     return block(ib, 'componentInstance').map((cb) => ({
       region, facet, componentName: field(cb, 'componentName'), identifier: field(cb, 'identifier'),
       props: Object.fromEntries(block(cb, 'componentInstanceProperties').map((pb) => [field(pb, 'name'), field(pb, 'value')])),

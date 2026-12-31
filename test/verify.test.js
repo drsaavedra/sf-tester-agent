@@ -8,6 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const cli = require('../src/cli');
 const verify = require('../src/verify');
+const { components } = require('../src/page');
 const { SfUiError } = require('../src/errors');
 
 const RULE = 'objects/SfUiProbe__c/validationRules/SfUi_Count_Not_Negative';
@@ -737,10 +738,13 @@ const FLEXI_XML = (v) => `<FlexiPage><flexiPageRegions><itemInstances><fieldInst
 
 test('layout and FlexiPage XML read to field maps, entities decoded; the fixture layouts say what the checks expect', () => {
   assert.deepEqual(verify.layoutXml(LAYOUT_XML('Edit').replace('Size__c', 'A&amp;B__c')), { Name: 'Required', 'A&B__c': 'Edit' });
-  assert.deepEqual(verify.pageXml(FLEXI_XML('required')), { Size__c: 'required', Name: 'none' });
+  assert.deepEqual(components(FLEXI_XML('required')).filter((x) => x.field).map((x) => [x.field, x.behavior]), [['Size__c', 'required'], ['Name', 'none']]);
   assert.equal(verify.layoutXml(read('layouts/SfUiTyped__c-SF UI Typed Layout.layout-meta.xml')).Size__c, 'Required');
   assert.equal(verify.layoutXml(read('layouts/SfUiTyped__c-SF UI Typed Alpha Layout.layout-meta.xml')).Size__c, 'Edit');
 });
+
+// What each answer of a check with no flexiPage says it did not read.
+const LAYOUT_ONLY = '; not checked: the Lightning page, only the layout was read (a Dynamic Forms page can differ)';
 
 // The app the org's Tooling API gives by default: it sends the gate and dynamic objects to the pages the componentVisible tests read.
 const view = (content, object) => ({ actionName: 'View', type: 'Flexipage', content, formFactor: 'Large', pageOrSobjectType: object });
@@ -857,13 +861,13 @@ test('pageRequired takes the layout from the branch first, the org otherwise, an
   const p = pageProject(t, LAYOUT_XML('Required'));
   const branch = await go(p, org({ md: ORG_MD('Edit') }));
   assert.equal(branch.code, 0);
-  assert.equal(branch.out[0], 'PASS size Size__c (layout SF UI Typed Layout from branch file: Required; readable from org) [predicted]');
+  assert.equal(branch.out[0], `PASS size Size__c (layout SF UI Typed Layout from branch file: Required; readable from org${LAYOUT_ONLY}) [predicted]`);
   const q = pageProject(t);
   const fromOrg = await go(q, org({ md: ORG_MD('Required') }));
-  assert.equal(fromOrg.out[0], 'PASS size Size__c (layout SF UI Typed Layout from org: Required; readable from org) [predicted]');
+  assert.equal(fromOrg.out[0], `PASS size Size__c (layout SF UI Typed Layout from org: Required; readable from org${LAYOUT_ONLY}) [predicted]`);
   const weak = await go(pageProject(t, LAYOUT_XML('Edit')), org({ md: ORG_MD('Required'), describe: { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: true } }));
   assert.equal(weak.code, 1);
-  assert.match(weak.out[0], /^FAIL size Size__c required is false, the requirement says true \(layout SF UI Typed Layout from branch file: Edit; readable from org; field required false from org\)/);
+  assert.match(weak.out[0], /^FAIL size Size__c required is false, the requirement says true \(layout SF UI Typed Layout from branch file: Edit; readable from org; field required false from org; not checked: the Lightning page, /);
   assert.equal(weak.out.at(-1), 'changed 0, covered 0, uncovered 0, ran 1, passed 0, failed 1');
 });
 
@@ -873,7 +877,7 @@ test('pageRequired finds a branch layout whose file name Salesforce escaped, by 
     for (const [name, behavior] of files) { const f = path.join(p.dir, D, `layouts/${name}.layout-meta.xml`); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, LAYOUT_XML(behavior)); }
     return (await go(p, org({ layout, md: ORG_MD('Edit') }))).out[0];
   };
-  const found = (layout) => `PASS size Size__c (layout ${layout} from branch file: Required; readable from org) [predicted]`;
+  const found = (layout) => `PASS size Size__c (layout ${layout} from branch file: Required; readable from org${LAYOUT_ONLY}) [predicted]`;
   for (const [layout, file] of [
     ['Typed (Sales) Layout', 'SfUiTyped__c-Typed %28Sales%29 Layout'],
     ['Typed A/B Layout', 'SfUiTyped__c-Typed A%2FB Layout'],
@@ -980,10 +984,10 @@ test('a record type name that several rows match takes the active one, then the 
 test('a field not on the layout is FAIL whatever the expectation says; field-level required counts', { timeout: 30_000 }, async (t) => {
   const o = org({ md: { layoutSections: [{ layoutColumns: [{ layoutItems: [{ field: 'Name', behavior: 'Required' }] }] }] } });
   const gone = await go(pageProject(t), o);
-  assert.match(gone.out[0], /^FAIL size Size__c not on layout SF UI Typed Layout \(layout SF UI Typed Layout from org\)/);
+  assert.match(gone.out[0], /^FAIL size Size__c not on layout SF UI Typed Layout \(layout SF UI Typed Layout from org; not checked: the Lightning page, /);
   const p = pageProject(t, LAYOUT_XML('Edit'), '<CustomField><required>true</required></CustomField>');
   const fieldLevel = await go(p, org());
-  assert.match(fieldLevel.out[0], /^PASS size Size__c \(layout SF UI Typed Layout from branch file: Edit; field required true from branch file\)/);
+  assert.match(fieldLevel.out[0], /^PASS size Size__c \(layout SF UI Typed Layout from branch file: Edit; field required true from branch file; not checked: the Lightning page, /);
   const describe = await go(pageProject(t, LAYOUT_XML('Edit')), org({ describe: { name: 'Size__c', nillable: false, createable: true, defaultedOnCreate: false } }));
   assert.match(describe.out[0], /field required true from org/);
   const nothing = await go(pageProject(t, LAYOUT_XML('Edit')), org({ describe: { name: 'Other__c' } }));
@@ -1001,6 +1005,57 @@ test('a check that names a flexiPage reads that page: its uiBehavior on the bran
   fs.writeFileSync(f, FLEXI_XML('readonly'));
   const b = await go(p, org1);
   assert.match(b.out[0], /^FAIL dyn Size__c required is false, the requirement says true \(page SfUi_Dyn_Typed from branch file: readonly; readable from org; the persona gets it from app; field required false from org\)/);
+});
+
+// One placement of Size__c as the branch XML and as the org's Tooling JSON hold it; stage gives it a visibility rule.
+const placedXml = ([ui, stage]) => `<itemInstances><fieldInstance><fieldInstanceProperties><name>uiBehavior</name><value>${ui}</value></fieldInstanceProperties><fieldItem>Record.Size__c</fieldItem><identifier>Size_${ui}</identifier>${stage ? `<visibilityRule><criteria><leftValue>{!Record.Stage__c}</leftValue><operator>EQUAL</operator><rightValue>${stage}</rightValue></criteria></visibilityRule>` : ''}</fieldInstance></itemInstances>`;
+const placedJson = ([ui, stage]) => ({ fieldInstance: { fieldItem: 'Record.Size__c', identifier: `Size_${ui}`, fieldInstanceProperties: [{ name: 'uiBehavior', value: ui }], visibilityRule: stage ? { booleanFilter: null, criteria: [{ leftValue: '{!Record.Stage__c}', operator: 'EQUAL', rightValue: stage }] } : null } });
+// The answer for Size__c on a page, from the branch file and from the org.
+const onPage = async (t, { xml, json, required = true, describe }) => {
+  const make = () => project(t, [{ ...page('dyn', ['flexipages/SfUi_Dyn_Typed']), flexiPage: 'SfUi_Dyn_Typed', app: 'SfUi_App', recordType: 'Master', expect: { required } }]);
+  const p = make();
+  put(p, 'flexipages/SfUi_Dyn_Typed.flexipage-meta.xml', `<FlexiPage>${xml}</FlexiPage>`);
+  const o = () => org({ flexi: { flexiPageRegions: json }, ...(describe && { describe }) });
+  return { 'branch file': await go(p, o()), org: await go(make(), o()) };
+};
+const placements = (list) => ({ xml: `<flexiPageRegions>${list.map(placedXml).join('')}<name>main</name><type>Region</type></flexiPageRegions>`, json: [{ name: 'main', type: 'Region', itemInstances: list.map(placedJson) }] });
+
+test('pageRequired hands off when a copy the page makes required has a visibility rule, whatever the order and the expectation', { timeout: 30_000 }, async (t) => {
+  for (const list of [[['required', 'Lost']], [['required', 'Lost'], ['none', 'Open']], [['none', 'Open'], ['required', 'Lost']], [['required', 'Lost'], ['required', 'Open']]]) for (const required of [true, false]) {
+    for (const [from, r] of Object.entries(await onPage(t, { ...placements(list), required }))) {
+      assert.match(r.out[0], /^NEEDS BROWSER dyn Size__c /, `${from} ${JSON.stringify(list)} ${r.out[0]}`);
+      assert.match(r.out[0], /required only while a visibility rule shows it \(Size_required: \{!Record\.Stage__c\} EQUAL Lost/);
+      assert.ok(r.out[0].includes(`page SfUi_Dyn_Typed from ${from}: `), r.out[0]);
+      assert.equal(r.code, 0);
+    }
+  }
+});
+
+test('pageRequired hands off when the page makes one copy of the field required and another not', { timeout: 30_000 }, async (t) => {
+  for (const list of [[['required'], ['none']], [['readonly'], ['required']], [['required'], ['none', 'Open']]]) {
+    for (const r of Object.values(await onPage(t, placements(list)))) assert.match(r.out[0], new RegExp(`^NEEDS BROWSER dyn Size__c the page's 2 copies of the field differ in required: only the rendered page answers .*: ${list[0][0]} \\| ${list[1][0]};`), r.out[0]);
+  }
+});
+
+test('pageRequired still answers when the copies agree with no rule, or no copy is required', { timeout: 30_000 }, async (t) => {
+  for (const r of Object.values(await onPage(t, placements([['required'], ['required']])))) assert.match(r.out[0], /^PASS dyn Size__c \(page SfUi_Dyn_Typed from (org|branch file): required \| required;/);
+  // A rule on a copy that is not required cannot make the field required.
+  for (const r of Object.values(await onPage(t, { ...placements([['none', 'Open'], ['readonly', 'Lost']]), required: false }))) assert.match(r.out[0], /^PASS dyn Size__c \(page SfUi_Dyn_Typed from (org|branch file): none \| readonly;.*field required false from org/);
+});
+
+test('pageRequired hands off for a required field in a container that has a visibility rule', { timeout: 30_000 }, async (t) => {
+  const rule = '<visibilityRule><criteria><leftValue>{!Record.Stage__c}</leftValue><operator>EQUAL</operator><rightValue>Lost</rightValue></criteria></visibilityRule>';
+  const xml = (r) => `<flexiPageRegions>${placedXml(['required'])}<name>Facet-1</name><type>Facet</type></flexiPageRegions><flexiPageRegions><itemInstances><componentInstance><componentInstanceProperties><name>columns</name><value>Facet-1</value></componentInstanceProperties><componentName>flexipage:fieldSection</componentName><identifier>details</identifier>${r}</componentInstance></itemInstances><name>main</name><type>Region</type></flexiPageRegions>`;
+  const json = (r) => [{ name: 'Facet-1', type: 'Facet', itemInstances: [placedJson(['required'])] }, { name: 'main', type: 'Region', itemInstances: [{ componentInstance: { componentName: 'flexipage:fieldSection', identifier: 'details', componentInstanceProperties: [{ name: 'columns', value: 'Facet-1' }], visibilityRule: r } }] }];
+  const ruled = await onPage(t, { xml: xml(rule), json: json({ booleanFilter: null, criteria: [{ leftValue: '{!Record.Stage__c}', operator: 'EQUAL', rightValue: 'Lost' }] }) });
+  for (const r of Object.values(ruled)) assert.match(r.out[0], /^NEEDS BROWSER dyn Size__c .*\(details: \{!Record\.Stage__c\} EQUAL Lost\)/, r.out[0]);
+  // Control: the same section with no rule.
+  for (const r of Object.values(await onPage(t, { xml: xml(''), json: json(null) }))) assert.match(r.out[0], /^PASS dyn Size__c /, r.out[0]);
+});
+
+test('pageRequired answers a field required at field level from the field, whatever rule or copy the page has', { timeout: 30_000 }, async (t) => {
+  const describe = { name: 'Size__c', nillable: false, createable: true, defaultedOnCreate: false };
+  for (const list of [[['required', 'Lost']], [['required'], ['none']]]) for (const r of Object.values(await onPage(t, { ...placements(list), describe }))) assert.match(r.out[0], /^PASS dyn Size__c \(.*field required true from org\)/, r.out[0]);
 });
 
 test('a flexiPage check that names a record type the object lacks, or one inactive, is an ERROR; a real one or Master passes', { timeout: 30_000 }, async (t) => {
@@ -1436,7 +1491,7 @@ test('an item moved between package directories is not deleted: only an item wit
 test('a branch field file of type MasterDetail counts as required on the form', { timeout: 30_000 }, async (t) => {
   const p = pageProject(t, LAYOUT_XML('Edit'), '<CustomField><type>MasterDetail</type></CustomField>');
   const r = await go(p, org());
-  assert.match(r.out[0], /^PASS size Size__c \(.*field required true from branch file\)/);
+  assert.match(r.out[0], /^PASS size Size__c \(.*field required true from branch file; not checked: the Lightning page, /);
 });
 
 test('a JSON integer is an Integer literal, a larger safe one a Long, anything else a Decimal', () => {
@@ -1458,7 +1513,7 @@ test('BAD_CHECK for a date that does not round-trip, a datetime on one, and an i
 
 test('a field matches a layout or page item in any case, and a layout item with no behavior reads as Edit', { timeout: 30_000 }, async (t) => {
   const lower = await go(pageProject(t, LAYOUT_XML('Required').replace('Size__c', 'size__C')), org());
-  assert.equal(lower.out[0], 'PASS size Size__c (layout SF UI Typed Layout from branch file: Required; readable from org) [predicted]');
+  assert.equal(lower.out[0], `PASS size Size__c (layout SF UI Typed Layout from branch file: Required; readable from org${LAYOUT_ONLY}) [predicted]`);
   const none = '<Layout><layoutSections><layoutColumns><layoutItems><field>Size__c</field></layoutItems></layoutColumns></layoutSections></Layout>';
   assert.deepEqual(verify.layoutXml(none), { Size__c: 'Edit' });
   const edit = await go(pageProject(t, none), org());
@@ -1634,7 +1689,7 @@ function flsProject(t, grant) {
 test('a branch permission set decides for itself: a field the branch adds and grants is readable, one it drops is not', { timeout: 30_000 }, async (t) => {
   const granted = org({ readable: false, describe: { name: 'Other__c' } });
   const ok = await go(flsProject(t, true), granted);
-  assert.match(ok.out[0], /^PASS size Size__c \(.*readable from branch permission set SfUi_Probe\)/);
+  assert.match(ok.out[0], /^PASS size Size__c \(.*readable from branch permission set SfUi_Probe; not checked: /);
   assert.ok(!granted.asked.some((q) => /FROM FieldPermissions/.test(q)), 'the org is not asked');
   const dropped = org({ readable: false, describe: { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false } });
   const no = await go(flsProject(t, false), dropped);
@@ -2685,7 +2740,7 @@ test('a branch field file is found in any case', { timeout: 30_000 }, async (t) 
   fs.mkdirSync(path.dirname(f), { recursive: true });
   fs.writeFileSync(f, '<CustomField><required>true</required></CustomField>');
   const r = await go(p, org({ describe: { name: 'Size__c', permissionable: true, nillable: true, createable: true, defaultedOnCreate: true } }));
-  assert.match(r.out[0], /^PASS size Size__c \(.*field required true from branch file\)/, r.out.join('\n'));
+  assert.match(r.out[0], /^PASS size Size__c \(.*field required true from branch file; not checked: /, r.out.join('\n'));
 });
 
 test('a standard field with a file on the branch keeps its exemption and its required state from the org', { timeout: 30_000 }, async (t) => {
@@ -2699,7 +2754,7 @@ test('a standard field with a file on the branch keeps its exemption and its req
   fs.writeFileSync(f, '<CustomField><fullName>Name</fullName><label>Name</label></CustomField>');
   const o = org({ readable: false, describe: { name: 'Name', permissionable: false, nillable: false, createable: true, defaultedOnCreate: false } });
   const r = await go(p, o);
-  assert.match(r.out[0], /^PASS size Name \(.*field required true from org\)/, r.out.join('\n'));
+  assert.match(r.out[0], /^PASS size Name \(.*field required true from org; not checked: /, r.out.join('\n'));
   assert.ok(!o.asked.some((q) => /FROM FieldPermissions/.test(q)));
 });
 
@@ -2736,7 +2791,7 @@ test('an unprefixed permission set file stands for ns__Name only in the project\
     return p;
   };
   const own = await go(asNamed('pk'), org({ readable: false, describe: { name: 'Other__c' } }));
-  assert.match(own.out[0], /^PASS size Size__c \(.*readable from branch permission set pk__SfUi_Probe\)/, own.out.join('\n'));
+  assert.match(own.out[0], /^PASS size Size__c \(.*readable from branch permission set pk__SfUi_Probe; not checked: /, own.out.join('\n'));
   const other = await go(asNamed('zz'), org({ readable: false, describe: { name: 'Other__c' } }));
   assert.match(other.out[0], /^ERROR size Size__c read access to Size__c is not checkable/, other.out.join('\n'));
 });
@@ -2757,7 +2812,7 @@ test('every branch lookup matches its path in any case: layout, permission set, 
   c.checks[0].persona = { profile: 'Standard Platform User', permissionSets: ['SfUi_Probe'] };
   fs.writeFileSync(p.file, JSON.stringify(c));
   const r = await go(p, org({ readable: false, describe: { name: 'Other__c' } }));
-  assert.match(r.out[0], /^PASS size Size__c \(layout SF UI Typed Layout from branch file: Required; readable from branch permission set SfUi_Probe\)/, r.out.join('\n'));
+  assert.match(r.out[0], /^PASS size Size__c \(layout SF UI Typed Layout from branch file: Required; readable from branch permission set SfUi_Probe; not checked: the Lightning page, /, r.out.join('\n'));
   const fx = project(t, [{ ...page('dyn', ['flexipages/X']), flexiPage: 'SfUi_Dyn_Typed', app: 'SfUi_App', recordType: 'Master' }]);
   put(fx, 'FlexiPages/SFUI_DYN_TYPED.flexipage-meta.xml', FLEXI_XML('required'));
   const o = org({ describe: { name: 'Size__c', permissionable: false } });
@@ -4330,7 +4385,7 @@ test('componentVisible and pageRequired: a group\'s muting set takes away a stan
   };
   // A field read mute needs editable muted too: readable alone stores no row (measured 2026-12-01).
   assert.match((await page((f) => `<MutingPermissionSet>${f.replace('<editable>false<', '<editable>true<')}</MutingPermissionSet>`)).out[0], /^FAIL size Size__c Standard Platform User \+ Grp cannot read Size__c/);
-  assert.match((await page(() => '<MutingPermissionSet/>')).out[0], /^PASS size Size__c .*readable from branch permission set SfUi_Probe in group Grp\)/, 'control: nothing muted');
+  assert.match((await page(() => '<MutingPermissionSet/>')).out[0], /^PASS size Size__c .*readable from branch permission set SfUi_Probe in group Grp; not checked: /, 'control: nothing muted');
 });
 
 test('a muting set takes away Read only by its read flag: muted Edit, View All or Modify All leaves Read, and its row alone decides nothing', { timeout: 30_000 }, async (t) => {

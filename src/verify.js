@@ -925,11 +925,8 @@ async function sessionHandoffs(rows, checks, { s, api, proj }) {
 
 // Fields and how each is held, from the XML a branch holds. Small regexes over the blocks, no XML dependency.
 const layoutXml = (xml) => Object.fromEntries(block(xml, 'layoutItems').flatMap((b) => { const f = b.match(/<field>([^<]*)<\/field>/); return f ? [[unxml(f[1]), b.match(/<behavior>(\w+)<\/behavior>/)?.[1] ?? 'Edit']] : []; }));
-const pageXml = (xml) => Object.fromEntries(block(xml, 'itemInstances').flatMap((b) => { const f = b.match(/<fieldItem>Record\.([^<]+)<\/fieldItem>/); return f ? [[unxml(f[1]), b.match(/<name>uiBehavior<\/name>\s*<value>(\w+)<\/value>/)?.[1] ?? 'none']] : []; }));
-// The same two maps from the org's Tooling JSON.
+// The same map from the org's Tooling JSON.
 const layoutJson = (md) => Object.fromEntries(md.layoutSections.flatMap((x) => x.layoutColumns.flatMap((c) => c.layoutItems || [])).filter((i) => i.field).map((i) => [i.field, i.behavior ?? 'Edit']));
-const pageJson = (md) => Object.fromEntries(md.flexiPageRegions.flatMap((r) => r.itemInstances || []).filter((i) => i.fieldInstance)
-  .map((i) => [i.fieldInstance.fieldItem.replace(/^Record\./, ''), (i.fieldInstance.fieldInstanceProperties || []).find((p) => p.name === 'uiBehavior')?.value ?? 'none']));
 
 // The one path resolver for the branch: a path inside a package directory, under main/default or not, matched in any case
 // at every segment (macOS and Linux CI differ). An exact name wins over a differently cased one. With all, every layout
@@ -1339,7 +1336,7 @@ async function grantedBy(ctx, granted, from, p = '', none) {
 async function pageCheck(c, ctx) {
   const { s, api, proj } = ctx;
   const q = toolingOf(s, api);
-  let items, label, from;
+  let copies, label, from;
   // The field on the org's describe, else the branch's file: a field the branch adds is not in the org yet.
   const fieldXml = branchField(proj, c.object, c.field);
   let f;
@@ -1367,14 +1364,18 @@ async function pageCheck(c, ctx) {
     if (!read.ok) return { check: c.id, name: c.field, status: 'fail', error: `${whoOf(c)} cannot read ${c.field}`, detail: `field-level security from ${read.from}` };
     security = `; readable from ${read.from}`;
   }
-  let landed = '';
+  let landed = '', unread = '';
+  // Every copy of the field on the form, each { behavior, rules }: a page may place one field more than once.
+  // API names are case-insensitive: a form may spell the field differently from the check.
+  const same = (n) => n?.toLowerCase() === c.field.toLowerCase();
   if (c.flexiPage) {
     landed = `; the persona gets it from ${lands.level}`;
     label = `page ${c.flexiPage}`;
     const { xml, md } = await flexiPageOf(c, proj, q);
     from = xml ? 'branch file' : 'org';
     if (!xml && !md) throw new Error(`no FlexiPage ${c.flexiPage} on the branch or in the org`);
-    items = xml ? pageXml(xml) : pageJson(md);
+    const all = components(xml ?? md);
+    copies = all.filter((x) => same(x.field)).map((x) => ({ behavior: x.behavior, rules: rulesFor(all, x) }));
   } else {
     // A namespaced object ns__Obj__c is its DeveloperName Obj and its NamespacePrefix ns.
     const [ns, devName] = c.object.endsWith('__c') ? splitNs(c.object.slice(0, -3)) : [null, null];
@@ -1393,14 +1394,17 @@ async function pageCheck(c, ctx) {
     from = xml ? 'branch file' : 'org';
     const md = xml ? null : (await q(`SELECT Metadata FROM Layout WHERE Id = '${sq(row.LayoutId)}'`))[0]?.Metadata;
     if (!xml && !md) throw new Error(`no layout ${row.Layout.Name} on the branch or in the org`);
-    items = xml ? layoutXml(xml) : layoutJson(md);
+    copies = Object.entries(xml ? layoutXml(xml) : layoutJson(md)).filter(([n]) => same(n)).map(([, behavior]) => ({ behavior, rules: [] }));
+    unread = '; not checked: the Lightning page, only the layout was read (a Dynamic Forms page can differ)';
   }
   const base = { check: c.id, name: c.field };
-  // API names are case-insensitive: a layout may spell the field differently from the check.
-  const hit = Object.keys(items).find((k) => k.toLowerCase() === c.field.toLowerCase());
-  if (!hit) return { ...base, status: 'fail', error: `not on ${label}`, detail: `${label} from ${from}${landed}` };
-  const onForm = items[hit].toLowerCase() === 'required';
-  let detail = `${label} from ${from}: ${items[hit]}${security}${landed}`;
+  if (!copies.length) return { ...base, status: 'fail', error: `not on ${label}`, detail: `${label} from ${from}${landed}${unread}` };
+  const required = copies.filter((x) => x.behavior.toLowerCase() === 'required');
+  const ruled = required.flatMap((x) => x.rules);
+  const held = copies.map((x) => x.behavior).join(' | ');
+  // The form alone makes it required only when every copy says so and none of them can be hidden.
+  const onForm = required.length === copies.length && !ruled.length;
+  let detail = `${label} from ${from}: ${held}${security}${landed}`;
   let actual = onForm;
   if (!onForm) {
     // Required on the field counts on the form too: the branch's field file first, else the org describe.
@@ -1409,6 +1413,14 @@ async function pageCheck(c, ctx) {
     else fieldReq = !f.nillable && f.createable && !f.defaultedOnCreate;
     actual = fieldReq;
     detail += `; field required ${fieldReq} from ${fromFile ? 'branch file' : 'org'}`;
+  }
+  detail += unread;
+  if (!actual && required.length) {
+    const why = [
+      ruled.length && `required only while a visibility rule shows it (${ruled.map((r) => `${r.by ?? c.field}: ${ruleLine(r.rule)}`).join('; ')})`,
+      required.length < copies.length && `the page's ${copies.length} copies of the field differ in required`,
+    ].filter(Boolean).join('; ');
+    return { ...base, status: 'handoff', error: `${why}: only the rendered page answers`, detail };
   }
   if (actual === c.expect.required) return { ...base, status: 'pass', detail };
   return { ...base, status: 'fail', error: `required is ${actual}, the requirement says ${c.expect.required}`, detail };
@@ -2624,4 +2636,4 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
   return uncovered.length || n('fail') || n('error') ? 1 : 0;
 }
 
-module.exports = { changedFiles, describeOf, describeField, NOT_PLACED, sq, sharingDiffers, visibleVerdicts, execSf, pkgDir, main, defaultConnect, notAdmin, generate, flowPlan, flowCheck, layoutXml, pageXml, itemOf, sameName, badChecks, changes, loadProject, readProject, Usage, apexImports, classFile, resolveCI, RUNNERS, validates, userObjectRead, USAGE };
+module.exports = { changedFiles, describeOf, describeField, NOT_PLACED, sq, sharingDiffers, visibleVerdicts, execSf, pkgDir, main, defaultConnect, notAdmin, generate, flowPlan, flowCheck, layoutXml, itemOf, sameName, badChecks, changes, loadProject, readProject, Usage, apexImports, classFile, resolveCI, RUNNERS, validates, userObjectRead, USAGE };
