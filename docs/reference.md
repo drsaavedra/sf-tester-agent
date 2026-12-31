@@ -518,7 +518,8 @@ keep such a check in a check file.
   (for read) or Modify All (for the other verbs), from the user's profile or sets, bypasses the rule, and the answer
   stays. A scoping rule only sets the default records of a list view and does not remove access: the detail names it
   and the answer stays. When the user cannot read the rules (Tooling 400 `INVALID_TYPE`), the detail says
-  `restriction rules not read: can apply`, and a true answer is NEEDS BROWSER. A false answer stays final.
+  `restriction rules not read: can apply`, and a true answer is NEEDS BROWSER. A restriction rule does not change a
+  false answer.
   For a NEEDS BROWSER line about `read`, first read `/ui-api/records/<id>?layoutTypes=Full&modes=View` with `sf_api`
   `as=user`. A 403 is no access. Open the record page only when that read cannot answer. That read does not answer the
   other verbs. For them, open the record page as the user and look for its own action: Edit, Delete, Change Owner

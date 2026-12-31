@@ -3612,6 +3612,16 @@ test('recordAccess: a session-based group has the name of the group in the line,
   assert.match(r.out[0], /\(403: no access\); for edit, open the record page after sf_login_as and look for its own Edit action; /, 'both hints for both verbs');
 });
 
+test('recordAccess: the persona names a session-based set with the project namespace and case aside', { timeout: 30_000 }, async (t) => {
+  const go = async (name, namespace) => {
+    const p = project(t, [raSess({ read: true }, { persona: { profile: 'Standard Platform User', permissionSets: ['SfUi_Probe', name] } })]);
+    fs.writeFileSync(path.join(p.dir, 'sfdx-project.json'), JSON.stringify({ namespace, packageDirectories: [{ path: 'force-app' }], sourceApiVersion: '66.0' }));
+    return (await gora(p, sessOrg())).out[0];
+  };
+  assert.match(await go('ns__sfui_sess', 'ns'), /^NEEDS BROWSER ra .* the session-based SfUi_Sess until/);
+  assert.match(await go('pk__SfUi_Sess', 'ns'), /^ERROR ra .*NO_PERSONA_USER/, 'control: a set of another package');
+});
+
 test('recordAccess: a name the user also holds as a regular set is that set, so its no is a FAIL', { timeout: 30_000 }, async (t) => {
   const r = await gora(project(t, [raSess({ read: true })]), sessOrg({ users: [['005A', ['SfUi_Probe', 'SfUi_Sess']]], sessions: [['SfUi_Sess', 'SfUi_Sess']] }));
   assert.match(r.out[0], /^FAIL ra .* read is false, the requirement says true/, r.out.join('\n'));
