@@ -200,6 +200,19 @@ test('layer measure, no org', { timeout: 30_000 }, async (t) => {
     assert.throws(() => expectReading(r, { path: 'count', value: 2, tolerance: 1 }), { code: 'MEASURE_MISMATCH' });
   });
 
+  await t.test('an element that CSS hides is 0 visible and not in view, a faded one is not', async () => {
+    const box = (id, css, inner = 'Text') => `<div id="${id}" style="width:100px;height:20px;${css}">${inner}</div>`;
+    await page.setContent(box('plain', '') + box('hidden', 'visibility:hidden', '<b>In</b><u style="visibility:visible">Back</u>') + box('skips', 'content-visibility:hidden', '<b>In</b>')
+      + box('auto', 'content-visibility:auto') + box('faded', 'opacity:0') + '<span id="inline" style="content-visibility:hidden">Drawn</span>'
+      + '<svg style="content-visibility:hidden;width:20px;height:20px"></svg><iframe style="content-visibility:hidden;width:200px;height:60px" srcdoc="<p>Framed</p>"></iframe>');
+    const seen = async (selector) => { const r = await layer.measure(body, { selector }); return [r.elements[0].visible, r.inView, r.rendered]; };
+    for (const s of ['#plain', '#hidden u', '#auto', '#faded', '#inline']) assert.deepEqual(await seen(s), [1, 1, 1], s);
+    for (const s of ['#hidden', '#hidden b', '#skips', '#skips b', 'svg', 'iframe']) assert.deepEqual(await seen(s), [0, 0, 1], s);
+    assert.equal((await layer.measure(body, { selector: '#faded' })).elements[0].drawnOpacity, 0);
+    const framed = await layer.measure(body, { frame: 'iframe', selector: 'p' });
+    assert.deepEqual([framed.elements[0].visible, framed.inView], [0, 0], 'in an iframe that CSS hides');
+  });
+
   await t.test('a name and a selector together are refused', async () => {
     await assert.rejects(layer.measure(body, { name: 'Go', selector: 'button' }), { code: 'BAD_ARGS' });
     await assert.rejects(layer.measure(page), { code: 'BAD_ARGS' });

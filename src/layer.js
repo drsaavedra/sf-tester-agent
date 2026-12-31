@@ -385,7 +385,11 @@ const read = composed(function read(el, { centre = false, hit = true, styles = [
 
   const r = el.getBoundingClientRect();
   const box0 = { left: Math.max(r.left, 0), top: Math.max(r.top, 0), right: Math.min(r.right, innerWidth), bottom: Math.min(r.bottom, innerHeight) };
-  const { box, by: clippedBy } = clipFrom(up(el), box0, placed(el));
+  const { box: cut, by: clippedBy } = clipFrom(up(el), box0, placed(el));
+  // CSS hides el by visibility, or by content-visibility on it (no effect on a span, an inline box of text) or above it: its box stays, but none shows.
+  const c = getComputedStyle(el);
+  const hides = c.visibility !== 'visible' || !el.checkVisibility() || (c.contentVisibility === 'hidden' && (c.display !== 'inline' || el.matches('img, svg, iframe, video, canvas, embed, object')));
+  const box = hides ? { left: 0, top: 0, right: 0, bottom: 0 } : cut;
 
   const at = [['centre', 0.5, 0.5], ['topLeft', 0.2, 0.2], ['topRight', 0.8, 0.2], ['bottomLeft', 0.2, 0.8], ['bottomRight', 0.8, 0.8]];
   const points = !hit ? null : at.map(([name, fx, fy]) => {
@@ -398,7 +402,6 @@ const read = composed(function read(el, { centre = false, hit = true, styles = [
   const visible = size ? Math.round((area(box) / size) * 100) / 100 : 0;
   if (!hit) {
     const px = (v) => Math.round(v * 10) / 10;
-    const c = getComputedStyle(el);
     return {
       ...describe(el),
       rect: { x: px(r.left), y: px(r.top), width: px(r.width), height: px(r.height), right: px(r.right), bottom: px(r.bottom) },
