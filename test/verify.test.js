@@ -2484,7 +2484,7 @@ test('a runAs no on an expected grants yes is NEEDS BROWSER naming the session-b
   assert.ok(gr.out.includes('ERROR g1 read SfUiProbe__c Standard Platform User + SfUi_Probe cannot read SfUiProbe__c; whether a session-based set grants it could not be read: API_ERROR: down (requirement: req g1)'), gr.out.join('\n'));
 });
 
-test('a record, apex or flow act that failed is NEEDS BROWSER for a persona with a session-based set; one that went through keeps its answer', { timeout: 30_000 }, async (t) => {
+test('a record, apex or flow case of a persona with a session-based set is NEEDS BROWSER, unless its act went through as expected or against an expected refusal', { timeout: 30_000 }, async (t) => {
   const persona = { profile: 'Standard Platform User', permissionSets: ['SfUi_Probe'] };
   const flow = { id: 'f', kind: 'flow', requirement: 'req f', covers: ['flows/F'], persona, flow: 'F', cases: [{ name: 'greets', expect: { returns: { out: 'hi' } } }, { name: 'stops', expect: { throws: 'no' } }] };
   const p = project(t, [rec('r', [RULE]), apex('a'), flow]);
@@ -2509,8 +2509,17 @@ test('a record, apex or flow act that failed is NEEDS BROWSER for a persona with
   assert.deepEqual(status(failed), [N, N, N, N, N, N], failed.join('\n'));
   assert.ok(failed[1].startsWith('NEEDS BROWSER r accepts expected a save, got: "no access"; runAs cannot activate the session-based SfUi_Probe'), 'what the test got stays in the line');
   const through = await go(sess(), went);
-  assert.deepEqual(status(through), [F, P, F, F, F, F], through.join('\n'));
+  assert.deepEqual(status(through), [F, P, N, F, N, N], through.join('\n'));
+  assert.ok(through[2].startsWith('NEEDS BROWSER a returns pong expected "pong null", got true; runAs cannot activate the session-based SfUi_Probe'), 'a no the act returned may be the session\'s');
+  // The two that stay a FAIL say what generate's own asserts say.
+  const { apex: src } = verify.generate([rec('r', [RULE]), apex('a')]);
+  for (const m of [went.c0_0, 'expected a throw, but it returned ']) assert.ok(src.includes(`System.assert(!res.isSuccess(), '${m}')`) || src.includes(`System.assert(false, '${m}' + `), m);
+  // A value the record does not take fails before the act, so no session changes it: SETUP, an ERROR.
+  assert.match(src, /try \{\n( +rec\.put\(.*\);\n)+ +\} catch \(Exception e\) \{ System\.assert\(false, 'SETUP: ' \+ e\.getMessage\(\)\); \}/);
+  const fault = await go(sess(), { ...passes, c0_1: 'SETUP: Invalid field Nope__c for SfUiProbe__c' });
+  assert.match(fault[1], /^ERROR r accepts SETUP: Invalid field Nope__c/);
   // Control: no session-based set, so each answer stays.
+  assert.deepEqual(status(await go(org(), went)), [F, P, F, F, F, F]);
   assert.deepEqual(status(await go(org(), passes)), [P, P, P, P, P, P]);
   assert.deepEqual(status(await go(org(), refused)), [F, F, F, F, F, P]);
 });

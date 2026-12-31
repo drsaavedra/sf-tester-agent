@@ -515,6 +515,9 @@ function flowCheck(c, proj, items) {
   return { apex: { ...c, kind: 'apex', act, cases }, note: p.shape === 'auto' ? 'the flow ran with system access, not the persona\'s' : null };
 }
 
+// The two asserts of an act that went through against an expected refusal: sessionHandoffs keeps such a FAIL.
+const SAVED = 'expected a rejection, but it saved';
+const RETURNED = 'expected a throw, but it returned ';
 // The one test class a run deploys: a method per case, each building its persona and saving as it, or calling the act, under runAs.
 // A permission set name is a PermissionSet first, else a PermissionSetGroup; a name found in neither fails, named.
 // A group's own set shares its name and is not assignable: skipped by PermissionSetGroupId, as Type Session is also a plain set's.
@@ -552,7 +555,7 @@ function generate(checks, namespace = null) {
           "        try { have = JSON.deserializeUntyped(JSON.serialize(got)); } catch (Exception ex) { System.assert(false, 'returned a value JSON cannot serialize: ' + ex.getMessage()); }",
           `        Object want = JSON.deserializeUntyped(${aq(JSON.stringify(k.expect.returns))});`,
           "        if (!same(have, want)) System.assert(false, 'expected ' + JSON.serialize(want) + ', got ' + JSON.serialize(have));"].join('\n')
-        : [`        if (threw == null) System.assert(false, 'expected a throw, but it returned ' + String.valueOf(got));`,
+        : [`        if (threw == null) System.assert(false, '${RETURNED}' + String.valueOf(got));`,
           `        if (!threw.contains(${aq(k.expect.throws)})) System.assert(false, 'expected an error containing ' + ${aq(k.expect.throws)} + ', got: ' + threw);`].join('\n');
       body.push(`    @IsTest static void ${m}() {
         User u = persona(${aq(c.persona.profile)}, new List<String>{${c.persona.permissionSets.map(aq).join(', ')}});
@@ -566,10 +569,10 @@ ${want}
     }`);
       return;
     }
-    const puts = Object.entries(k.fields).map(([f, v]) => `        rec.put(${aq(f)}, ${apexValue(v)});`);
+    const puts = Object.entries(k.fields).map(([f, v]) => `            rec.put(${aq(f)}, ${apexValue(v)});`);
     const want = k.expect.saves
       ? "        System.assert(res.isSuccess(), 'expected a save, got: ' + msgs);"
-      : ["        System.assert(!res.isSuccess(), 'expected a rejection, but it saved');",
+      : [`        System.assert(!res.isSuccess(), '${SAVED}');`,
         `        Boolean hit = false;\n        for (Database.Error e : res.getErrors()) { if (e.getMessage().equals(${aq(k.expect.error)})) hit = true; }`,
         `        System.assert(hit, 'expected the error "' + ${aq(k.expect.error)} + '", got: ' + msgs);`].join('\n');
     body.push(`    @IsTest static void ${m}() {
@@ -577,7 +580,9 @@ ${want}
         Schema.SObjectType t = Schema.getGlobalDescribe().get(${aq(c.object)});
         System.assertNotEquals(null, t, 'SETUP: object not found: ' + ${aq(c.object)});
         SObject rec = t.newSObject();
+        try {
 ${puts.join('\n')}
+        } catch (Exception e) { System.assert(false, 'SETUP: ' + e.getMessage()); }
         Database.SaveResult res;
         // USER_MODE stays explicit, so the check holds whatever API version the class deploys at.
         System.runAs(u) { res = Database.insert(rec, false, AccessLevel.USER_MODE); }
@@ -894,12 +899,10 @@ async function runRecords(checks, { s, api, proj, sf, org, since, items, live = 
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
-// Whether a record, apex or flow case's act was refused or failed. WENT: generate's messages for one that went through.
-const WENT = /^(returned a value|expected (a rejection|a throw|(?!an? |the ).))/;
-const refused = (k, r) => (r.status === 'pass' ? k.expect.saves === false || 'throws' in k.expect : r.status === 'fail' && !WENT.test(r.error));
-// A test has no session, so runAs cannot activate a session-based set (measured): a no on an expected grants yes, for a
-// persona naming one, goes to the page, where a session that activates it may grant it. An expected no stays as it is.
-// So does a record, apex or flow act that was refused or failed, expected or not; one that went through keeps its answer.
+// Whether activation, which only adds access, cannot change a record, apex or flow case: its act went through, as expected or not.
+const final = (k, r) => (r.status === 'pass' ? k.expect.saves !== false && !('throws' in k.expect) : r.status !== 'fail' || r.error.startsWith(SAVED) || r.error.startsWith(RETURNED));
+// A test cannot activate a session-based set (measured), so for a persona naming one, a no on an expected grants yes goes to
+// the page; so does each record, apex or flow case that is not final.
 async function sessionHandoffs(rows, checks, { s, api, proj }) {
   const { sessionBased } = require('./validity'); // at call time: validity loads the browser helpers
   const ctx = { s, api, proj };
@@ -921,9 +924,9 @@ async function sessionHandoffs(rows, checks, { s, api, proj }) {
   };
   return Promise.all(rows.map(async (r) => {
     const c = byId.get(r.check);
-    if (!c || r.aside) return r;
+    if (!c) return r;
     const verb = c.kind === 'grants' && r.name.split(' ')[0];
-    if (verb ? r.status !== 'fail' || c.expect[verb] !== true : !refused(c.cases.find((k) => k.name === r.name), r)) return r;
+    if (verb ? r.status !== 'fail' || c.expect[verb] !== true : final(c.cases.find((k) => k.name === r.name), r)) return r;
     const got = r.error ?? 'refused as expected';
     const as = (status, error) => ({ ...r, evidence: undefined, detail: undefined, status, error }); // what ran under it stays
     let sets;
