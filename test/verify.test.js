@@ -1583,7 +1583,11 @@ test('pageRequired fails a field the persona cannot read, from the profile set, 
 
 // Why a yes of the persona + SfUi_Probe that only this session-based set gives is the page's; miss: what a Login As session may show.
 const onlySession = (can, miss) => `session-based source: valid only in the session that activates it: Standard Platform User + SfUi_Probe ${can} only in a session that activates SfUi_Probe; sf_login_as runs no login flow, so its session may not activate SfUi_Probe: ${miss} there is not a FAIL`;
+// A componentVisible answer that a session can change: the line names each session-based set, and says nothing of what is enough.
+const inWhich = (sets) => `the answer depends on ${sets.length > 1 ? `which of ${sets.join(', ')} the session activates` : `whether the session activates ${sets[0]}`}`;
+const visibleBy = (sets, says, miss) => `has ${says}, and ${inWhich(sets)}; sf_login_as runs no login flow, so its session may not activate ${sets.join(', ')}: ${miss} there is not a FAIL`;
 const NAMED = { profile: 'Standard Platform User', permissionSets: ['SfUi_Probe'] };
+const onlyProbe = (says, miss) => `session-based source: Standard Platform User + SfUi_Probe ${visibleBy(['SfUi_Probe'], says, miss)}`;
 
 test('pageRequired: a PASS on a field only a session-based set lets the persona read is NEEDS BROWSER naming the set; another source, or a FAIL, is unchanged', { timeout: 30_000 }, async (t) => {
   const go1 = async (o, { required = true, behavior = 'Required', set, form } = {}) => {
@@ -5218,7 +5222,7 @@ test('componentVisible: a PASS that rests on a permission only a session-based s
   const held = { sessionSets: ['SfUi_Probe'], grantedBy: ['0PSnamed'] };
   const go1 = async (o, extra, flexi) => (await gov(PROBE_GATED(t, extra, flexi), org(o))).out;
   const out = await go1(held);
-  assert.ok(out[0].startsWith(`NEEDS BROWSER v shown ${onlySession('has c:sfUiMore shown', 'hidden')} (page SfUi_Dyn_Gated_Page `), out[0]);
+  assert.ok(out[0].startsWith(`NEEDS BROWSER v shown ${onlyProbe('c:sfUiMore shown', 'hidden')} (page SfUi_Dyn_Gated_Page `), out[0]);
   assert.match(out[1], /^PASS v hidden /, 'hidden by the record in any session');
   assert.match((await go1({ ...held, sessionSets: [] }))[0], /^PASS v shown /, 'control: the same set needing no activation');
   assert.match((await go1({ ...held, grantedBy: ['0PSprofile', '0PSnamed'] }))[0], /^PASS v shown /, 'the profile holds it too: no session needed');
@@ -5230,12 +5234,17 @@ test('componentVisible: a PASS that rests on a permission only a session-based s
   assert.notEqual(not, GATED);
   const hides = { cases: [{ name: 'low', record: HIGH, customPermissions: { SfUi_See_More: false }, expect: { visible: true } }, { name: 'held', record: HIGH, expect: { visible: false } }] };
   const hid = (await go1(held, hides, not))[1];
-  assert.ok(hid.startsWith(`NEEDS BROWSER v held ${onlySession('has c:sfUiMore hidden', 'shown')} (`), hid);
+  assert.ok(hid.startsWith(`NEEDS BROWSER v held ${onlyProbe('c:sfUiMore hidden', 'shown')} (`), hid);
   assert.match((await go1({ ...held, sessionSets: [] }, hides, not))[1], /^PASS v held /, 'control: the same set needing no activation');
   // An UNKNOWN is handed off already, and says what a Login As session may lack.
   const unknown = { cases: [{ name: 'no level', record: { Note__c: 'open' }, expect: { visible: true } }, vis('v').cases[1]] };
   assert.match((await go1(held, unknown))[0], /^NEEDS BROWSER v no level UNKNOWN: .* not measured; sf_login_as runs no login flow, so its session may not activate SfUi_Probe: hidden there is not a FAIL \(/);
   assert.match((await go1({ ...held, sessionSets: [] }, unknown))[0], /^NEEDS BROWSER v no level UNKNOWN: .* not measured \(/, 'control');
+  // The words say what a session without the set shows, whatever the case expects.
+  const open = { cases: [vis('v').cases[0], { name: 'open', record: { Note__c: 'open' }, expect: { visible: false } }] };
+  assert.match((await go1(held, open))[1], /^NEEDS BROWSER v open UNKNOWN: .*may not activate SfUi_Probe: hidden there is not a FAIL \(/);
+  const either = GATED.replace('1 AND 2</booleanFilter>', '1 OR 2</booleanFilter>').replace('<rightValue>true</rightValue>', '<rightValue>false</rightValue>');
+  assert.match((await go1(held, open, either))[1], /^NEEDS BROWSER v open UNKNOWN: .*may not activate SfUi_Probe: shown there is not a FAIL \(/);
   // A standard permission, from a branch set file that needs activation.
   const std = PROBE_GATED(t, {}, GATED.replace('CustomPermission.SfUi_See_More', 'StandardPermission.ViewSetup'));
   const file = (on) => put(std, 'permissionsets/SfUi_Probe.permissionset-meta.xml', `<PermissionSet><hasActivationRequired>${on}</hasActivationRequired><userPermissions><enabled>true</enabled><name>ViewSetup</name></userPermissions></PermissionSet>`);
@@ -5264,7 +5273,7 @@ test('componentVisible: a PASS that rests on an object or field read only a sess
     return (await gov(p, o)).out;
   };
   const N = ['0PSnamed'];
-  const handed = (line, what) => assert.ok(line.startsWith(`NEEDS BROWSER g high ${onlySession(`has ${what} shown`, 'hidden')} (`), line);
+  const handed = (line, what) => assert.ok(line.startsWith(`NEEDS BROWSER g high ${onlyProbe(`${what} shown`, 'hidden')} (`), line);
   const DELETE = 'Delete on force:highlightsPanel';
   assert.match((await go1({}))[0], /^PASS g high /, 'control: the profile reads all of it');
   // The object, a field the rule reads, and the field the check names.
@@ -5289,19 +5298,23 @@ test('componentVisible: a PASS in an app, or a console, only a session-based set
     if (set) put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', set);
     return (await gov(p, org({ ...free, ...o }))).out;
   };
-  const line = `NEEDS BROWSER v shown ${onlySession('has c:sfUiMore shown', 'hidden')} (`;
+  const line = `NEEDS BROWSER v shown ${onlyProbe('c:sfUiMore shown', 'hidden')} (`;
   const app = await go1({ appSets: ['0PSnamed'] });
   assert.ok(app[0].startsWith(line), app[0]);
   assert.match(app[1], /^PASS v hidden /);
   assert.match((await go1({ appSets: ['0PSnamed'], sessionSets: [] }))[0], /^PASS v shown /, 'control: the same set needing no activation');
   assert.match((await go1({ appSets: ['0PSprofile', '0PSnamed'] }))[0], /^PASS v shown /, 'the profile opens it too');
+  // An object that no permission row decides is UNKNOWN, and without the app nothing shows.
+  const task = { objectReadable: false, objectRows: false };
+  assert.match((await go1({ ...task, appSets: ['0PSnamed'] }))[0], /^NEEDS BROWSER v shown UNKNOWN: .*may not activate SfUi_Probe: hidden there is not a FAIL \(/);
+  assert.match((await go1(task))[0], /^NEEDS BROWSER v shown UNKNOWN: .* not measured \(/, 'control: the profile opens the app');
   const consoles = [{ DeveloperName: 'SfUi_App', NamespacePrefix: null }];
   const lcu = (on) => `<PermissionSet><hasActivationRequired>${on}</hasActivationRequired><userPermissions><enabled>true</enabled><name>LightningConsoleAllowedForUser</name></userPermissions></PermissionSet>`;
   assert.ok((await go1({ consoles }, lcu(true)))[0].startsWith(line));
   assert.match((await go1({ consoles }, lcu(false)))[0], /^PASS v shown /, 'control');
 });
 
-test('componentVisible: with several session-based sources, an answer that any combination of them can change is NEEDS BROWSER and names those', { timeout: 30_000 }, async (t) => {
+test('componentVisible: with several session-based sources, an answer that some of them can change is NEEDS BROWSER and names them', { timeout: 30_000 }, async (t) => {
   // The rule reads the level, SfUi_See_More from SfUi_Probe and Second_Perm from SfUi_Second: filter combines them, second is what the rule wants of Second_Perm.
   const go1 = async (filter, visible, { second = true, sets = [SET_CP('SfUi_See_More'), SET_CP('Second_Perm')], ...o } = {}) => {
     const more = `<criteria><leftValue>{!$Permission.CustomPermission.Second_Perm}</leftValue><operator>EQUAL</operator><rightValue>${second}</rightValue></criteria>`;
@@ -5312,20 +5325,41 @@ test('componentVisible: with several session-based sources, an answer that any c
     return (await gov(p, org({ grantedBy: [], ...o }))).out;
   };
   const names = ([high, low, given], says, sources, miss) => {
-    assert.ok(high.includes(`has c:sfUiMore ${says} only in a session that activates ${sources}; sf_login_as runs no login flow, so its session may not activate ${sources}: ${miss} there is not a FAIL`), high);
+    assert.ok(high.includes(visibleBy(sources, `c:sfUiMore ${says}`, miss)), high);
     assert.match(low, /^PASS v low /, 'the record hides it in any session');
     return given;
   };
   // Hidden with the two sets and with none, but SfUi_Probe alone shows it.
-  names(await go1('1 AND 2 AND 3', false, { second: false }), 'hidden', 'SfUi_Second', 'shown');
-  assert.match(names(await go1('1 AND 2 AND 3', true), 'shown', 'SfUi_Probe and SfUi_Second', 'hidden'), /^PASS v given /, 'the case gives both permissions itself');
-  names(await go1('1 AND (2 OR 3)', true), 'shown', 'SfUi_Probe or SfUi_Second', 'hidden');
+  names(await go1('1 AND 2 AND 3', false, { second: false }), 'hidden', BOTH.permissionSets, 'shown');
+  assert.match(names(await go1('1 AND 2 AND 3', true), 'shown', BOTH.permissionSets, 'hidden'), /^PASS v given /, 'the case gives both permissions itself');
+  names(await go1('1 AND (2 OR 3)', true), 'shown', BOTH.permissionSets, 'hidden');
   assert.match((await go1('1 AND (2 OR 3)', true, { grantedBy: ['0PSprofile'], sets: [SET_CP('SfUi_See_More'), '<PermissionSet></PermissionSet>'] }))[0], /^PASS v high /, 'the profile holds one that is enough');
   // The level read by FLS of one set and by View All Fields of another, both session-based.
   const reads = ['<viewAllFields>true</viewAllFields>', ''].map((x) => `<PermissionSet><objectPermissions><allowRead>true</allowRead><object>SfUiDyn__c</object>${x}</objectPermissions>${x ? '' : '<fieldPermissions><editable>false</editable><field>SfUiDyn__c.Level__c</field><readable>true</readable></fieldPermissions>'}</PermissionSet>`);
-  names(await go1('1 AND (2 OR 3)', true, { sets: reads, grantedBy: ['0PSprofile'], fieldGrantIds: [], describe: ['Level__c', 'Note__c'].map((name) => ({ name, permissionable: name === 'Level__c' })) }), 'shown', 'SfUi_Second or SfUi_Probe', 'hidden');
+  names(await go1('1 AND (2 OR 3)', true, { sets: reads, grantedBy: ['0PSprofile'], fieldGrantIds: [], describe: ['Level__c', 'Note__c'].map((name) => ({ name, permissionable: name === 'Level__c' })) }), 'shown', ['SfUi_Second', 'SfUi_Probe'], 'hidden');
   // No read of the object hides it in any session, also when the permission needs one.
   assert.deepEqual((await go1('1 AND 2 AND 3', false, { objectReadable: false })).slice(0, 2).map((l) => l.slice(0, 11)), ['PASS v high', 'PASS v low ']);
+});
+
+test('componentVisible: the answer of many session-based sources is quick, and its line does not say which are enough', { timeout: 30_000 }, async (t) => {
+  // One custom permission for each set, which the rule wants held, or not held for the sets in not; filter joins criteria 2 on, criterion 1 is the level.
+  const named = async (sets, filter, { not = [], visible = true } = {}) => {
+    const one = GATED.match(/<criteria>(?:(?!<\/criteria>)[\s\S])*SfUi_See_More[\s\S]*?<\/criteria>/)[0];
+    const p = PROBE_GATED(t, { persona: { ...NAMED, permissionSets: sets }, cases: [{ ...vis('v').cases[0], expect: { visible } }, vis('v').cases[1], ...(visible ? [] : [{ name: 'given', record: HIGH, customPermissions: Object.fromEntries(sets.map((n) => [`${n}_Perm`, !not.includes(n)])), expect: { visible: true } }])] }, GATED.replace(one, sets.map((n) => one.replace('SfUi_See_More', `${n}_Perm`).replace('>true<', `>${!not.includes(n)}<`)).join('')).replace('1 AND 2</booleanFilter>', `1 AND (${filter})</booleanFilter>`));
+    for (const n of sets) put(p, `permissionsets/${n}.permissionset-meta.xml`, SET_CP(`${n}_Perm`).replace('</PermissionSet>', '<hasActivationRequired>true</hasActivationRequired></PermissionSet>'));
+    const { out } = await gov(p, org({ grantedBy: [] }));
+    assert.ok(out[0].includes(visibleBy(sets, ...(visible ? ['c:sfUiMore shown', 'hidden'] : ['c:sfUiMore hidden', 'shown']))), out[0]);
+    assert.match(out[1], /^PASS v hidden /, 'the record hides it in any session');
+  };
+  await named(['A', 'B', 'C'], '2 OR (3 AND 4)');
+  await named(['A', 'B', 'C', 'D'], '(2 AND 3) OR (4 AND 5)');
+  // Only one source alone changes this one, and only all but one that one.
+  await named(['A', 'B', 'C'], '2 AND 3 AND 4', { not: ['B', 'C'], visible: false });
+  await named(['A', 'B', 'C'], '2 OR 3 OR 4', { not: ['B', 'C'] });
+  const many = Array.from({ length: 16 }, (_, i) => `S${i}`);
+  const start = Date.now();
+  await named(many, many.map((_, i) => i + 2).join(' OR '));
+  assert.ok(Date.now() - start < 3000, `${Date.now() - start} ms`);
 });
 
 test('matrix: a cell or a gate that rests on a session-based set names it', { timeout: 30_000 }, async (t) => {
@@ -5336,7 +5370,7 @@ test('matrix: a cell or a gate that rests on a session-based set names it', { ti
     return (await mat(p)).out;
   };
   const who = 'Standard Platform User + SfUi_Probe';
-  const rests = 'shown only in a session that activates SfUi_Probe';
+  const rests = `shown (${inWhich(['SfUi_Probe'])})`;
   assert.deepEqual((await go1(true)).slice(1, 3), [`${who}: ${rests} | hidden`, `lwc gate SfUi_See_More: ${who} ${rests}`]);
   assert.deepEqual((await go1(false)).slice(1, 3), [`${who}: shown | hidden`, `lwc gate SfUi_See_More: ${who} shown`], 'control');
   assert.equal((await go1(true, { cases: [{ name: 'no level', record: { Note__c: 'open' }, expect: { visible: true } }] }))[1], `${who}: UNKNOWN`);
