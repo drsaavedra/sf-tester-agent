@@ -3434,6 +3434,20 @@ test('recordAccess with timeoutMs reads again every 500 ms until the answer matc
   assert.equal(o.asked.filter((x) => /FROM UserRecordAccess/.test(x)).length, 3);
 });
 
+test('recordAccess with timeoutMs and an expected no reads until the time ends, and the last read decides', { timeout: 30_000 }, async (t) => {
+  const reads = async (expect, access, extra = { timeoutMs: 1000 }) => {
+    const o = org({ access });
+    const r = await gora(project(t, [ra('ra', expect, extra)]), o, { sleep: async () => {} });
+    return [r.out[0].split(' ')[0], o.asked.filter((x) => /FROM UserRecordAccess/.test(x)).length];
+  };
+  assert.deepEqual(await reads({ read: false }, [URA(false), URA(true)]), ['FAIL', 3], 'a late share is seen');
+  assert.deepEqual(await reads({ read: true, edit: false }, [URA(true), URA(true), URA(true, true)]), ['FAIL', 3], 'one expected no among the verbs is enough');
+  assert.deepEqual(await reads({ read: false }, [URA(true), URA(false)]), ['PASS', 3], 'access taken away late');
+  assert.deepEqual(await reads({ read: false }, [URA(false)]), ['PASS', 3]);
+  assert.deepEqual(await reads({ read: true }, [URA(true)]), ['PASS', 1], 'control: an expected yes stops at the first match');
+  assert.deepEqual(await reads({ read: false }, [URA(false), URA(true)], {}), ['PASS', 1], 'control: no timeoutMs, one read');
+});
+
 test('recordAccess finds the persona\'s user by set names as other verify lookups do, case aside', { timeout: 30_000 }, async (t) => {
   const c = ra('ra', { read: true }, { persona: { profile: 'Standard Platform User', permissionSets: ['sfui_probe'] } });
   const r = await gora(project(t, [c]), org({ access: [URA(true)] }));

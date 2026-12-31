@@ -2238,14 +2238,14 @@ async function recordAccessCheck(c, ctx) {
   // Object permissions are folded in; restriction rules are not (the object page says it ignores them).
   const q = `SELECT RecordId, HasReadAccess, HasEditAccess, HasDeleteAccess, HasTransferAccess, HasAllAccess FROM UserRecordAccess WHERE UserId = '${sq(user)}' AND RecordId = '${sq(found[0].Id)}'`;
   const asked = Object.keys(c.expect);
-  // With timeoutMs, a differing answer is read again every 500 ms, for sharing an async job writes.
-  // It stops when the naps or the clock reach timeoutMs, so slow reads cannot stretch the wait.
+  // With timeoutMs, read again every 500 ms until the answer matches, for sharing an async job writes. An expected no is
+  // read until the naps or the clock reach timeoutMs, as a share can still arrive: the last read decides.
   let got;
   const end = now() + (c.timeoutMs ?? 0);
   for (let left = c.timeoutMs ?? 0; ; left -= 500) {
     [got] = await rest(q);
     if (!got) throw new Error(`UserRecordAccess has no row for ${who?.Username ?? user} on ${found[0].Id}`);
-    if (asked.every((v) => got[ACCESS[v]] === c.expect[v]) || left <= 0 || now() >= end) break;
+    if (asked.every((v) => c.expect[v] && got[ACCESS[v]]) || left <= 0 || now() >= end) break;
     // A stop mid-wait leaves the answer unknown: no result, so the run lists the check STOPPED.
     if (ctx.signal?.aborted) return null;
     await sleep(500);
