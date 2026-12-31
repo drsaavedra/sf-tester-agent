@@ -1332,6 +1332,13 @@ async function grantedBy(ctx, granted, from, p = '', none) {
   return org.length ? `granted by: ${org.join(', ')} (org)` : 'no set in the branch or the org grants it';
 }
 
+// The project's record pages of an object that place fields (Dynamic Forms), by name; the files are read once a run.
+function fieldPages(object, ctx) {
+  const { proj } = ctx;
+  ctx.fieldPages ??= folders(proj, 'flexipages').flatMap(filesUnder).filter((f) => f.endsWith('.flexipage-meta.xml')).map((f) => [path.basename(f, '.flexipage-meta.xml'), readIn(f, 'utf8')])
+    .filter(([, xml]) => /<fieldInstance>/.test(xml) && /<type>\s*RecordPage\s*</.test(xml));
+  return [...new Set(ctx.fieldPages.filter(([, xml]) => sameName(proj.namespace, xml.match(/<sobjectType>([^<]*)</)?.[1].trim(), object, { object: true })).map(([n]) => n))];
+}
 // A layout-required field is enforced only by the UI, so this reads metadata: which form the persona gets, whether the
 // field is on it and required there or on the field itself, each fact from the branch's file else the org.
 async function pageCheck(c, ctx) {
@@ -1378,6 +1385,8 @@ async function pageCheck(c, ctx) {
     const all = components(xml ?? md);
     on = (name) => all.filter((x) => same(x.field, name)).map((x) => ({ behavior: x.behavior, rules: rulesFor(all, x) }));
   } else {
+    const pages = fieldPages(c.object, ctx);
+    if (pages.length) return { check: c.id, name: c.field, status: 'handoff', error: `the project holds the Dynamic Forms page ${pages.join(', ')} of ${c.object}, which can hold the field differently from the layout: give flexiPage and app to check it` };
     // A namespaced object ns__Obj__c is its DeveloperName Obj and its NamespacePrefix ns.
     const [ns, devName] = c.object.endsWith('__c') ? splitNs(c.object.slice(0, -3)) : [null, null];
     const tableId = devName ? (await q(`SELECT Id FROM CustomObject WHERE DeveloperName = '${sq(devName)}'${nsRule('NamespacePrefix', ns, proj)} ORDER BY NamespacePrefix NULLS FIRST LIMIT 1`))[0]?.Id : c.object;

@@ -908,6 +908,27 @@ test('a check whose branch file resolves into the bench key at read time is refu
   refused(await go(p, org({ md: ORG_MD('Edit') })), layout);
 });
 
+test('pageRequired with no flexiPage hands off when the project holds a Dynamic Forms page of the object, and names it', { timeout: 30_000 }, async (t) => {
+  const field = '<itemInstances><fieldInstance><fieldItem>Record.Size__c</fieldItem><identifier>f</identifier></fieldInstance></itemInstances>';
+  const file = (object, { type = 'RecordPage', items = field } = {}) => `<FlexiPage><flexiPageRegions>${items}</flexiPageRegions><sobjectType>${object}</sobjectType><type>${type}</type></FlexiPage>`;
+  const go = async (pages) => {
+    const p = pageProject(t);
+    for (const [name, xml] of Object.entries(pages)) { const f = path.join(p.dir, D, `flexipages/${name}.flexipage-meta.xml`); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, xml); }
+    const o = org({ typed: true, md: ORG_MD('Required') });
+    const r = await run(['verify', '--org', 'x', '--checks', p.file], { api: o.api });
+    return { line: r.out[0], code: r.code, asked: o.asked };
+  };
+  const plain = await go({});
+  assert.match(plain.line, /^PASS size Size__c /, plain.line);
+  const held = await go({ Typed_Page: file('sfuityped__c') });
+  assert.match(held.line, /^NEEDS BROWSER size Size__c the project holds the Dynamic Forms page Typed_Page of SfUiTyped__c, .*: give flexiPage and app/, held.line);
+  assert.equal(held.code, 0);
+  assert.deepEqual(held.asked.filter((q) => !plain.asked.includes(q)), [], 'no org call for it');
+  // Controls: a page of another object, one that is no record page, one with no field on it, and one with the field in a comment.
+  const none = await go({ A: file('Account'), B: file('SfUiTyped__c', { type: 'AppPage' }), C: file('SfUiTyped__c', { items: '<itemInstances/>' }), E: file('SfUiTyped__c', { items: `<!-- ${field} -->` }) });
+  assert.match(none.line, /^PASS size Size__c .*only the layout was read/, none.line);
+});
+
 test('pageRequired picks the record type row, else the default row, and escapes every value in a query', { timeout: 30_000 }, async (t) => {
   const o = org({ md: ORG_MD('Required') });
   const p = pageProject(t);

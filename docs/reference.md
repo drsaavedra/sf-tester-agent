@@ -405,8 +405,10 @@ keep such a check in a check file.
   layout, or a FlexiPage the check names, from the branch's file, else from the org. They save nothing: a field
   required only on a layout is enforced only by the UI. An object with active record types needs one named, and a
   record type the object lacks is an ERROR, an inactive one is an ERROR, and `Master` is always valid.
-  A check with no `flexiPage` reads the layout only. A Dynamic Forms page can differ from the layout, so each line of
-  such a check ends with `not checked: the Lightning page, only the layout was read`. The check finds a layout file on
+  A check with no `flexiPage` reads the layout only. A Dynamic Forms page can differ from the layout. Thus when the
+  project holds a record page of the object that places fields, the line is NEEDS BROWSER and names the page: give
+  `flexiPage` and `app`. With no such page in the project, each line of the check ends with
+  `not checked: the Lightning page, only the layout was read`. The check finds a layout file on
   the branch by its name in any case, also when the file name has escaped characters (`%28` for a bracket).
   On a `flexiPage`, the check reads each copy of the field, with its visibility rule and the rules of its containers.
   The line is NEEDS BROWSER when a required copy has such a rule, or when only some of the copies are required. A field
