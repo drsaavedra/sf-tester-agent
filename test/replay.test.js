@@ -416,21 +416,21 @@ test('the CLI prints a line per route and a count, and exits 0 all green, 1 on a
   assert.match(refused.out[2], /^BAD_ARGS: no value for childName: /);
 });
 
-test('the CLI prints the usage and exits 0 for --help, -h or no arguments, and names an unknown command, exit 2', async () => {
+test('the CLI prints the usage and exits 0 for --help or -h, and exits 2 for no arguments or an unknown command, which it names', async () => {
   const { USAGE } = require('../src/verify');
   const run = async (...args) => {
     const out = { log: [], warn: [] };
     const code = await cli.main(args, { log: (l) => out.log.push(l), warn: (l) => out.warn.push(l) });
     return [code, out.log.join('\n'), out.warn.join('\n')];
   };
-  const [code, both, warned] = await run();
-  assert.deepEqual([code, warned], [0, '']);
+  const [, both] = await run('--help');
   assert.match(both, /^usage: sf-tester replay --org .*\nusage: sf-tester verify --org .*$/);
   for (const flag of ['--help', '-h']) {
     assert.deepEqual(await run(flag), [0, both, ''], flag);
     assert.deepEqual(await run('replay', flag), [0, both.split('\n')[0], ''], `replay ${flag}`);
     assert.deepEqual(await run('verify', flag), [0, USAGE, ''], `verify ${flag}`);
   }
+  assert.deepEqual(await run(), [2, '', `no command\n${both}`], 'a CI step whose command variable is empty is not green');
   // Named also when its option is unknown, when an option leads, and when help is asked for with it.
   for (const args of [['replya', '--org', 'x'], ['replya', '--no-such'], ['--org', 'x', 'replya'], ['replya', '--help'], ['--org', 'x', 'replya', '--help']]) {
     assert.deepEqual(await run(...args), [2, '', `unknown command "replya"\n${both}`], args.join(' '));

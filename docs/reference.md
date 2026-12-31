@@ -964,10 +964,10 @@ product. It still fails the run. These stay `FAIL`, because the change under tes
 org refuses, and a restart or `sf_login_as` that cannot open the route's app (`APP_UNAVAILABLE`). A failed route whose
 rerun stops before the route keeps its first failure, and its line says `rerun could not start`.
 
-`sf-tester --help`, `-h` or a call with no arguments prints the usage of `replay` and `verify`, and exits 0.
+`sf-tester --help` or `-h` prints the usage of `replay` and `verify`, and exits 0.
 `replay --help` and `verify --help` print the usage of that command. An unknown command exits 2, and the message names
-it. Options with no command exit 2 too. In a CI job, make sure that the command is not an empty variable: a call with no
-arguments runs nothing and exits 0.
+it. Options with no command, and a call with no arguments, print the usage and exit 2. Thus a CI job whose command is an
+empty variable fails.
 
 It exits 0 when every route passes, and 1 when a route fails or errors, any route is stale to remap (also when every route is), a
 record could not be deleted, a route cleanup failed or the run stopped on an error. It exits 2 on bad usage: no catalogue, an org alias with no

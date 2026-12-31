@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 'use strict';
 
-// node src/cli.js replay: the catalogue's tested routes with no model, for CI, or with --since those a diff reaches.
-// Exit 0 all green, none to run, or the usage asked for (--help, no arguments), 1 any red (a route, a record left, or a
-// route stale to remap), 2 bad usage, a route it cannot fill, or an org that cannot be read at connect.
+// Replays the catalogue's tested routes with no model, for CI, or with --since those a diff reaches. Exit 0 green, none to run or
+// --help, 1 any red (a record left, a route stale to remap), 2 bad usage, a route it cannot fill, or an org not read at connect.
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
@@ -92,14 +91,13 @@ const word = (r) => (r.stale && r.status === 'fail' ? 'STALE' : r.status.toUpper
 const line = (r) => [word(r), r.id, `${r.ms}ms`, r.step != null && `step ${r.step}`, r.error, r.reason, r.note && `(${r.note})`, r.ranAs && `(ran as ${r.ranAs})`, r.stale && `(changed since saved: ${r.stale.join('; ')})`, r.unread && `(not read: ${r.unread.join('; ')})`, r.retried && rerun(r), r.rerunRefused && `(rerun could not start: ${r.rerunRefused.split('\n')[0]})`, r.noRerun && `(no rerun: ${r.noRerun})`, r.rerunEmpty && `(the rerun proved nothing: ${r.rerunEmpty})`, isRed(r) && r.requirement && `(requirement: ${r.requirement})`, r.explain && `(explain: ${r.explain.join('; ')})`].filter(Boolean).join(' ');
 
 async function main(argv, { log = console.log, warn = console.error, git = gitRun, ...inject } = {}) {
-  if (!argv.length) { log(usage()); return 0; }
   let opts;
   let since;
   let ref;
   let plan;
   let check;
   try {
-    if (!argv[0].startsWith('-')) known(argv[0]); // before the parse, which would name its option instead
+    if (argv.length && !argv[0].startsWith('-')) known(argv[0]); // before the parse, which would name its option instead
     const { values: a, positionals } = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true });
     if (positionals.length || !a.help) known(positionals[0]);
     if (a.help) { log(usage(positionals[0])); return 0; }
