@@ -345,11 +345,16 @@ function remember(context, ...said) {
   }
 }
 // The mark of a text that the session has not read, none for one that it has. After a drop only the time since then is known.
-async function neverSeen(page, c) {
+// unshown: how many copies the wait itself found in its part and judged not to show; the page's text has them too.
+async function neverSeen(page, c, unshown) {
   const own = seen.get(page.context?.());
   await own?.reading;
   const words = saidAs(c);
   if (own && [...own.texts.keys()].some((text) => words.test(text))) return {};
+  // The wait read only its part: the page can show the text outside it. A frame that does not answer in time has no body.
+  const copies = (text) => text.split(words).length - 1;
+  const holds = (await saidIn(page)).map((x) => x.body).filter((text) => text && copies(text));
+  if (holds.reduce((n, text) => n + copies(text), 0) > unshown) { remember(page.context?.(), ...holds); return {}; }
   return own?.since ? { neverSeenSince: new Date(own.since).toISOString() } : { neverSeen: true };
 }
 const texts = new WeakMap(); // page -> what each of its frames said just before the last action (saidIn); a page open drops it
@@ -1075,28 +1080,32 @@ async function waitFor(scope, { text, gone = false, exact = false, any, timeout 
     const root = rootOf();
     const mark = composed((r, [re, all, k]) => {
       const { text, at, nodes } = drawnOf(r);
+      let copies = 0;
       for (const { index: from, 0: { length } } of text.matchAll(re)) {
         const holds = (e) => e.nodeType === 1 && e.localName !== 'slot' && at.get(e)?.[0] <= from && at.get(e)[1] >= from + length;
         let [e] = nodes.findLast(([, start]) => start <= from);
         while (e && !holds(e)) e = parentOf(e);
         e ||= r;
-        if (!all || all.test(text.slice(...at.get(e)))) e.setAttribute('data-sf-ui-text', k);
+        if (!all || all.test(text.slice(...at.get(e)))) { e.setAttribute('data-sf-ui-text', k); copies += 1; }
       }
+      return { copies };
     });
     // Not evaluateAll, which looks for the scope in the page's own world, where synthetic shadow hides some elements.
-    for (let read = null; !read;) { // a scope that leaves between the count and the read is counted again
+    let read = null;
+    while (!read) { // a scope that leaves between the count and the read is counted again
       const there = await answer(root.count());
       if (!there) return [null, there];
-      read = await answer(root.evaluate(mark, [find, whole && words, m], { timeout: 1_000 }).then(() => 'read', (e) => { if (e.name === 'TimeoutError') return null; if (!lost(e) || /closed/i.test(e.message)) throw e; return 'lost'; }));
+      read = await answer(root.evaluate(mark, [find, whole && words, m], { timeout: 1_000 }).then((r) => r || {}, (e) => { if (e.name === 'TimeoutError') return null; if (!lost(e) || /closed/i.test(e.message)) throw e; return 'lost'; }));
       if (read === 'lost') return [null, 0]; // a navigation took the page
       if (!read && Date.now() >= end) return [null, null]; // a busy page answered no read in time
     }
     // The mark can be on the scope itself, which locator() does not look at.
     const shown = root.locator(`[data-sf-ui-text="${m}"]`).or(root.locator(`xpath=self::*[@data-sf-ui-text="${m}"]`)).locator('visible=true');
-    return [shown, await answer(shown.count())];
+    return [shown, await answer(shown.count()), read.copies];
   };
   const began = scope; // a gone is asked of the dialog the wait began in
   const found = new Map(); // text condition's index -> the text of the element that met it
+  const unshown = new Map(); // text condition's index -> its copies in the part on the last poll; a gone that holds judged none to show
   const saw = (c, r) => remember(page.context?.(), r?.said || c.text); // a later gone in this session is not of a text never seen
   let blocked = false; // a read used up the time: the texts after it are not read
   const holds = async (c, index) => {
@@ -1105,9 +1114,10 @@ async function waitFor(scope, { text, gone = false, exact = false, any, timeout 
     if (blocked) return false;
     if (began.newer) scope = c.gone ? began : (await answer(began.newer())) || began;
     const doc = c.gone && (await docOf());
-    const [shown, n] = await copies(patterns[index]);
+    const [shown, n, inPart = 0] = await copies(patterns[index]);
     blocked = n === null;
     if (blocked) return false; // says neither shown nor gone, so what the polls before it saw stands
+    unshown.set(index, inPart);
     unread.delete(index);
     if (n === 0) { covers.delete(index); return !!c.gone && doc !== null && doc === (await docOf()); }
     if (c.gone) { // gone once every copy is collapsed, as shown reads them; a lost read or an 11th copy is still there
@@ -1145,7 +1155,7 @@ async function waitFor(scope, { text, gone = false, exact = false, any, timeout 
   const typeOf = (c) => { const types = c.toast == null ? [] : toastsFor(page, c).map((t) => norm(t.type)); return types.find((x) => x !== 'error') ?? types[0]; };
   const wents = new Map(); // gone condition's index -> whether the last action took its text away, read once
   const went = async (c, index) => { if (!wents.has(index)) wents.set(index, await inTime(wentSince(page, c, began), 2_500, false)); return wents.get(index); };
-  const done = async (h) => ({ ...(any ? { matched: { index: h.index, ...h.c, ...(typeOf(h.c) && { type: typeOf(h.c) }) }, toasts: raised(page) } : {}), ...(found.has(h.index) && { found: found.get(h.index) }), ...(h.c.gone && !seenOnce.has(h.index) && !(await went(h.c, h.index)) && await neverSeen(page, h.c)), [AT]: { seen: h.seen } });
+  const done = async (h) => ({ ...(any ? { matched: { index: h.index, ...h.c, ...(typeOf(h.c) && { type: typeOf(h.c) }) }, toasts: raised(page) } : {}), ...(found.has(h.index) && { found: found.get(h.index) }), ...(h.c.gone && !seenOnce.has(h.index) && !(await went(h.c, h.index)) && await neverSeen(page, h.c, unshown.get(h.index))), [AT]: { seen: h.seen } });
   let held = null; // the winner of the last poll, kept one poll while a lower-index gone on that poll confirms
   let late = false;
   let looking; // the gones of the last poll whose text never came, with the look for it not over

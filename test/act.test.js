@@ -3421,6 +3421,50 @@ test('waitFor gone says neverSeen only for a text that the session has not read,
   });
 });
 
+// No org: a wait on a part of the page does not read the rest, so the page is read once more before it says neverSeen.
+test('a gone of a text that the page shows outside the part it reads is not neverSeen, no org', { timeout: 60_000 }, async (t) => {
+  const browser = (await localPage(t)).context().browser();
+  const wait = (page, opts) => act.waitFor(page.locator('c-card'), { timeout: 0, ...opts });
+  const open = async (html) => { // a session of its own, which has read nothing
+    const page = await localPage(t, browser);
+    await page.setContent(html);
+    if (html.includes('iframe')) await page.frameLocator('iframe').getByText('Framed words').waitFor();
+    return page;
+  };
+  const mark = async (html, text, more) => (await wait(await open(html), { text, gone: true, ...more })).neverSeen;
+  const html = '<c-card>Card</c-card><p>Side words</p><p style="display:none">Hidden words</p><iframe srcdoc="<p>Framed words</p>"></iframe>';
+  for (const [text, never, more] of [['Side wrods', true], ['Hidden words', true], ['Side words'], ['Framed words'], ['Side words', undefined, { exact: true }], ['Side', true, { exact: true }]]) {
+    assert.equal(await mark(html, text, more), never, `${text} ${JSON.stringify(more)}`);
+  }
+  const { matched } = await wait(await open(html), { any: [{ text: 'Nowhere' }, { text: 'Side words', gone: true }] });
+  assert.deepEqual([matched.index, matched.neverSeen], [1, undefined]);
+  // A copy that the wait found in its part and judged cut off is in the page's text too, and shows nowhere.
+  const shut = '<c-card>Card<div style="height:0;overflow:hidden"><p>Details</p><p>Details Details</p></div></c-card>';
+  for (const more of [{}, { exact: true }]) {
+    assert.equal(await mark(`${shut}<p>Other</p>`, 'Details', more), true, `only cut off ${JSON.stringify(more)}`);
+    assert.equal(await mark(`${shut}<p>Details</p>`, 'Details', more), undefined, `cut off in the part, shown outside it ${JSON.stringify(more)}`);
+  }
+  const page = await open(html);
+  const gone = async (text) => (await wait(page, { text, gone: true })).neverSeen;
+  assert.equal(await gone('Side words'), undefined);
+  await page.setContent('<c-card>Card</c-card>');
+  assert.deepEqual([await gone('Side words'), await gone('Side wrods')], [undefined, true], 'what that read found is read, also when it has left');
+});
+
+// No org, no browser: the one frame of the page answers each read of its text with said().
+test('the page is read once more only for a neverSeen, and one that does not answer keeps it, no org', { timeout: 30_000 }, async () => {
+  const wait = async (said, text) => {
+    const context = (await toastPage({ title: 'Saved' })).context();
+    let reads = 0;
+    const frame = { evaluate: () => { reads += 1; return said(); } };
+    const r = await act.waitFor({ page: () => ({ context: () => context, frames: () => [frame], evaluate: async () => 1 }), ariaSnapshot: async () => '', ...copiesOf({ count: async () => 0 }) }, { text, gone: true, timeout: 0 });
+    return [r.neverSeen, reads];
+  };
+  assert.deepEqual(await wait(async () => ({ body: 'Side words' }), 'Saved'), [undefined, 0], 'a toast said it: no read');
+  assert.deepEqual(await wait(async () => ({ body: 'Side words' }), 'Side words'), [undefined, 1]);
+  assert.deepEqual(await wait(() => new Promise(() => {}), 'Side words'), [true, 1], 'no answer');
+});
+
 // No org, no browser: r is what the cover read of the one copy answers, null when it was lost; none is a text that is not on the page.
 test('a text that a wait saw, or a toast said, is not neverSeen later, no org', { timeout: 30_000 }, async () => {
   const wait = (context, r, opts) => act.waitFor({ page: () => ({ context: () => context, evaluate: async () => 1 }), ariaSnapshot: async () => '',
