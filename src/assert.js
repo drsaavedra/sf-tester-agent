@@ -24,6 +24,18 @@ const fieldsOf = composed((els, name) => {
   return out.map(({ i, own }) => ({ i, own }));
 });
 
+// Where a value itself is among the elements of its item: the innermost ones that hold words, less the label, help and Edit texts.
+const valueIn = composed((els, { words, labels }) => {
+  let out = [];
+  els.forEach((el, i) => {
+    const text = el.checkVisibility() ? textOf(el, true).replace(/\s+/g, ' ').trim() : '';
+    if (!words.test(text)) return;
+    const above = chain(el);
+    out = [...out.filter((o) => !above.includes(o.el)), { el, i, label: labels.includes(text) }];
+  });
+  return out.filter((o) => !o.label).map((o) => o.i);
+});
+
 // View mode shows "<label>\n<value>\nEdit <label>" inside the layout item that carries field-label, or on a
 // Dynamic Forms page inside the field element App Builder names sfdc:RecordField.<object>.<field>.
 // The page can label an item otherwise than object-info does ("Created By" for "Created By ID"): both are looked for.
@@ -41,14 +53,17 @@ async function uiValue(s, recordId, label, objectApiName, apiName, itemLabel = l
     return new SfUiError('FIELD_NOT_SHOWN', hidden ? `${label} is in the page but hidden (a collapsed section, a tab other than Details, or another console tab)`
       : `${label} is on this user's layout but the record page shows it on neither the landing tab nor Details`, { apiName, label, tabs, hidden });
   };
-  // innerText holds a text with nothing drawn (font-size 0, off the page, a collapsed box): the value read, or the whole item when it is blank.
-  const seen = async (value) => {
+  // innerText holds a text with nothing drawn (font-size 0, off the page, a collapsed box): the value's own text in at is
+  // read, scrolled to as a user would, or the whole item when it is blank.
+  const seen = async (value, at = item, labels = []) => {
     const want = (value || (await item.innerText())).trim();
     const words = new RegExp(want.split(/\s+/).map(discover.escRe).join('\\s*'), 'iu'); // innerText alone applies a text-transform
-    if (want && collapsed(await item.evaluate(layer.read, { covered: true, want: words }))) {
-      throw new SfUiError('FIELD_NOT_SHOWN', `${label} is in the page but its text ${JSON.stringify(want)} is not drawn`, { apiName, label, hidden: true });
+    const all = at.locator('*');
+    const own = value ? (await all.evaluateAll(valueIn, { words, labels })).map((i) => all.nth(i)) : [];
+    for (const el of own.length ? own : [at]) {
+      if (!want || !collapsed(await el.evaluate(layer.read, { covered: true, scroll: true, want: words }))) return value;
     }
-    return value;
+    throw new SfUiError('FIELD_NOT_SHOWN', `${label} is in the page but its text ${JSON.stringify(want)} is not drawn`, { apiName, label, hidden: true });
   };
   if (!(await item.waitFor({ state: 'visible', timeout: 3_000 }).then(() => true, () => false))) {
     const details = s.page.getByRole('tab', { name: 'Details', exact: true });
@@ -77,7 +92,7 @@ async function uiValue(s, recordId, label, objectApiName, apiName, itemLabel = l
   // link carries a visually hidden "Preview" control that innerText still reads.
   const link = item.locator(`${A.lookup}, ${A.hoverableLink}`).first();
   const linked = (await link.count()) ? (await link.innerText()).split('\n').map((l) => l.trim()).filter((l) => l && l !== 'Preview') : [];
-  if (linked.length && lookup) return seen(linked.join('\n'));
+  if (linked.length && lookup) return seen(linked.join('\n'), link);
   // CreatedDate shares the "Created By" item with the user's link: its value is the text after it (", 11/26/2026, 12:32 AM").
   let lines = (await item.innerText()).split('\n').map((l) => l.trim());
   if (linked.length) lines = lines.filter((l) => l !== 'Preview' && !linked.includes(l)).map((l) => l.replace(/^,\s*/, ''));
@@ -86,7 +101,7 @@ async function uiValue(s, recordId, label, objectApiName, apiName, itemLabel = l
   const labels = [label, itemLabel, `Edit ${label}`, `Edit ${itemLabel}`];
   // A blank line inside a Text Area's value is kept; blank lines around it are not.
   return seen(lines.filter((l) => !labels.includes(l) && !(l && help.includes(l)))
-    .join('\n').replace(/^\n+|\n+$/g, ''));
+    .join('\n').replace(/^\n+|\n+$/g, ''), item, [...labels, ...help].map((l) => String(l).replace(/\s+/g, ' ')));
 }
 
 // The stored value is the wanted one: equal, the same record by a 15-char id (id), or a display name (name).

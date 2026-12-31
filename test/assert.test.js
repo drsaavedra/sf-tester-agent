@@ -67,6 +67,30 @@ test('assert, no org: a value with nothing drawn is FIELD_NOT_SHOWN, and a blank
   assert.equal(await read('Warm', { style: 'opacity:0' }), 'Warm', 'control: opacity is not read');
 });
 
+// No org: the label, the help text and the Edit button share the value's item, and none of them says whether the value shows.
+test('assert, no org: whether a value shows is read from its own text, not from the rest of its item', { timeout: 90_000 }, async (t) => {
+  const page = await localPage(t);
+  t.mock.method(require('../src/nav'), 'openRecord', async () => {});
+  t.mock.method(require('../src/discover'), 'formModel', async () => ({ objectApiName: 'Account', fields: [{ apiName: 'Status', label: 'Active Status', dataType: 'Picklist' }] }));
+  const shut = 'height:0;overflow:hidden';
+  const read = async (value, { style = '', around = '', rest = '', want = value } = {}) => {
+    await page.setContent(`<div style="${around}"><${A.layoutItem} field-label="Active Status" style="display:block"><div>Active Status</div>
+      <div style="${style}"><span>${value}</span></div><button>Edit Active Status</button>${rest}</${A.layoutItem}></div>`);
+    return lib.assert.fieldValue({ page }, '001x', 'Status', want, { via: 'ui' }).then((r) => r.ui, (e) => [e.code, e.evidence?.ui ?? e.evidence?.hidden]);
+  };
+  const [none, below] = [['FIELD_NOT_SHOWN', true], 'margin:3000px 0'];
+  const help = `<${A.helptext}><div style="${shut}">Active or not</div></${A.helptext}>`;
+  assert.equal(await read('Closed', { around: below, rest: help }), 'Closed', 'below the fold, beside a help text in a collapsed box');
+  assert.equal(await read('', { around: below, rest: help }), '', 'a blank one there');
+  assert.equal(await read('Open<br>Closed', { around: below, style: 'height:20px;line-height:20px;overflow:hidden', want: 'Open\nClosed' }), 'Open\nClosed', 'below the fold, its second line cut off');
+  assert.deepEqual(await read('Active', { style: 'font-size:0' }), none, 'the label holds the word');
+  assert.deepEqual(await read('Closed', { style: shut }), none, 'the label is drawn, the value is in a collapsed box');
+  assert.deepEqual(await read('Closed', { style: shut, around: below }), none, 'and below the fold');
+  assert.equal(await read('Active'), 'Active', 'control');
+  assert.equal(await read('Active', { rest: help }), 'Active', 'control: with a help text that holds the word');
+  assert.equal(await page.evaluate(() => scrollY), 0, 'the page is left where it was');
+});
+
 // No org: a panel of another record can show a field with the same label, and the first one on the page was read.
 test('assert, no org: a label that more than one item shows is AMBIGUOUS, unless one is named as the field', { timeout: 90_000 }, async (t) => {
   const page = await localPage(t);
