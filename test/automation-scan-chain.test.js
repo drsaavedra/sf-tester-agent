@@ -1992,6 +1992,8 @@ test('the candidates go back from the last writer, through those that may not ru
   assert.deepEqual(last([change('B', 1), change('C'), flow('D', 'A__c', 'after', ['update'])]), [null, ['Flow:C', 'Flow:D']], 'a tie with one that surely runs');
   assert.deepEqual(last([change('B', 1), flow('D', 'A__c', 'after', ['update'], 2), change('E', 3)]), [null, ['Flow:D', 'Flow:E']], 'not past one that surely runs');
   assert.deepEqual(last([change('B', 1)], [writes(T1, 'A__c.S__c', { ops, possible: true })]), [null, [T1, 'Flow:B', 'Flow:First']], 'through a possible write');
+  assert.deepEqual(last([change('B', 1)], [writes(T1, 'A__c.S__c', { ops, afterCallout: true })]), [null, [T1, 'Flow:B', 'Flow:First']], 'through a write after a callout');
+  assert.deepEqual(last([change('B', 1)], [writes(T1, 'A__c.S__c', { ops, guard: 'ApexClass:G' })]), [null, [T1, 'Flow:B', 'Flow:First']], 'through a write under a static guard');
   const around = [writes('Flow:B', 'A__c.S__c', { at: 1 }), dml('Flow:B', 'B__c', 'update', { at: 3 }), writes('Flow:B', 'A__c.S__c', { at: 5 })];
   assert.deepEqual(last([change('B', 1)], around), [null, [T1, 'Flow:B']], 'a flow that writes before and after its own DML');
   const twice = { nodes: [change('B', 1), trig('U', 'B__c', ops)], edges: [writes('Flow:B', 'A__c.S__c'), dml('Flow:B', 'B__c', 'update'), dml('ApexTrigger:U', 'A__c', 'update', { ops })] };

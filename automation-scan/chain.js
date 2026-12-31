@@ -316,7 +316,7 @@ function chain(graph, { object, event, field, record }) {
     // A flow that may not run leaves the writers before it, with their ties, as candidates too, back to one that surely writes.
     const mayNotRun = (e) => e.changeOnly || stale.has(head(e));
     const ties = (e) => (e.ambiguous != null ? writers.filter((w) => w.ambiguous === e.ambiguous) : [e]);
-    const from = known.findLastIndex((e) => ties(e).some((w) => !mayNotRun(w) && (e === last || !w.possible)));
+    const from = known.findLastIndex((e) => ties(e).some((w) => !mayNotRun(w) && (e === last || !(w.possible || w.afterCallout || unsure(w)))));
     const tied = [...new Set(known.slice(Math.max(from, 0)).flatMap(ties).map(head))];
     // A writer with a callout on the write's path is itself unsure: if the callout fails it writes nothing. So is a possible one.
     const hiddenBy = [...new Set([...(last.afterCallout || last.possible ? [last.component] : []), ...(unsure(last) ? [last.guard] : []), ...later.filter((e) => e.component !== last.component).map((e) => e.component), ...blindSpots.filter((b) => b.afterLastWriter).map((b) => b.component)])];
