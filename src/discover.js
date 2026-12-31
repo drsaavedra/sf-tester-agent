@@ -253,17 +253,22 @@ async function contextOf(s, objectApiName, { users = [], fields } = {}) {
   for (const user of users) {
     const id = await userId(s, user);
     const held = `ParentId IN (SELECT PermissionSetId FROM PermissionSetAssignment WHERE AssigneeId = '${id}')`;
-    const [allFieldRows, allObjectRows] = await Promise.all([
+    const assigned = `Id IN (SELECT PermissionSetId FROM PermissionSetAssignment WHERE AssigneeId = '${id}')`;
+    const [allFieldRows, allObjectRows, system] = await Promise.all([
       q(`SELECT Field, PermissionsRead, PermissionsEdit, ${FROM_SET} FROM FieldPermissions WHERE SobjectType = '${obj}' AND ${held}`),
       q(`SELECT PermissionsCreate, PermissionsRead, PermissionsEdit, PermissionsDelete, ${FROM_SET} FROM ObjectPermissions WHERE SobjectType = '${obj}' AND ${held}`),
+      // Its own query: a user with View All Data can have no object row that would carry it.
+      q(`SELECT PermissionsModifyAllData, ${FROM_SET.replaceAll('Parent.', '')} FROM PermissionSet WHERE (PermissionsViewAllData = true OR PermissionsModifyAllData = true) AND ${assigned}`),
     ]);
-    const [fieldRows, objectRows] = [allFieldRows, allObjectRows].map((rows) => rows.filter((r) => !bySession(r)));
-    const session = [...new Set([...allObjectRows, ...allFieldRows].filter(bySession).map(({ Parent: p }) => require('./validity').permName({ PermissionSet: p, PermissionSetGroup: p.PermissionSetGroup })))];
+    // View All Data as an object row that reads, Modify All Data as one that does all four.
+    const systemRows = system.map((r) => ({ Parent: r, PermissionsRead: true, ...Object.fromEntries(['Create', 'Edit', 'Delete'].map((v) => [`Permissions${v}`, r.PermissionsModifyAllData])) }));
+    const [fieldRows, objectRows] = [allFieldRows, [...allObjectRows, ...systemRows]].map((rows) => rows.filter((r) => !bySession(r)));
+    const session = [...new Set([...allObjectRows, ...systemRows, ...allFieldRows].filter(bySession).map(({ Parent: p }) => require('./validity').permName({ PermissionSet: p, PermissionSetGroup: p.PermissionSetGroup })))];
     const any = (rows, key) => rows.some((r) => r[key]);
     const decided = allObjectRows.length > 0 || await anyRow();
-    const verbs = { create: any(objectRows, 'PermissionsCreate'), read: any(objectRows, 'PermissionsRead'), edit: any(objectRows, 'PermissionsEdit'), delete: any(objectRows, 'PermissionsDelete') };
-    const follow = decided ? verbs : { read: 'not decided', edit: 'not decided' };
-    access[user] = { object: decided ? verbs : `not decided: no permission set in the org has a row for ${obj}`, fields: Object.fromEntries(names.map((name) => {
+    const may = (verb) => any(objectRows, `Permissions${verb}`) || (decided ? false : 'not decided');
+    const follow = { create: may('Create'), read: may('Read'), edit: may('Edit'), delete: may('Delete') };
+    access[user] = { object: decided || objectRows.length ? follow : `not decided: no permission set in the org has a row for ${obj}`, fields: Object.fromEntries(names.map((name) => {
       const f = info.fields[name] || {};
       // A compound's part (BillingCity) is permissionable but holds no row: the row is on its compound (BillingAddress).
       const by = f.compoundFieldName || name;

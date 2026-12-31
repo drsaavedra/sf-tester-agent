@@ -24,6 +24,7 @@ test('objectContext merges access across permission sets, lets a required field 
       { PermissionsCreate: false, PermissionsRead: true, PermissionsEdit: false, PermissionsDelete: false },
       { PermissionsCreate: false, PermissionsRead: true, PermissionsEdit: true, PermissionsDelete: false },
     ] }],
+    [/FROM PermissionSet WHERE .*AssigneeId = '005QA'/, { records: [] }],
     [/FROM EntityParticle .*IsPermissionable = true/, { records: [{ QualifiedApiName: 'Count__c' }, { QualifiedApiName: 'Kind__c' }] }],
     [/^\/ui-api\/object-info\/SfUiProbe__c$/, { label: 'SF UI Probe', fields: { Count__c: { label: 'Count', required: false }, Tags__c: { label: 'Tags', required: true }, Kind__c: { label: 'Kind', required: false } } }],
     [/FROM ValidationRule/, { records: [{ ValidationName: 'SfUi_Count_Not_Negative', ErrorDisplayField: 'Count__c', ErrorMessage: 'Count cannot be negative' }] }],
@@ -125,7 +126,7 @@ test('objectContext from a persona alias reports a Tooling field list it cannot 
 });
 
 // A stub org for one object: its fields, its permissionable fields, the user's rows, and whether any set in the org has an object row.
-function stubAccess(t, { fields, own = [], fieldRows = [], objectRows = [], anyRow = true }) {
+function stubAccess(t, { fields, own = [], fieldRows = [], objectRows = [], anyRow = true, systemRows = [], orgFields = own }) {
   const real = api.call;
   t.after(() => { api.call = real; });
   const asked = [];
@@ -134,7 +135,10 @@ function stubAccess(t, { fields, own = [], fieldRows = [], objectRows = [], anyR
     asked.push(path);
     if (path.startsWith('/ui-api/object-info/')) return { label: 'L', fields };
     if (/FROM EntityParticle/.test(path)) return { records: own.map((n) => ({ QualifiedApiName: n })) };
+    // orgFields: the fields some set of the org has a row for, asked with no user.
+    if (/FROM FieldPermissions .*GROUP BY Field$/.test(path)) return { records: orgFields.map((n) => ({ Field: `${path.match(/SobjectType = '(\w+)'/)[1]}.${n}` })) };
     if (/FROM FieldPermissions/.test(path)) return { records: fieldRows };
+    if (/FROM PermissionSet WHERE .*AssigneeId/.test(path)) return { records: systemRows };
     if (/FROM ObjectPermissions .*AssigneeId/.test(path)) return { records: objectRows };
     if (/FROM ObjectPermissions WHERE SobjectType = '\w+' LIMIT 1$/.test(path)) return { records: anyRow ? [{ Id: '110x' }] : [] };
     return { records: [] };
@@ -160,6 +164,25 @@ test('objectContext does not decide the access to an object that no permission s
   const no = (await discover.objectContext({}, 'Task', { users: [U] })).access[U];
   assert.deepEqual(no.object, { create: false, read: false, edit: false, delete: false });
   assert.deepEqual(no.fields.Subject, { read: false, edit: false });
+});
+
+// No org: a user whose sets or profile hold View All Data or Modify All Data needs no object row.
+test('objectContext counts View All Data as read, and Modify All Data as create, edit and delete too', { timeout: 30_000 }, async (t) => {
+  const set = (view, modify, more = {}) => ({ Name: 'S', NamespacePrefix: null, PermissionSetGroup: null, HasActivationRequired: false, PermissionsViewAllData: view, PermissionsModifyAllData: modify, ...more });
+  const read = async (systemRows, more = {}) => {
+    stubAccess(t, { fields: { Name: { updateable: true }, Mine__c: { updateable: true } }, own: ['Mine__c'], systemRows, ...more });
+    return (await discover.objectContext({}, 'Account', { users: [U] })).access[U];
+  };
+  const NONE = { create: false, read: false, edit: false, delete: false };
+  assert.deepEqual((await read([])).object, NONE, 'control: neither');
+  const view = await read([set(true, false)]);
+  assert.deepEqual(view.object, { ...NONE, read: true });
+  assert.deepEqual(view.fields, { Name: { read: true, edit: false }, Mine__c: { read: false, edit: false } }, 'a field permission still takes its own row');
+  assert.deepEqual((await read([set(true, true)])).object, { create: true, read: true, edit: true, delete: true });
+  const asleep = await read([set(true, true, { HasActivationRequired: true })]);
+  assert.deepEqual([asleep.object, asleep.notCounted.split(':')[0]], [NONE, 'S'], 'a set a session must activate is named, not counted');
+  // An object no set has a row for (Task): the permission decides what it gives, and the rest stays open.
+  assert.deepEqual((await read([set(true, false)], { anyRow: false })).object, { create: 'not decided', read: true, edit: 'not decided', delete: 'not decided' });
 });
 
 // No org: an address part is permissionable but holds no row in any set; the row is on the compound (measured 2026-12-01).
