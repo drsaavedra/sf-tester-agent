@@ -9,14 +9,30 @@ const A = require('./anchors');
 const { instantOf } = require('./iso');
 const { plainNumber, collapsed } = require('./act');
 const layer = require('./layer');
+const { composed } = require('./composed');
+const { whereabouts } = require('./lwc');
+
+// The fields among the items a label finds, in page order: an item inside another one is the same field. own: named so.
+const fieldsOf = composed((els, name) => {
+  const out = [];
+  els.forEach((el, i) => {
+    const above = chain(el);
+    const own = el.getAttribute('data-target-selection-name') === name;
+    const outer = out.find((o) => above.includes(o.el));
+    if (outer) outer.own ||= own; else out.push({ el, i, own });
+  });
+  return out.map(({ i, own }) => ({ i, own }));
+});
 
 // View mode shows "<label>\n<value>\nEdit <label>" inside the layout item that carries field-label, or on a
 // Dynamic Forms page inside the field element App Builder names sfdc:RecordField.<object>.<field>.
 // The page can label an item otherwise than object-info does ("Created By" for "Created By ID"): both are looked for.
 async function uiValue(s, recordId, label, objectApiName, apiName, itemLabel = label, lookup = true, timeout = undefined) {
   await nav.openRecord(s, recordId, { timeout });
-  const any = s.page.locator(`${A.layoutItem}[field-label="${label}"], ${A.layoutItem}[field-label="${itemLabel}"], [data-target-selection-name="sfdc:RecordField.${objectApiName}.${apiName}"]`);
-  const item = any.locator('visible=true').first();
+  const named = `sfdc:RecordField.${objectApiName}.${apiName}`;
+  const any = s.page.locator(`${A.layoutItem}[field-label="${label}"], ${A.layoutItem}[field-label="${itemLabel}"], [data-target-selection-name="${named}"]`);
+  const shown = any.locator('visible=true');
+  let item = shown.first();
   // The panel can still be rendering after the highlights: a short wait, then Details only when the page has one.
   // A field on neither is FIELD_NOT_SHOWN with the page's tabs. ponytail: a custom tab other than Details is not opened.
   const notShown = async () => {
@@ -43,6 +59,20 @@ async function uiValue(s, recordId, label, objectApiName, apiName, itemLabel = l
   // The first load after the user collapses a section shows it open, then closes it (~200 ms on sfui-s4-cascade).
   // ponytail: a fixed 1 s settle on every read; a page that closes the section later than that still passes.
   if (await item.waitFor({ state: 'hidden', timeout: 1_000 }).then(() => true, () => false)) throw await notShown();
+  // Another record's panel can show the label too: the one item named as this field is read, else none is. A redraw can
+  // show two for a moment, so they are read again a second later, once.
+  for (let last = false; ; last = true) {
+    const fields = await shown.evaluateAll(fieldsOf, named);
+    const own = fields.filter((f) => f.own);
+    const one = own.length === 1 ? own[0] : fields.length === 1 && fields[0];
+    if (one) { item = shown.nth(one.i); break; }
+    if (last && fields.length) {
+      const copies = (await shown.evaluateAll(whereabouts, true)).filter((_, i) => fields.some((f) => f.i === i)).slice(0, 10);
+      throw new SfUiError('AMBIGUOUS', `${fields.length} fields labelled ${label} show on the page, and ${own.length || 'none'} ${own.length ? 'are' : 'is'} named as ${objectApiName}.${apiName}, so the page value would be a guess: check the stored value with via api, and what the page shows with sf_wait`, { apiName, label, count: fields.length, copies });
+    }
+    if (last) throw await notShown();
+    await s.page.waitForTimeout(1_000);
+  }
   // A lookup's value is its link alone: the item can also hold a Change Owner button or a Created By date, and the
   // link carries a visually hidden "Preview" control that innerText still reads.
   const link = item.locator(`${A.lookup}, ${A.hoverableLink}`).first();

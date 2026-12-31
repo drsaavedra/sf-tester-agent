@@ -67,6 +67,41 @@ test('assert, no org: a value with nothing drawn is FIELD_NOT_SHOWN, and a blank
   assert.equal(await read('Warm', { style: 'opacity:0' }), 'Warm', 'control: opacity is not read');
 });
 
+// No org: a panel of another record can show a field with the same label, and the first one on the page was read.
+test('assert, no org: a label that more than one item shows is AMBIGUOUS, unless one is named as the field', { timeout: 90_000 }, async (t) => {
+  const page = await localPage(t);
+  t.mock.method(require('../src/nav'), 'openRecord', async () => {});
+  t.mock.method(require('../src/discover'), 'formModel', async () => ({ objectApiName: 'Account', fields: [{ apiName: 'Rating', label: 'Rating', dataType: 'Picklist' }] }));
+  const item = (value, inner = '') => `<${A.layoutItem} field-label="Rating" style="display:block"><div ${inner}><div>Rating</div><div>${value}</div></div></${A.layoutItem}>`;
+  const name = (object) => `data-target-selection-name="sfdc:RecordField.${object}.Rating"`;
+  const own = (value) => `<div ${name('Account')}><div>Rating</div><div>${value}</div></div>`;
+  const check = () => lib.assert.fieldValue({ page }, '001x', 'Rating', 'Warm', { via: 'ui' });
+  const read = async (html) => { await page.setContent(html); return check().then((r) => r.ui, (e) => [e.code, e.evidence?.ui ?? e.evidence?.count]); };
+
+  await page.setContent(`<c-panel>${item('Warm')}</c-panel>${item('Cold')}`);
+  await assert.rejects(check(), (e) => {
+    assert.deepEqual([e.code, e.evidence.count, e.evidence.copies.map((c) => c.text)], ['AMBIGUOUS', 2, ['Rating Warm', 'Rating Cold']], String(e));
+    assert.match(e.message, /2 fields labelled Rating show on the page, and none is named as Account\.Rating/);
+    return true;
+  });
+  assert.deepEqual(await read(item('Warm', name('Account')) + item('Cold', name('Account'))), ['AMBIGUOUS', 2], 'two named as the field');
+  assert.deepEqual(await read(item('Warm') + own('Cold')), ['FIELD_VALUE_MISMATCH', 'Cold'], 'the one named as the field is read, not the first');
+  assert.equal(await read(item('Cold', name('Contact')) + item('Warm', name('Account'))), 'Warm', 'the name is inside the layout item');
+  assert.equal(await read(item('Warm', name('Account'))), 'Warm', 'control: an item that holds its own name is one field');
+  assert.equal(await read(item('Warm') + `<div style="display:none">${item('Cold')}</div>`), 'Warm', 'control: a hidden copy is not counted');
+
+  // The field's own item can paint after the panel's, and a redraw can show two for a moment.
+  await page.setContent(`${item('Cold')}<main></main>`);
+  await page.evaluate((html) => setTimeout(() => { document.querySelector('main').innerHTML = html; }, 500), own('Warm'));
+  assert.equal((await check()).ui, 'Warm', 'its own item paints late');
+  await page.setContent(`<main>${item('Cold')}</main>${item('Warm')}`);
+  await page.evaluate(() => setTimeout(() => document.querySelector('main').remove(), 1_500));
+  assert.equal((await check()).ui, 'Warm', 'a copy that a redraw takes away');
+  await page.setContent(`<main>${item('Cold')}${item('Warm')}</main>`);
+  await page.evaluate(() => setTimeout(() => document.querySelector('main').remove(), 1_500));
+  await assert.rejects(check(), { code: 'FIELD_NOT_SHOWN' }, 'both gone at the second look');
+});
+
 // No org: on a page with no Details tab, a field that renders at 4 s is still read, not FIELD_NOT_SHOWN at 3 s.
 test('assert, no org: a slow field on a page with no Details tab is read', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);

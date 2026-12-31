@@ -137,4 +137,4 @@ async function openTabs(s, { tabs, tabsets = [], visibilityRule }, { timeout = 3
   }
 }
 
-module.exports = { PLATFORM, scope, locate, onRecord, openTabs, tagPattern, nested, why };
+module.exports = { PLATFORM, scope, locate, onRecord, openTabs, tagPattern, nested, why, whereabouts };
