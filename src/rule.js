@@ -2,7 +2,7 @@
 
 // Evaluates a FlexiPage visibility rule (criteria plus a booleanFilter) for a user and record state: true, false or UNKNOWN.
 // What it cannot read or has not measured is UNKNOWN, never a guess; a settled side still decides AND and OR.
-const { comparable } = require('../automation-scan/criteria');
+const { comparable, logic } = require('../automation-scan/criteria');
 const UNKNOWN = 'UNKNOWN';
 
 // One {!...} token's value: { value } or { unknown: why }. ctx: { record, user, customPermissions, standardPermissions, formFactor, access, unreadable }.
@@ -71,41 +71,12 @@ function criterion(c, ctx) {
 const and = (x, y) => (x === false || y === false ? false : x === UNKNOWN || y === UNKNOWN ? UNKNOWN : true);
 const or = (x, y) => (x === true || y === true ? true : x === UNKNOWN || y === UNKNOWN ? UNKNOWN : false);
 
-// "1 AND (2 OR 3)" over the criteria's results, by recursive descent; a filter it cannot parse is UNKNOWN.
-function filter(expr, results) {
-  const toks = expr.match(/\(|\)|\w+/g) || [];
-  if (toks.join('') !== expr.replace(/\s+/g, '')) return UNKNOWN;
-  // AND against OR with no parentheses between: the precedence is not measured.
-  const levels = [{}];
-  for (const t of toks) {
-    if (t === '(') levels.push({});
-    else if (t === ')') levels.pop();
-    else if (/^(and|or)$/i.test(t)) {
-      const lv = levels.at(-1);
-      if (!lv) return UNKNOWN;
-      lv[t.toLowerCase()] = true;
-      if (lv.and && lv.or) return UNKNOWN;
-    }
-  }
-  let i = 0;
-  const fail = Symbol('bad');
-  const atom = () => {
-    const t = toks[i++];
-    if (t === '(') { const v = orExpr(); if (toks[i++] !== ')') throw fail; return v; }
-    if (/^\d+$/.test(t) && results[Number(t) - 1] !== undefined) return results[Number(t) - 1];
-    throw fail;
-  };
-  const andExpr = () => { let v = atom(); while (toks[i]?.toUpperCase() === 'AND') { i++; v = and(v, atom()); } return v; };
-  const orExpr = () => { let v = andExpr(); while (toks[i]?.toUpperCase() === 'OR') { i++; v = or(v, andExpr()); } return v; };
-  try { const v = orExpr(); return i === toks.length ? v : UNKNOWN; } catch (e) { if (e === fail) return UNKNOWN; throw e; }
-}
-
 // rule: { criteria, booleanFilter }, as Tooling gives it or ruleFromXml reads it. No rule means always shown.
 function evaluate(rule, ctx = {}) {
   if (!rule) return true;
   const criteria = [].concat(rule.criteria ?? []);
   const results = criteria.map((c) => criterion(c, ctx));
-  if (rule.booleanFilter) return filter(rule.booleanFilter, results);
+  if (rule.booleanFilter) return logic(rule.booleanFilter, results);
   return results.reduce(and, true);
 }
 
