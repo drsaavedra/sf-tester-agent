@@ -35,8 +35,8 @@ const SHARED = `
     const [at, nodes, edges] = [new Map(), [], []]; // edges: the inline boxes that open or close after the last text
     let [text, tail, last, apart] = ['', ' ', null, false]; // tail: what the text ends in, drawn by last
     const rects = (t) => { const r = document.createRange(); r.selectNodeContents(t); return [...r.getClientRects()].filter((q) => q.width > 1 && q.height > 1); };
-    // A gap between two texts: a margin of 1 px, or over a fifth of an em of anything else (a highlight has a small padding). A soft
-    // wrap is none; there, and in a box on its side, the places say nothing, so a ::before or ::after between them is looked for.
+    // A gap between two texts: a margin of 1 px, over a fifth of an em of anything else (a highlight has a small padding), or one moved
+    // out of the line. A soft wrap is none; there, and in a box on its side, a ::before or ::after between them is looked for.
     const parted = (t, b, css) => {
       const a = rects(last).at(-1);
       if (!a) return true;
@@ -46,7 +46,10 @@ const SHARED = `
       if (margin >= 1 || margin + sum('padding-inline-*', 'border-inline-*-width') > fifth) return true;
       const gap = Math.max(b.left - a.right, a.left - b.right) > fifth;
       const onLine = Math.abs(a.top + a.bottom - b.top - b.bottom) <= Math.max(a.height, b.height) && !(gap && turned(t, css));
-      return onLine ? gap : edges.some(([n, , side]) => !/^(none|normal|"")$/.test(getComputedStyle(n, side === 'start' ? '::before' : '::after').content));
+      if (onLine) return gap;
+      // The next line is below, and starts before the end of this one.
+      const wraps = b.top + b.bottom > a.top + a.bottom && (css.direction === 'rtl' ? b.right > a.left + 1 : b.left < a.right - 1);
+      return (!wraps && !turned(t, css)) || edges.some(([n, , side]) => !/^(none|normal|"")$/.test(getComputedStyle(n, side === 'start' ? '::before' : '::after').content));
     };
     const add = (t, said, css) => {
       const solid = /\\S/.test(said);
@@ -70,7 +73,7 @@ const SHARED = `
       if (n.nodeType !== 1) return;
       const own = getComputedStyle(n);
       if (own.display === 'none') return;
-      const [from, line] = [text.length, ownLine(n, own) || (/^(img|canvas|video|iframe|object|embed)$/.test(n.localName) && n.getBoundingClientRect().width > 1)];
+      const [from, line] = [text.length, ownLine(n, own) || (/^(img|svg|canvas|video|iframe|object|embed)$/.test(n.localName) && n.getBoundingClientRect().width > 1)];
       apart ||= line;
       edges.push([n, own, 'start']);
       if (n.localName === 'input' && /^(submit|button)$/.test(n.type)) add(n, n.value, own);

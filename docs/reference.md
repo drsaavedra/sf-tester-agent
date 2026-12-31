@@ -1453,7 +1453,8 @@ Some codes have cases that their message in the table does not show:
     "100.00", which is the same amount. A date with points, a version and a list are not one number: "2026" is found in "31.12.2026", and "2" is found
     in "1,2,3". Two numbers with only a comma between them are read as a number with a decimal comma, so "10" is not found in "10,20".
   - Two texts that the page draws with no gap between them are one word. "active" is not found in `In<b>active</b>`. A margin of 1 px or
-    more parts two words, and so does a line break, a button or an icon. The padding of a tag in the line, for example of a search highlight, parts
+    more parts two words, and so does a line break, a button or an icon. A text that the page moves up or down out of its line is a word of its own, but a
+    superscript is not. The padding of a tag in the line, for example of a search highlight, parts
     them only when it is more than a fifth of the font size. A word that goes on in the next line because the box is narrow is still one word.
   - Japanese, Chinese, Thai, Lao, Khmer and Burmese put no space between words. In these scripts, a text is also found in a longer word.
     A Korean text must start at the start of a word, but a particle can follow it.

@@ -2806,6 +2806,11 @@ test('waitFor matches a page text on word edges, any case, no org', { timeout: 3
     }
     for (const [html, text, found] of [['<span style="margin-right:8px">3</span>Loading', 'Loading', '3 Loading'], ['<span style="margin-right:2px;font-size:13px">3</span><span>Loading</span>', 'Loading', 'Loading'], ['<b style="margin-right:3px">Total</b><span>5 items</span>', '5 items', '5 items'],
       [`${turn('rotate(90deg)')}3<b style="padding-left:9px">Loading</b></div>`, 'Loading', 'Loading'], ['Ac<mark style="padding:0 2px">me</mark>', 'Acme', 'Acme'], [`3<img src="${dot}" width="16" height="16">Loading`, 'Loading', '3 Loading'],
+      // An icon of any kind at a wrap, and a text moved out of its line, which is no wrap to the next one.
+      ['<div style="width:20px">3<svg width="16" height="16"></svg>Loading</div>', 'Loading', '3 Loading'],
+      ...['position:relative;top:30px', 'position:relative;top:-14px', 'vertical-align:25px', 'vertical-align:-25px'].map((css) => [`Total<b style="${css}">Active</b>`, 'Active', 'Active']),
+      ['<span dir="rtl">\u05d0\u05d1<b style="position:relative;top:30px">\u05d2\u05d3</b></span>', '\u05d2\u05d3', '\u05d2\u05d3'], ['m<sup>2</sup>', 'm2', 'm2'],
+      ...['text-align:right', 'text-align:center', 'direction:rtl'].map((css) => [`<div style="width:60px;${css}">to Non-<b>Active</b></div>`, 'Non-Active', 'to Non-Active']),
       // A soft wrap inside a word does not part it, at any line height; an icon or a ::before at the wrap does.
       ...['', ';line-height:1', ';line-height:2', ';transform:rotate(90deg);line-height:2', ';writing-mode:vertical-rl;height:50px;line-height:2'].flatMap((css) => [[`<div style="width:50px${css}">Non-<b>Active</b></div>`, 'Non-Active', 'Non-Active'], [`<div style="width:50px${css}">Name/<b>Account</b></div>`, 'Name/Account', 'Name/Account']]),
       [`${turn('rotate(90deg)')}Act<b>ive</b></div>`, 'Active', 'Active'], [`<div style="width:20px">3<img src="${dot}" width="16" height="16">Loading</div>`, 'Loading', '3 Loading'], ['<style>.c::before{content:"\u2022 "}</style><div style="width:20px">3<b class="c">Loading</b></div>', 'Loading', 'Loading'],
