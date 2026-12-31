@@ -291,6 +291,8 @@ async function recordToasts(context) {
     const roots = (n) => [n, ...[...n.querySelectorAll('*')].flatMap((e) => (e.shadowRoot ? roots(e.shadowRoot) : []))];
     const mark = () => { for (const r of roots(document)) for (const e of r.querySelectorAll('input[type=password]')) e.setAttribute('data-sf-ui-password', ''); };
     for (const type of ['pointerdown', 'keydown']) window.addEventListener(type, mark, true);
+    // A box typed in, by fill or by keys, is marked: what it holds proves no save (typedIn). A value that the page sets fires no input.
+    window.addEventListener('input', (e) => { const [box] = e.composedPath(); if (box?.matches?.('input, textarea')) box.setAttribute('data-sf-ui-typed', ''); }, true);
     const pending = new Set(); // LWC toasts no force:showToast has answered yet
     window.addEventListener('force:showToast', (e) => {
       const d = (e.getParams && e.getParams()) || (e.detail && (e.detail.data || e.detail)) || {};
@@ -328,7 +330,7 @@ async function recordToasts(context) {
   });
   return lists.get(context);
 }
-// What a session has read: each page's text just before an action, what its waits saw, and its toasts. A password is in none of them.
+// What a session has read: each page's text just before an action, what its waits saw, and its toasts. A password is in none of them, nor what was typed in a box still open to edits.
 const SEEN_MAX = 2_000_000; // characters; the text read longest ago is dropped first
 const seen = new WeakMap(); // context -> { texts: text -> when it was last read, size, since: the last read of what was dropped last, reading }
 function remember(context, ...said) {
@@ -367,7 +369,7 @@ const armToasts = async (page) => {
   const before = own?.reading;
   if (own) own.reading = said.then((frames) => { remember(page.context(), ...frames.map((x) => x.body)); return before; });
 };
-// In the page: the text it draws, as a wait reads it, and what each box holds on a line of its own; of the whole of it (body)
+// In the page: the text it draws, as a wait reads it, and what each box holds (boxText) on a line of its own; of the whole of it (body)
 // and of each part a call can read alone: the components by their tag, and the dialogs.
 const shownText = composed((platform) => {
   const { text, at, boxes } = document.body ? drawnOf(document.body) : { text: '', at: [], boxes: [] };
@@ -1113,7 +1115,7 @@ async function waitFor(scope, { text, gone = false, exact = false, stays = false
   };
   const began = scope; // a gone is asked of the dialog the wait began in
   const found = new Map(); // text condition's index -> the text of the element that met it
-  const inBox = new Set(); // text conditions that only a box met: what was typed there shows before it is saved
+  const inBox = new Set(); // text conditions that only a box met: one the page filled, or one typed in that is disabled or read only now
   const unshown = new Map(); // text condition's index -> its copies in the part on the last poll; a gone that holds judged none to show
   const saw = (c, r) => remember(page.context?.(), r?.said || c.text); // a later gone in this session is not of a text never seen
   let blocked = false; // a read used up the time: the texts after it are not read

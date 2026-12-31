@@ -31,11 +31,13 @@ const SHARED = `
   const turned = (t, css) => !css.writingMode.startsWith('horizontal')
     || chain(t).some((n) => n.nodeType === 1 && (getComputedStyle(n).rotate !== 'none' || /^matrix\\([^,]+, (?!0,)/.test(getComputedStyle(n).transform)));
   // The text a user reads in a box (an input or a textarea), null for any other element. Never a password's: it is marked here too, as
-  // act.js does at a press, so one that the page then switches to show is still one. Nor a text that CSS draws as dots.
+  // act.js does at a press, so one that the page then switches to show is still one. Nor a text that CSS draws as dots, nor what a box
+  // that the session typed in holds while a user can still change it (typedIn): it shows there before a save, and after one that failed.
+  const typedIn = (n) => n.hasAttribute('data-sf-ui-typed') && !n.readOnly && !n.matches(':disabled');
   const boxText = (n, css = getComputedStyle(n)) => {
     if (!n.matches('textarea, input')) return null;
     if (n.type === 'password') n.setAttribute('data-sf-ui-password', '');
-    return /^(textarea|text|search|tel|url|email|number)$/.test(n.type) && !n.hasAttribute('data-sf-ui-password')
+    return /^(textarea|text|search|tel|url|email|number)$/.test(n.type) && !n.hasAttribute('data-sf-ui-password') && !typedIn(n)
       && /^(none)?$/.test(css.webkitTextSecurity ?? '') && css.visibility === 'visible' ? n.value : null;
   };
   // The text under root as the page draws it, on a new line after a box of its own, a line end or a gap (parted).
@@ -91,7 +93,7 @@ const SHARED = `
       const holds = boxText(n, own);
       if (holds) boxes.push([n, holds]);
       const slotted = n.localName === 'slot' ? n.assignedNodes() : [];
-      const stale = n.localName === 'textarea' && n.value !== n.defaultValue; // its text node is what it held first
+      const stale = n.localName === 'textarea' && (typedIn(n) || n.value !== n.defaultValue); // its text node is what it held first, or what a page copies there
       for (const c of stale ? [] : slotted.length ? slotted : below(n)) if (!shuts(n, c)) walk(c, own);
       apart ||= line;
       edges.push([n, own, 'end']);

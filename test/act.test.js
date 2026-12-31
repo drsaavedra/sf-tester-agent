@@ -3022,6 +3022,86 @@ test('waitFor reads what an input or a textarea holds, never a password, no org'
   });
 });
 
+// No org: a name typed in a form shows in its box after a save that failed too, so a box that the session typed in counts only once it is locked.
+test('waitFor reads no box that the session typed in while it can be edited, no org', { timeout: 120_000 }, async (t) => {
+  const page = await localPage(t);
+  const look = (opts) => act.waitFor(page.locator('body'), { timeout: 0, text: 'Acme Corp', ...opts }).then((r) => r, (x) => x?.code ?? String(x));
+  // A document of its own each time, not setContent, which drops the listener. onSave runs at the press on Save.
+  const open = (box, onSave = '') => page.goto(`data:text/html,${encodeURIComponent(`<main>${box}<button>Save</button><p></p></main><script>
+    const box = document.querySelector('input, textarea'); const p = document.querySelector('p');
+    document.querySelector('button').onclick = () => { ${onSave} };</script>`)}`);
+  const box = () => page.locator('input, textarea').first();
+  const byFill = () => act.fill(page, { name: 'Name', value: 'Acme Corp' });
+  const byKeys = async () => { await box().focus(); await page.keyboard.type('Acme Corp'); };
+  const INPUT = '<label>Name <input></label>';
+  const AREA = '<label>Name <textarea></textarea></label>';
+  for (const [what, html, type] of [['an input, by fill', INPUT, byFill], ['an input, key by key', INPUT, byKeys], ['a textarea, by fill', AREA, byFill], ['a textarea, key by key', AREA, byKeys],
+    ['a textarea whose page copies the value to its text', '<label>Name <textarea oninput="this.defaultValue = this.value"></textarea></label>', byFill],
+    ['a page that stops the event', '<label>Name <input oninput="event.stopImmediatePropagation()"></label>', byFill]]) {
+    await t.test(`${what}: the save fails`, async () => {
+      await open(html, "p.textContent = 'Review the errors'");
+      await type();
+      await act.click(page, { name: 'Save' });
+      assert.equal(await box().inputValue(), 'Acme Corp', 'control: the box still holds it');
+      assert.equal((await look({ text: 'Review the errors' })).found, 'Review the errors', 'control: the save failed');
+      assert.deepEqual([await look({ timeout: 300 }), await look({ exact: true }), await look({ text: 'Name Acme Corp' })], ['TIMEOUT', 'TIMEOUT', 'TIMEOUT']);
+      assert.equal((await look({ gone: true })).cutShort, true, 'a gone does not wait for the box');
+    });
+  }
+  await t.test('in a shadow root, and in a frame', async () => {
+    await open('<x-f></x-f><iframe srcdoc="<input>"></iframe>');
+    await page.evaluate(() => { document.querySelector('x-f').attachShadow({ mode: 'open' }).innerHTML = '<input>'; });
+    const inner = page.frameLocator('iframe').locator('body');
+    for (const [at, scope] of [[page.locator('x-f input'), page.locator('body')], [inner.locator('input'), inner]]) {
+      const wait = () => act.waitFor(scope, { text: 'Acme Corp', timeout: 0 }).then((r) => r.inBox, (x) => x.code);
+      await at.evaluate((e) => { e.value = 'Acme Corp'; });
+      assert.equal(await wait(), true, 'control: the page filled it');
+      await at.fill('Acme Corp');
+      assert.equal(await wait(), 'TIMEOUT');
+    }
+  });
+  await t.test('a box beside it that the page filled still counts', async () => {
+    await open(`${INPUT}<input aria-label="Copy">`, "document.querySelector('[aria-label=Copy]').value = box.value");
+    await byFill();
+    assert.equal(await look(), 'TIMEOUT');
+    await act.click(page, { name: 'Save' });
+    assert.equal((await look()).inBox, true);
+  });
+  const later = (then) => `setTimeout(() => { ${then} }, 1000)`;
+  for (const [what, then, inBox, html = INPUT] of [
+    ['the page shows the text', "p.textContent = 'Acme Corp Ltd'", undefined],
+    ['the box turns disabled', 'box.disabled = true', true],
+    ['its fieldset turns disabled', "document.querySelector('fieldset').disabled = true", true, `<fieldset>${INPUT}</fieldset>`],
+    ['the box turns read only', 'box.readOnly = true', true],
+    ['a textarea turns read only', 'box.readOnly = true', true, AREA],
+    ['a new box is drawn', "const n = document.createElement('input'); n.value = box.value; box.replaceWith(n)", true],
+  ]) {
+    await t.test(`typed, then ${what}`, async () => {
+      await open(html, later(then));
+      await byFill();
+      const from = Date.now(); // before the press, so the page's second began after it
+      await act.click(page, { name: 'Save' });
+      const r = await look({ timeout: 5_000 });
+      assert.deepEqual([r.found, r.inBox], [inBox ? 'Acme Corp' : 'Acme Corp Ltd', inBox], JSON.stringify(r));
+      assert.ok(Date.now() - from >= 1_000, `after ${Date.now() - from} ms`);
+    });
+  }
+  await t.test('an input event of no element, or with an empty path as synthetic shadow can give, throws nothing in the page', async () => {
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await open(INPUT);
+    await page.evaluate(() => { window.dispatchEvent(new Event('input')); Event.prototype.composedPath = () => []; box.dispatchEvent(new Event('input', { bubbles: true })); setTimeout(() => { throw new Error('control'); }); });
+    await page.waitForTimeout(200);
+    assert.deepEqual(errors, ['control']);
+  });
+  await t.test('a rich text box is no such box: its text is the page\'s, and it gets no mark', async () => {
+    await open('<div contenteditable role="textbox" aria-label="Name"></div>');
+    await page.locator('[contenteditable]').fill('Acme Corp');
+    const r = await look();
+    assert.deepEqual([r.found, r.inBox, await page.locator('[data-sf-ui-typed]').count()], ['Acme Corp', undefined, 0]);
+  });
+});
+
 // No org: what a box held is read before an action as the page's text is, so a gone of it knows that it was there. Not a password's.
 test('waitFor gone knows a text that a box held before the action, never a password, no org', { timeout: 60_000 }, async (t) => {
   const page = await localPage(t);
