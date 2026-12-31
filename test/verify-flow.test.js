@@ -120,6 +120,10 @@ test('flowCheck generates the apex a flow needs: createInterview for an autolaun
   assert.match(r.apex.act, /insert r;\nId rid = r\.Id;/);
   assert.match(r.apex.act, /'SELECT ' \+ q \+ ' FROM SfUiDyn__c WHERE Id = :rid', AccessLevel\.SYSTEM_MODE/);
   assert.equal(r.note, null, 'a record-triggered flow is not told as system access: the persona does the DML');
+  // A field or value the check misspells is the check's fault, not the persona's answer (a put needs no access, measured): SETUP, an ERROR.
+  const guarded = (put) => new RegExp(`try \\{ for \\(String k : input\\.keySet\\(\\)\\) \\{ [^\n]*${put}[^\n]*\\} \\} catch \\(Exception e\\) \\{ System\\.assert\\(false, 'SETUP: ' \\+ e\\.getMessage\\(\\)\\); \\}`);
+  assert.match(got.apex.act, guarded('rec\\.put\\(k\\.substring\\(4\\), input\\.get\\(k\\)\\);'));
+  assert.match(r.apex.act, guarded('r\\.put\\(k, input\\.get\\(k\\)\\);'));
   // The generated class is valid for the apex generator: a returns case and a throws case compile into methods.
   const mixed = verify.flowCheck(auto('m', { cases: [...auto('m').cases, { name: 'faults', input: { in_count: -1 }, expect: { throws: 'Count cannot be negative' } }] }), proj, new Map());
   assert.deepEqual(mixed.apex.cases[2].input, { in_count: -1, __reads: '' });

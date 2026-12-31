@@ -482,7 +482,8 @@ keep such a check in a check file.
   line starts with what the test got. Read that text: the run counts the line as "needs browser" and exits 0, thus a
   real failure can be behind it. The same check without the session-based name in the persona gives the PASS or FAIL.
   For these cases, a set or group is session-based as its file says only when the validate carries that file, else as
-  the org says. A field name or value that a `record` case cannot set is an ERROR (`SETUP:`) for each persona.
+  the org says. A field name or value that a `record` or `flow`
+  case cannot set, and a returned value that JSON cannot serialize, is an ERROR (`SETUP:`) for each persona.
   The `controls` key is a `BAD_CHECK` (`controls is no longer read: runAs answers field access`).
   A `grants` check covers `fields`, `customPermissions` and the items that the persona holds: `permissionsets`,
   `permissionsetgroups`, `mutingpermissionsets` and `profiles`. A `fields` key must name the

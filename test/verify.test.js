@@ -3207,8 +3207,8 @@ test('the apex generator emits act_c<i>, the runAs call, the try/catch and both 
   assert.match(src, /System\.runAs\(u\) \{\n            try \{ got = act_c1\(input\); \} catch \(Exception e\) \{ threw = e\.getTypeName\(\) \+ ': ' \+ e\.getMessage\(\); \}\n        \}/);
   assert.ok(src.includes("System.assert(threw == null, 'expected a return, but it threw ' + threw);"));
   assert.ok(src.includes('JSON.deserializeUntyped(\'{"say":"it\\\'s\\\\n\\\\"x\\\\""}\')'), 'expected JSON as an escaped string literal');
-  // A return JSON cannot serialize is a FAIL that says so, not a raw JSONException.
-  assert.ok(src.includes("Object have;\n        try { have = JSON.deserializeUntyped(JSON.serialize(got)); } catch (Exception ex) { System.assert(false, 'returned a value JSON cannot serialize: ' + ex.getMessage()); }"));
+  // A return JSON cannot serialize is the check's fault: SETUP, an ERROR for each persona, not a raw JSONException.
+  assert.ok(src.includes("Object have;\n        try { have = JSON.deserializeUntyped(JSON.serialize(got)); } catch (Exception ex) { System.assert(false, 'SETUP: returned a value JSON cannot serialize: ' + ex.getMessage()); }"));
   // The message is built only on failure, so an unserializable value cannot hide the verdict.
   assert.ok(src.includes("if (!same(have, want)) System.assert(false, 'expected ' + JSON.serialize(want) + ', got ' + JSON.serialize(have));"));
   // One by-value helper: numbers as Decimals, maps by key set, lists by index, the rest by equals.

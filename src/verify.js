@@ -493,17 +493,19 @@ function flowCheck(c, proj, items) {
   // A managed flow is found by the namespace overload, createInterview(namespace, name, inputs): the project's namespace, as a flow's API name holds no __.
   const ns = proj.namespace;
   const bare = c.flow;
+  // A put fails on the check's own field name or value, never for lack of access (measured), so it is SETUP.
+  const puts = (put) => `try { for (String k : input.keySet()) { ${put} } } ${SETUP}`;
   const act = p.shape === 'auto'
     ? ["Map<String,Object> ins = new Map<String,Object>();", "for (String k : input.keySet()) { if (!k.startsWith('__')) ins.put(k, input.get(k)); }",
       'SObject rec = null;',
       // The record is set up in system mode, as the persona is not what is being checked there; its id is the flow's recordId.
-      "if (input.get('__object') != null) { rec = Schema.getGlobalDescribe().get((String) input.get('__object')).newSObject(); for (String k : input.keySet()) { if (k.startsWith('__f.')) rec.put(k.substring(4), input.get(k)); } insert as system rec; ins.put('recordId', rec.Id); }",
+      "if (input.get('__object') != null) { rec = Schema.getGlobalDescribe().get((String) input.get('__object')).newSObject(); " + puts("if (k.startsWith('__f.')) rec.put(k.substring(4), input.get(k));") + " insert as system rec; ins.put('recordId', rec.Id); }",
       `Flow.Interview i = Flow.Interview.createInterview(${ns ? `${aq(ns)}, ` : ''}${aq(bare)}, ins);`, 'i.start();', 'Map<String,Object> got = new Map<String,Object>();',
       `for (String o : ${reads}.split(',')) { if (o != '') got.put(o, i.getVariableValue(o)); }`,
       "String rf = String.valueOf(input.get('__rf'));",
       "if (rec != null && rf != '') { Id rid = rec.Id; SObject back = Database.query('SELECT ' + rf + ' FROM ' + input.get('__object') + ' WHERE Id = :rid', AccessLevel.SYSTEM_MODE); for (String o : rf.split(',')) got.put('record.' + o, back.get(o)); }",
       'return got;'].join('\n')
-    : [`SObject r = Schema.getGlobalDescribe().get('${p.object}').newSObject();`, "for (String k : input.keySet()) { if (!k.startsWith('__')) r.put(k, input.get(k)); }",
+    : [`SObject r = Schema.getGlobalDescribe().get('${p.object}').newSObject();`, puts("if (!k.startsWith('__')) r.put(k, input.get(k));"),
       'insert r;', 'Id rid = r.Id;', 'Map<String,Object> got = new Map<String,Object>();', `String q = ${reads};`,
       `if (q != '') { SObject back = Database.query('SELECT ' + q + ' FROM ${p.object} WHERE Id = :rid', AccessLevel.SYSTEM_MODE); for (String o : q.split(',')) got.put(o, back.get(o)); }`, 'return got;'].join('\n');
   // The act reads what each case names back into one map, and expect.returns of the apex check is that map.
@@ -515,6 +517,8 @@ function flowCheck(c, proj, items) {
   return { apex: { ...c, kind: 'apex', act, cases }, note: p.shape === 'auto' ? 'the flow ran with system access, not the persona\'s' : null };
 }
 
+// What a fault of the check itself ends in, for each persona: an ERROR, not an answer.
+const SETUP = "catch (Exception e) { System.assert(false, 'SETUP: ' + e.getMessage()); }";
 // The two asserts of an act that went through against an expected refusal: sessionHandoffs keeps such a FAIL.
 const SAVED = 'expected a rejection, but it saved';
 const RETURNED = 'expected a throw, but it returned ';
@@ -552,7 +556,7 @@ function generate(checks, namespace = null) {
       const want = 'returns' in k.expect
         ? ["        System.assert(threw == null, 'expected a return, but it threw ' + threw);",
           '        Object have;',
-          "        try { have = JSON.deserializeUntyped(JSON.serialize(got)); } catch (Exception ex) { System.assert(false, 'returned a value JSON cannot serialize: ' + ex.getMessage()); }",
+          "        try { have = JSON.deserializeUntyped(JSON.serialize(got)); } catch (Exception ex) { System.assert(false, 'SETUP: returned a value JSON cannot serialize: ' + ex.getMessage()); }",
           `        Object want = JSON.deserializeUntyped(${aq(JSON.stringify(k.expect.returns))});`,
           "        if (!same(have, want)) System.assert(false, 'expected ' + JSON.serialize(want) + ', got ' + JSON.serialize(have));"].join('\n')
         : [`        if (threw == null) System.assert(false, '${RETURNED}' + String.valueOf(got));`,
@@ -582,7 +586,7 @@ ${want}
         SObject rec = t.newSObject();
         try {
 ${puts.join('\n')}
-        } catch (Exception e) { System.assert(false, 'SETUP: ' + e.getMessage()); }
+        } ${SETUP}
         Database.SaveResult res;
         // USER_MODE stays explicit, so the check holds whatever API version the class deploys at.
         System.runAs(u) { res = Database.insert(rec, false, AccessLevel.USER_MODE); }
