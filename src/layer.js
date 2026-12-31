@@ -114,7 +114,7 @@ const read = composed(function read(el, { centre = false, hit = true, styles = [
     let n = up(t);
     if (n?.nodeType === 11) n = n.host;
     const box = boxAt(t);
-    return !!n && getComputedStyle(n).visibility === 'visible' && !!box?.checkVisibility() && !skips(box);
+    return !!n && getComputedStyle(n).visibility === 'visible' && !!box?.checkVisibility() && !skips(box) && !isShut(box);
   };
   // The hit and every ancestor up to the target are weighed: an overlay wrapping the hit covers the target too. An
   // ancestor with drawn text anywhere inside (shadow roots too, hidden text not) is a styled control (a badge in a wrapper), not an overlay.

@@ -498,6 +498,17 @@ test('a component\'s own text is cut and hidden by the boxes around its slot, no
   assert.deepEqual(await read('<div style="position:relative"><span><slot></slot></span><input style="position:absolute;inset:0;background:transparent"></div>'), shown, 'a label under its own transparent input');
 });
 
+// The browser hides the text by a slot of its own, which no style of the page shows.
+test('the own text of a closed details is hidden, and its summary is not, no org', { timeout: 30_000 }, async (t) => {
+  const pg = await localPage(t);
+  for (const [open, lines] of [['', 1], ['open', 2]]) {
+    await pg.setContent(`<details ${open}><summary>More</summary>Secret</details>`);
+    const r = await pg.locator('details').evaluate(layer.read, { covered: true, want: /Secret/ });
+    assert.deepEqual([r.checked, !!r.hidden], [lines, !open], open);
+    assert.equal((await layer.measure(pg.locator('body'), { selector: 'details', textBox: true })).elements[0].textLines.length, lines, open);
+  }
+});
+
 test('a closed box cuts a text whose own element has no box, whatever its position, no org', { timeout: 30_000 }, async (t) => {
   const pg = await localPage(t);
   for (const position of ['static', 'absolute']) {

@@ -1462,7 +1462,8 @@ Some codes have cases that their message in the table does not show:
 - `found` in an `sf_wait` result is the text of the element that matched, cut to about 200 characters. It is the first copy that shows. The check in `sf_scenario` keeps it.
 - `neverSeen` and `coverUnchecked` of an `sf_wait` are in the result, and in its check in `sf_scenario`. They do not change the verdict.
   With `exact`, `neverSeen` can also show when the last action removed a text that was only a part of its line.
-- Text with nothing drawn is not shown: a font size of 0, a place off the page that no scroll gets to, or `content-visibility: hidden`.
+- Text with nothing drawn is not shown: a font size of 0, a place off the page that no scroll gets to, `content-visibility: hidden`, or a closed
+  `<details>`, which shows only its summary.
   `sf_wait` takes it as gone, also when only a part of the text is not drawn. `sf_assert_field` answers `FIELD_NOT_SHOWN` with `hidden: true`. An opacity of 0 and `slds-assistive-text` still count as shown.
 - `FIELD_NOT_SHOWN` from `sf_assert_field` with `shows`: the one field on the page with the label is a different field, for example `Contact.Rating` in a panel of
   a related record. `shows` gives its object and its name. Open the tab that holds the correct field first. A field without a name on the page is read.

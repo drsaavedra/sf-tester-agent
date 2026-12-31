@@ -2759,7 +2759,7 @@ test('waitFor matches a page text on word edges, any case, no org', { timeout: 3
     await page.locator('p').evaluate((e) => new Promise((ok) => { setTimeout(() => { e.remove(); ok(); }, 100); }));
     assert.equal((await look({ text: 'Active', gone: true })).neverSeen, true);
     assert.equal((await look({ text: 'Inactive', gone: true })).neverSeen, undefined, 'control');
-    for (const [html, text, never] of [['<button>X</button><span id="go">Saving</span>', 'Saving'], ['<span style="margin-right:9px">3</span><span id="go">Saving</span>', 'Saving'], ['In<span id="go">active</span>', 'active', true]]) {
+    for (const [html, text, never] of [['<button>X</button><span id="go">Saving</span>', 'Saving'], ['<span style="margin-right:9px">3</span><span id="go">Saving</span>', 'Saving'], ['In<span id="go">active</span>', 'active', true], ['<details><summary>More</summary><span id="go">Saving</span></details>', 'Saving', true]]) {
       await page.setContent(`<main><div>${html}</div></main>`);
       await act.armToasts(page);
       await page.locator('#go').evaluate((e) => new Promise((ok) => { setTimeout(() => { e.remove(); ok(); }, 100); }));
@@ -2991,6 +2991,9 @@ test('waitFor does not take text with nothing drawn as shown, and takes it as go
     ['font size 0 beside a drawn text', '<div style="font-size:0">Saved words <b style="font-size:12px">Other</b></div>'],
     ['font size 0 across elements', '<div style="font-size:0"><div style="line-height:9px">Saved</div><div style="line-height:9px">words</div></div>'],
     ['font size 0 in the box around a slot', '<x-f style="display:block;height:20px">Saved words</x-f>', { slot: 'font-size:0' }],
+    ['a closed details', '<details><summary>More</summary>Saved words</details>'],
+    ['a closed details, in an element', '<details><summary>More</summary><p>Saved words</p></details>'],
+    ['a second summary of a closed details', '<details><summary>More</summary><summary>Saved words</summary></details>'],
     ['the fallback of a canvas', '<canvas width="100" height="50">Saved words</canvas>'],
     ['content-visibility: hidden', p('content-visibility:hidden;height:20px')],
     ['left of the page', p('position:absolute;left:-9999px')],
@@ -3012,6 +3015,8 @@ test('waitFor does not take text with nothing drawn as shown, and takes it as go
   for (const [what, html, opts] of [
     ['below the fold', far + p('')],
     ['an undrawn text beside all of it', '<div><i style="font-size:0">Saved</i> Saved words <i style="font-size:0">words</i></div>'],
+    ['an open details', '<details open><summary>More</summary>Saved words</details>'],
+    ['the summary of a closed details', '<details>More<summary>Saved <b>words</b></summary></details>'],
     ['a second copy at font size 0', '<div>Saved words <i style="font-size:0">Saved words</i></div>'],
     ['at the end of an element taller than the window', `<div>x${far}Saved words</div>`],
     ['above a page scrolled down', p('') + far, { before: () => window.scrollTo(0, 2000) }],

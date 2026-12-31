@@ -26,6 +26,7 @@ const SHARED = `
     for (let c = tree.firstChild(); c; c = tree.nextSibling()) out.push(c);
     return out;
   };
+  const isShut = (n) => n.localName === 'details' && !n.open; // it shows only its summary
   const turned = (t, css) => !css.writingMode.startsWith('horizontal')
     || chain(t).some((n) => n.nodeType === 1 && (getComputedStyle(n).rotate !== 'none' || /^matrix\\([^,]+, (?!0,)/.test(getComputedStyle(n).transform)));
   // The text under root as the page draws it, on a new line after a box of its own, a line end or a gap (parted).
@@ -74,7 +75,7 @@ const SHARED = `
       edges.push([n, own, 'start']);
       if (n.localName === 'input' && /^(submit|button)$/.test(n.type)) add(n, n.value, own);
       const slotted = n.localName === 'slot' ? n.assignedNodes() : [];
-      for (const c of slotted.length ? slotted : below(n)) walk(c, own);
+      for (const c of slotted.length ? slotted : isShut(n) ? below(n).filter((c) => c.localName === 'summary') : below(n)) walk(c, own);
       apart ||= line;
       edges.push([n, own, 'end']);
       at.set(n, [from, text.length]);
