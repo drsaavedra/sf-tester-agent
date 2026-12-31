@@ -168,13 +168,15 @@ async function placements(s, flexiPageApiName) {
 
 // Where one component sits on a FlexiPage, or null. Placed twice, the copy whose wrapper (data-component-id) shows
 // now; none showing, the first (its tabs get opened); AMBIGUOUS only when two show and no nth says which of them.
+// With fewer than two showing, nth is a number in places, on an open tab or not: alone selects that place's own copy.
 async function lwcOnPage(s, flexiPageApiName, lwcApiName, { nth } = {}) {
   const hits = ((await placements(s, flexiPageApiName)) || []).filter((p) => p.componentName.split(':')[1] === lwcApiName);
   if (hits.length < 2) return hits[0] || null;
   const shown = [];
   for (const p of hits) if (await s.page.locator(`[data-component-id="${p.identifier}"]`).locator('visible=true').count()) shown.push(p);
   if (shown.length > 1 && !nth) throw new SfUiError('AMBIGUOUS', `${lwcApiName} is placed ${hits.length} times on ${flexiPageApiName} and ${shown.length} show, so its name cannot say which: give lwcNth (1-based, in page order)`, { lwcApiName, page: flexiPageApiName, places: hits.map(({ identifier, region, tabs, visibilityRule }) => ({ identifier, region, tabs, visibilityRule })) });
-  return shown[0] || hits[0];
+  const nthPlace = nth && shown.length < 2 && hits[nth - 1];
+  return nthPlace ? { ...nthPlace, alone: `[data-component-id="${nthPlace.identifier}"] ${nthPlace.tag}` } : shown[0] || hits[0];
 }
 
 // The record page actions this user is offered (the highlights panel's), from the UI API, with the record opened. A Dynamic

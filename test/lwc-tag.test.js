@@ -89,6 +89,27 @@ test('lwc locate: lwcNth reaches one of two placed copies that both show', { tim
   assert.equal(await (await lwc.locate({ page }, REC, 'orderLine', { nth: 2, timeout: 3_000 })).host.textContent(), 'two');
 });
 
+test('lwc locate: with no copy on the open tab, lwcNth opens the tab of that place, and again on the next call', { timeout: 60_000 }, async (t) => {
+  const page = await onPage(t);
+  page.setDefaultTimeout(5_000);
+  const item = (componentName, identifier, props = {}) => ({ componentInstance: { componentName, identifier, componentInstanceProperties: Object.entries(props).map(([name, value]) => ({ name, value })) } });
+  const flexiPageRegions = [{ name: 'main', itemInstances: [item('flexipage:tabset', 'ts', { tabs: 'tabs' })] },
+    { name: 'tabs', itemInstances: ['A', 'B', 'C'].map((x) => item('flexipage:tab', `tab${x}`, { title: x, body: `body${x}` })) },
+    { name: 'bodyA', itemInstances: [item('c:orderLine', 'a1')] }, { name: 'bodyB', itemInstances: [item('c:orderLine', 'a2')] }];
+  t.mock.method(require('../src/api'), 'call', async () => ({ records: [{ Metadata: { flexiPageRegions } }] }));
+  const open = () => page.setContent(`<div data-component-id="ts"><div role="tablist">${['A', 'B', 'C'].map((x) => `<button role="tab" aria-selected="${x === 'C'}">${x}</button>`).join('')}</div><main></main></div>
+    <script>{ const body = { A: '<div data-component-id="a1"><c-order-line>one</c-order-line></div>', B: '<div data-component-id="a2"><c-order-line>two</c-order-line></div>', C: '' };
+      document.querySelectorAll('[role=tab]').forEach((b) => { b.onclick = () => { document.querySelectorAll('[role=tab]').forEach((x) => x.setAttribute('aria-selected', x === b)); document.querySelector('main').innerHTML = body[b.textContent]; }; }); }</script>`);
+  const read = async (nth) => { const { host, foundBy } = await lwc.locate({ page }, REC, 'orderLine', { nth, timeout: 5_000 }); return [await host.textContent(), ...foundBy.tabs]; };
+  await open();
+  assert.deepEqual(await read(2), ['two', 'B']);
+  assert.deepEqual(await read(2), ['two', 'B'], 'its own tab is open now');
+  assert.deepEqual(await read(1), ['one', 'A']);
+  await open();
+  assert.deepEqual(await read(), ['one', 'A'], 'control: with no number, the first place');
+  await assert.rejects(read(3), { code: 'NOT_FOUND' }, 'control: there is no third place');
+});
+
 test('lwc nested: a component of the same name in two namespaces is counted as two, in page order', { timeout: 60_000 }, async (t) => {
   const page = await localPage(t);
   await page.setContent('<c-card>own</c-card><acme-card>packaged</acme-card><c-card>own again</c-card>');

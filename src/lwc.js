@@ -22,7 +22,7 @@ async function locate(s, recordId, lwcApiName, { flexiPageApiName, nth, timeout 
   const place = await discover.lwcOnPage(s, page, lwcApiName, { nth });
   if (!place) return nested(s, page, lwcApiName, { nth, timeout: Math.min(timeout, 10_000) }); // a mistyped name fails in 10 s
   await openTabs(s, place, { timeout });
-  const host = s.page.locator(place.tag).locator('visible=true').first();
+  const host = s.page.locator(place.alone || place.tag).locator('visible=true').first();
   const end = Date.now() + timeout; // one budget for both waits and the Tooling call between them
   // Ask Tooling only for a host that has not painted in 2 s: most paint by then. A Tooling error goes in the evidence, not the throw.
   const shown = await host.waitFor({ state: 'visible', timeout: Math.min(timeout, 2_000) }).then(() => true, (e) => { if (e.name !== 'TimeoutError') throw e; return false; });
@@ -37,7 +37,7 @@ async function locate(s, recordId, lwcApiName, { flexiPageApiName, nth, timeout 
     if (standard) throw new SfUiError('NOT_ON_PAGE', `${lwcApiName} is on ${page} but shows no element ${place.tag}: a standard component often draws none, so aim at what it shows without lwcApiName, or read sf_page_snapshot${ruleHint(place.visibilityRule)}`, { ...why('noHost', place.visibilityRule), page, place });
     throw new SfUiError('NOT_ON_PAGE', `${lwcApiName} is on ${page} but did not render${ruleHint(place.visibilityRule)}`, { ...why('notRendered', place.visibilityRule), page, place, ...(aura instanceof Error && { auraCheckFailed: aura.message }) });
   });
-  return { host: await copyOf(s, place.tag, lwcApiName, { page, nth, end }), foundBy: { via: 'flexiPage', page, tabs: place.tabs, ...(nth && { nth }) } };
+  return { host: place.alone ? host : await copyOf(s, place.tag, lwcApiName, { page, nth, end }), foundBy: { via: 'flexiPage', page, tabs: place.tabs, ...(nth && { nth }) } };
 }
 
 // Each host's tag and the components it sits in; with text, the start of what it shows too.
