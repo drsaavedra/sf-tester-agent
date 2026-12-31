@@ -65,7 +65,7 @@ A limit does not give a wrong PASS or a wrong FAIL about the page, with these ex
 
 ### Components
 
-- **L61** A tool that you scope with `lwcApiName`, without `lwcNth`: a second copy of the component that shows after the tool counted the copies. The tool uses the first copy, and does not answer `AMBIGUOUS`. A test on a local page showed this with a copy that was 400 ms late. A wait for a second copy makes each call slower. If you know that the page shows more than one copy, give `lwcNth`. When the page has the component in more than one place, the number is the place, thus a late copy does not change it. If not, the tool waits for a second copy, and uses the number when the count stays the same for 1 s.
+- **L61** A tool that you scope with `lwcApiName`, without `lwcNth`: a second copy of the component that shows after the tool counted the copies. The tool uses the first copy, and does not answer `AMBIGUOUS`. A test on a local page showed this with a copy that was 400 ms late. A wait for a second copy makes each call slower. If you know that the page shows more than one copy, give `lwcNth`. When the page has the component in more than one place, the number is the place, thus a late copy does not change it. But a copy that a different component draws beside these places has no number, thus you cannot aim at it with `lwcNth`. If the page has the component in one place or in none, the tool waits for a second copy, and uses the number when the count stays the same for 1 s.
 
 ### Lists
 

@@ -1248,7 +1248,7 @@ tool('sf_cancel', 'Cancel the open edit form; NO_FORM when none is open; FORM_CO
   state.form = null;
 });
 
-const lwcNth = z.number().int().min(1).optional().describe('1-based: which copy of the component. Placed more than once on the page: its place, in the order of places (its tab is opened). Else the copies that show, in page order');
+const lwcNth = z.number().int().min(1).optional().describe('1-based: which copy of the component. Placed more than once on the page: its place, in the order of places (its tab is opened), never a copy that another component draws. Else the copies that show, in page order');
 tool('sf_lwc_read', 'Find a custom component on a record page from FlexiPage metadata (opening its tabs), or rendered inside another component there, and return its accessibility snapshot and foundBy. A component placed twice is the copy that shows (none showing, the first). One that shows more than once is AMBIGUOUS, with each copy or place: give lwcNth. An Aura component renders no host to scope by its name: BAD_ARGS within about 2 s (reason auraComponent), so aim at it by role and name on the page; when that check fails, NOT_ON_PAGE carries auraCheckFailed.',
   { recordId: z.string(), lwcApiName: z.string(), lwcNth, flexiPageApiName: z.string().optional() },
   async (at) => ({ snapshot: await snapshot(await scopeOf(need(), at)) }));

@@ -1332,7 +1332,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `NOT_FOUND` | 16 | `act.js`, `combinations.js`, `discover.js`, `files.js`, `improvements.js`, `layer.js`, `list.js`, `lwc.js`, `navmap.js` | no candidate {id} in {file} |
 | `NOT_MOVED` | 1 | `list.js` | no picklist of {recordId} took the value {to} |
 | `NOT_ON_LIST` | 2 | `list.js` | no list view is open: open one with sf_open_list first |
-| `NOT_ON_PAGE` | 6 | `lwc.js` | {lwcApiName} is not placed on {page} and no component showing now renders it; a parent on a closed tab is not searched, so open the parent first (sf_lwc_read it) |
+| `NOT_ON_PAGE` | 5 | `lwc.js` | {lwcApiName} is not placed on {page} and no component showing now renders it; a parent on a closed tab is not searched, so open the parent first (sf_lwc_read it) |
 | `NOT_RECORDING` | 1 | `server.js` | call sf_apex start first; or the recording ended at sf_apex stop |
 | `NOT_SAVED` | 3 | `list.js` | "{all}" did not tick |
 | `NOT_SEARCHABLE_YET` | 2 | `form.js` | {field.label}: this user reads record {value} ("{name}"), but its search, made again for up to 60 s, listed no record, only its full search ({full}); a record another user made can take about a minute to be searchable |
@@ -1474,8 +1474,8 @@ Some codes have cases that their message in the table does not show:
   the components. An `lwcNth` with no `lwcApiName` is `BAD_ARGS`.
   - When the page has the component in more than one place, `lwcNth` is the number of the place, in the order of `places`. This is the order of the page's metadata,
     and the order on the screen can be different. The same number is always the same place, and the tool opens its tab. A number larger than the number of places is
-    `NOT_FOUND`. When the page has no element for the place, the tool opens its tab and counts the copies that show, in page order. If the count is
-    not the number of places there, the answer is `NOT_ON_PAGE`.
+    `NOT_FOUND`. When the page has no element for the place after its tab is open, the answer is `NOT_ON_PAGE`: a visibility rule can hide it. A copy that a
+    different component draws is not a place, thus it has no number.
   - When the page has it in one place or in none, `lwcNth` is the number of the copy in page order. A number larger than the number of copies that show is `NOT_FOUND`.
     The tool waits a maximum of 5 s for that copy and for a second one, and then until the count of the copies stays the same for 1 s.
 - `AMBIGUOUS` from `sf_assert_field`: more than one field on the page has the label, for example in the panel of a related record. The tool reads the one that

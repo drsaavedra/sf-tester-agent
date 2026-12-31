@@ -23,10 +23,9 @@ async function locate(s, recordId, lwcApiName, { flexiPageApiName, nth, timeout 
   if (!place) return nested(s, page, lwcApiName, { nth, timeout: Math.min(timeout, 10_000) }); // a mistyped name fails in 10 s
   await openTabs(s, place, { timeout });
   const end = Date.now() + timeout; // one budget for all the waits and the Tooling call between them
-  // The nth place is found by its wrapper; a page that draws none leaves only the copies to count.
-  const own = nth && place.places && place.identifier && `[data-component-id="${place.identifier}"]`;
-  const wrapped = own && await s.page.locator(own).first().waitFor({ state: 'attached', timeout: Math.min(timeout, 5_000) }).then(() => true, (e) => { if (e.name !== 'TimeoutError') throw e; return false; });
-  const host = s.page.locator(wrapped ? `${own} ${place.tag}` : place.tag).locator('visible=true').first();
+  // On a page with several places, nth is the place of that wrapper, and no count of copies stands in for it.
+  const own = nth && place.places;
+  const host = s.page.locator(own ? `[data-component-id="${place.identifier}"] ${place.tag}` : place.tag).locator('visible=true').first();
   // Ask Tooling only for a host that has not painted in 2 s: most paint by then. A Tooling error goes in the evidence, not the throw.
   const shown = await host.waitFor({ state: 'visible', timeout: Math.min(timeout, 2_000) }).then(() => true, (e) => { if (e.name !== 'TimeoutError') throw e; return false; });
   const aura = shown ? false : await isAura(s, place.componentName, AbortSignal.timeout(floored(end))).catch((e) => e);
@@ -38,9 +37,9 @@ async function locate(s, recordId, lwcApiName, { flexiPageApiName, nth, timeout 
   await host.waitFor({ state: 'visible', timeout: standard ? Math.min(floored(end), 8_000) : floored(end) }).catch((e) => {
     if (e.name !== 'TimeoutError') throw e; // a closed page is not a hidden component
     if (standard) throw new SfUiError('NOT_ON_PAGE', `${lwcApiName} is on ${page} but shows no element ${place.tag}: a standard component often draws none, so aim at what it shows without lwcApiName, or read sf_page_snapshot${ruleHint(place.visibilityRule)}`, { ...why('noHost', place.visibilityRule), page, place });
-    throw new SfUiError('NOT_ON_PAGE', `${lwcApiName} is on ${page} but did not render${ruleHint(place.visibilityRule)}`, { ...why('notRendered', place.visibilityRule), page, place, ...(aura instanceof Error && { auraCheckFailed: aura.message }) });
+    throw new SfUiError('NOT_ON_PAGE', `${lwcApiName} is on ${page} but ${own ? `nothing there is its place ${nth} of ${own.length}` : 'did not render'}${ruleHint(place.visibilityRule)}`, { ...why('notRendered', place.visibilityRule), page, place, ...(aura instanceof Error && { auraCheckFailed: aura.message }) });
   });
-  return { host: wrapped ? host : await copyOf(s, place.tag, lwcApiName, { page, nth, end, place }), foundBy: { via: 'flexiPage', page, tabs: place.tabs, ...(nth && { nth }) } };
+  return { host: own ? host : await copyOf(s, place.tag, lwcApiName, { page, nth, end, places: place.places }), foundBy: { via: 'flexiPage', page, tabs: place.tabs, ...(nth && { nth }) } };
 }
 
 // Each host's tag and the components it sits in; with text, the start of what it shows too.
@@ -51,15 +50,13 @@ const whereabouts = composed((els, text) => els.map((el) => {
 }));
 
 // The one copy that shows, or the nth: two or more with no nth are AMBIGUOUS, since the first would be a guess.
-async function copyOf(s, tags, lwcApiName, { page, nth, end, place: { places, tabs, visibilityRule } = {} }) {
+async function copyOf(s, tags, lwcApiName, { page, nth, end, places }) {
   const all = s.page.locator(tags).locator('visible=true');
-  // The nth place with no wrapper is counted among the places that its open tabs show, when all of those show.
-  const beside = nth && places?.filter((p) => p.tabs.every((title, i) => title === tabs[i]));
   // A number means more than one copy, and an earlier one can paint last: the one asked for, and a second, are waited for,
   // 5 s at most, then the count must hold for 1 s.
   let count;
   if (nth) {
-    await all.nth((beside ? beside.length : Math.max(nth, 2)) - 1).waitFor({ timeout: Math.min(floored(end), 5_000) }).catch((e) => { if (e.name !== 'TimeoutError') throw e; });
+    await all.nth(Math.max(nth, 2) - 1).waitFor({ timeout: Math.min(floored(end), 5_000) }).catch((e) => { if (e.name !== 'TimeoutError') throw e; });
     count = await all.count();
     for (let was; count !== was && Date.now() < end;) {
       was = count;
@@ -67,12 +64,11 @@ async function copyOf(s, tags, lwcApiName, { page, nth, end, place: { places, ta
       count = await all.count();
     }
   } else count = await settledCount(s.page, all);
-  if (beside ? count === beside.length : nth ? count >= nth : count < 2) return all.nth(beside ? beside.indexOf(places[nth - 1]) : (nth || 1) - 1);
+  if (nth ? count >= nth : count < 2) return all.nth((nth || 1) - 1);
   const copies = (await all.evaluateAll(whereabouts, true)).slice(0, 10);
   const some = `${lwcApiName} shows ${count} time${count === 1 ? '' : 's'} on ${page}`;
-  if (beside) throw new SfUiError('NOT_ON_PAGE', `${some}, not once for each of its ${beside.length} places there, and nothing on the page names place ${nth}${ruleHint(visibilityRule)}`, { ...why('notRendered', visibilityRule), lwcApiName, page, count, lwcNth: nth, places, copies });
   if (nth) throw new SfUiError('NOT_FOUND', `${some}, so no number ${nth} in page order; a copy on a closed tab is not counted`, { lwcApiName, page, count, lwcNth: nth, copies });
-  throw new SfUiError('AMBIGUOUS', `${some}: say which with lwcNth (1-based, in the order of ${places ? 'places' : 'copies'}), or inModal for the one in a dialog`, { lwcApiName, page, count, ...(places && { places }), copies });
+  throw new SfUiError('AMBIGUOUS', `${some}: say which with lwcNth (1-based, in the order of ${places ? `places; ${discover.REACH}` : 'copies'}), or inModal for the one in a dialog`, { lwcApiName, page, count, ...(places && { places }), copies });
 }
 
 // An Aura bundle renders no tag of its name (and no class without CSS of its own), so a wait for its host never ends.

@@ -90,7 +90,7 @@ test('lwc locate: lwcNth reaches one of two placed copies that both show', { tim
 });
 
 const item = (componentName, identifier, props = {}, visibilityRule) => ({ componentInstance: { componentName, identifier, visibilityRule, componentInstanceProperties: Object.entries(props).map(([name, value]) => ({ name, value })) } });
-const metadata = (t, ...flexiPageRegions) => t.mock.method(require('../src/api'), 'call', async () => ({ records: [{ Metadata: { flexiPageRegions } }] }));
+const metadata = (t, ...flexiPageRegions) => t.mock.method(require('../src/api'), 'call', async (s, path) => ({ records: path.includes('AuraDefinitionBundle') ? [] : [{ Metadata: { flexiPageRegions } }] }));
 const wrap = (id, text) => `<div data-component-id="${id}"><c-order-line>${text}</c-order-line></div>`;
 // Three tabs, C open and empty: place a1 on A, the other places on B. body is what each tab draws.
 async function onTabs(t, body, onB = ['a2']) {
@@ -140,29 +140,40 @@ test('lwc locate: lwcNth counts the places in the order of the metadata, whateve
   await assert.rejects(read(), (e) => e.code === 'AMBIGUOUS' && /in the order of places/.test(e.message) && e.evidence.places.length === 2 && e.evidence.copies[1].text === 'in a dialog');
 });
 
-test('lwc locate: a place that the page draws with no wrapper is reached among the copies its tabs show', { timeout: 120_000 }, async (t) => {
+test('lwc locate: lwcNth finds a place by its wrapper, never by a count of copies', { timeout: 120_000 }, async (t) => {
   const bare = (...texts) => texts.map((x) => `<c-order-line>${x}</c-order-line>`).join('');
   const { read } = await onTabs(t, { A: bare('one'), B: bare('two', 'three') }, ['a2', undefined]);
-  assert.deepEqual(await read(2), ['two', 'B'], 'an identifier that the page does not draw');
-  assert.deepEqual(await read(3), ['three', 'B'], 'no identifier');
-  assert.deepEqual(await read(1), ['one', 'A']);
-  const page = await localPage(t); // three places side by side, the last one late
-  metadata(t, { name: 'main', itemInstances: [1, 2, 3].map(() => item('c:orderLine')) });
-  await page.setContent(bare('one', 'two'));
-  await page.evaluate((late) => setTimeout(() => document.body.insertAdjacentHTML('beforeend', late), 2_000), bare('three'));
-  const from = Date.now();
-  assert.equal(await (await lwc.locate({ page }, REC, 'orderLine', { nth: 1, timeout: 10_000 })).host.textContent(), 'one');
-  assert.ok(Date.now() - from < 5_000, 'with no identifier there is no wrapper to wait for');
+  for (const nth of [1, 2, 3]) await assert.rejects(read(nth), (e) => e.code === 'NOT_ON_PAGE' && e.evidence.reason === 'notRendered' && e.message.includes(`its place ${nth} `), `place ${nth}`);
+  assert.deepEqual(await read(), ['one', 'A'], 'control: with no number, the one copy that shows');
 });
 
-test('lwc locate: a place that its rule hides is not another place\'s copy', { timeout: 60_000 }, async (t) => {
+test('lwc locate: a place that its rule hides is not another copy', { timeout: 120_000 }, async (t) => {
   const page = await onPage(t);
   const rule = { criteria: [{ leftValue: '{!Record.Name}', operator: 'EQUAL', rightValue: 'x' }] };
+  const locate = (nth) => lwc.locate({ page }, REC, 'orderLine', { nth, timeout: 3_000 });
+  const hidden = (nth) => assert.rejects(locate(nth), (e) => e.code === 'NOT_ON_PAGE' && e.evidence.reason === 'notRendered' && /its visibility rule may hide it/.test(e.message));
   metadata(t, { name: 'main', itemInstances: [item('c:orderLine', 'a1'), item('c:orderLine', 'a2', {}, rule), item('c:orderLine', 'a3')] });
   await page.setContent(wrap('a1', 'one') + wrap('a3', 'three'));
-  const locate = (nth) => lwc.locate({ page }, REC, 'orderLine', { nth, timeout: 5_000 });
-  await assert.rejects(locate(2), (e) => e.code === 'NOT_ON_PAGE' && e.evidence.reason === 'notRendered' && /its visibility rule may hide it/.test(e.message));
+  await hidden(2);
   assert.equal(await (await locate(3)).host.textContent(), 'three', 'control');
+  metadata(t, { name: 'sidebar', itemInstances: [item('c:orderLine', 'a1', {}, rule)] }, { name: 'main', itemInstances: [item('flexipage:tabset', 'ts', { tabs: 'tabs' })] },
+    { name: 'tabs', itemInstances: [item('flexipage:tab', 'tabA', { title: 'A', body: 'bodyA' })] }, { name: 'bodyA', itemInstances: [item('c:orderLine', 'a2')] });
+  await page.setContent(wrap('a2', 'two'));
+  await hidden(1); // the one copy that shows is the place of an open tab
+});
+
+test('lwc locate: a copy that another component draws beside two places has no number, and the errors say so', { timeout: 60_000 }, async (t) => {
+  const page = await onPage(t);
+  metadata(t, { name: 'main', itemInstances: [item('c:orderLine', 'a1'), item('c:orderLine', 'a2')] });
+  const drawn = '<c-order-line>drawn by a parent</c-order-line>';
+  const locate = (nth) => lwc.locate({ page }, REC, 'orderLine', { nth, timeout: 3_000 });
+  const says = (code) => (e) => e.code === code && /a number is a place, so none reaches a copy that another component draws/.test(e.message);
+  await page.setContent(wrap('a1', 'one') + wrap('a2', 'two') + drawn);
+  await assert.rejects(locate(), says('AMBIGUOUS'));
+  await assert.rejects(locate(3), says('NOT_FOUND'));
+  await page.setContent(wrap('a1', 'one') + drawn);
+  await assert.rejects(locate(), (e) => says('AMBIGUOUS')(e) && e.evidence.count === 2 && e.evidence.places.length === 2);
+  assert.equal(await (await locate(1)).host.textContent(), 'one', 'control');
 });
 
 test('lwc nested: a component of the same name in two namespaces is counted as two, in page order', { timeout: 60_000 }, async (t) => {
