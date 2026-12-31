@@ -476,6 +476,9 @@ keep such a check in a check file.
   A permission check gives NEEDS BROWSER for an expected yes that only a session-based set or group gives. In the two
   cases, the grant holds only in a session that activates the set or group. `sf_login_as` runs no login flow, so its
   session can be without it: a "no" there is not a FAIL. An unexpected yes from such a source stays a FAIL.
+  A `record`, `apex` or `flow` case of a persona that names a session-based set or group is NEEDS BROWSER when the save,
+  the code or the flow was refused or failed, also when the case expects that. In a session that activates the set or
+  group, the answer can be different. A case that went through keeps its answer.
   The `controls` key is a `BAD_CHECK` (`controls is no longer read: runAs answers field access`).
   A `grants` check covers `fields`, `customPermissions` and the items that the persona holds: `permissionsets`,
   `permissionsetgroups`, `mutingpermissionsets` and `profiles`. A `fields` key must name the

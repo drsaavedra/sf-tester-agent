@@ -38,9 +38,12 @@ const gitOf = (changed, head = []) => (args) => {
 const D = 'force-app/main/default/';
 // The default sf answers like a CLI with no job: every record case is an ERROR.
 const NOJOB = async () => JSON.stringify({ status: 1, name: 'NoJob', message: 'no validate' });
+// With no api of the test's own, the org has no set by the persona's name, so none is session-based; any other read is the real one.
+const API = require('../src/api');
+const NO_SETS = { ...API, call: async (s, p, ...a) => (/FROM PermissionSet WHERE Name/.test(decodeURIComponent(p)) ? { records: [] } : API.call(s, p, ...a)) };
 async function run(argv, more = {}) {
   const out = [];
-  const code = await cli.main(argv, { log: (l) => out.push(l), warn: (l) => out.push(l), connect: async () => ({ production: false, orgApiVersion: '68.0' }), sf: NOJOB, ...more });
+  const code = await cli.main(argv, { log: (l) => out.push(l), warn: (l) => out.push(l), connect: async () => ({ production: false, orgApiVersion: '68.0' }), sf: NOJOB, api: NO_SETS, ...more });
   return { code, out };
 }
 
@@ -352,6 +355,7 @@ test('a project with no namespace on a namespaced org drops its own test class, 
   const ran = async (prefix) => {
     const { file } = project(t, [rec('count-rule', [RULE])]);
     const api = { PINNED_VERSION: '60.0', call: async (s, p) => {
+      if (/FROM PermissionSet WHERE Name/.test(decodeURIComponent(p))) return { records: [] }; // no session-based set
       if (!decodeURIComponent(p).includes('NamespacePrefix')) return { records: [{ IsSandbox: true }] };
       if (prefix instanceof Error) throw prefix;
       return { records: [{ NamespacePrefix: prefix }] };
@@ -2478,6 +2482,37 @@ test('a runAs no on an expected grants yes is NEEDS BROWSER naming the session-b
   rows.api.call = async (x, p, ...more) => { if (/FROM ObjectPermissions/.test(decodeURIComponent(p))) throw new (require('../src/errors').SfUiError)('API_ERROR', 'down'); return via(x, p, ...more); };
   const gr = await go(rows);
   assert.ok(gr.out.includes('ERROR g1 read SfUiProbe__c Standard Platform User + SfUi_Probe cannot read SfUiProbe__c; whether a session-based set grants it could not be read: API_ERROR: down (requirement: req g1)'), gr.out.join('\n'));
+});
+
+test('a record, apex or flow act that failed is NEEDS BROWSER for a persona with a session-based set; one that went through keeps its answer', { timeout: 30_000 }, async (t) => {
+  const persona = { profile: 'Standard Platform User', permissionSets: ['SfUi_Probe'] };
+  const flow = { id: 'f', kind: 'flow', requirement: 'req f', covers: ['flows/F'], persona, flow: 'F', cases: [{ name: 'greets', expect: { returns: { out: 'hi' } } }, { name: 'stops', expect: { throws: 'no' } }] };
+  const p = project(t, [rec('r', [RULE]), apex('a'), flow]);
+  put(p, 'flows/F.flow-meta.xml', '<Flow><processType>AutoLaunchedFlow</processType><status>Active</status></Flow>');
+  // Each row as generate's asserts answer it: a message for a FAIL, null for a PASS. c0 the record, c1 the apex, c2 the flow check.
+  const go = async (o, rows) => {
+    const ok = Object.keys(rows).filter((m) => rows[m] === null);
+    const bad = Object.fromEntries(Object.entries(rows).filter(([, m]) => m !== null));
+    const r = await run(['verify', '--org', 'o', '--checks', p.file], { api: o.api, sf: async (args) => (args[2] === 'validate' ? OK_ENVELOPE : REPORT_OF(ok, bad)) });
+    return ['r rejects', 'r accepts', 'a returns pong', 'a a bad id throws', 'f greets', 'f stops'].map((n) => r.out.find((l) => l.replace(/^(NEEDS BROWSER|[A-Z]+) /, '').startsWith(`${n} `)) ?? assert.fail(`${n}: ${r.out.join('\n')}`));
+  };
+  const passes = { c0_0: null, c0_1: null, c1_0: null, c1_1: null, c2_0: null, c2_1: null };
+  const refused = { c0_0: 'expected the error "Count cannot be negative", got: "no access"', c0_1: 'expected a save, got: "no access"', c1_0: 'expected a return, but it threw System.NoAccessException: x', c1_1: 'expected an error containing Invalid id, got: x', c2_0: 'System.LimitException: x', c2_1: null };
+  const went = { ...passes, c0_0: 'expected a rejection, but it saved', c1_0: 'expected "pong null", got true', c1_1: 'expected a throw, but it returned a', c2_0: 'expected true, got null', c2_1: 'returned a value JSON cannot serialize: x' };
+  const status = (rows) => rows.map((l) => l.match(/^(NEEDS BROWSER|[A-Z]+) /)[1]);
+  const [N, P, F] = ['NEEDS BROWSER', 'PASS', 'FAIL'];
+  const sess = () => org({ sessionSets: ['SfUi_Probe'] });
+  const passed = await go(sess(), passes);
+  assert.deepEqual(status(passed), [N, P, P, N, P, N], passed.join('\n'));
+  assert.match(passed[0], /^NEEDS BROWSER r rejects refused as expected; runAs cannot activate the session-based SfUi_Probe, so it cannot show a grant that rests on it; sf_login_as runs no login flow, so .* \(requirement: req r\)$/);
+  const failed = await go(sess(), refused);
+  assert.deepEqual(status(failed), [N, N, N, N, N, N], failed.join('\n'));
+  assert.ok(failed[1].startsWith('NEEDS BROWSER r accepts expected a save, got: "no access"; runAs cannot activate the session-based SfUi_Probe'), 'what the test got stays in the line');
+  const through = await go(sess(), went);
+  assert.deepEqual(status(through), [F, P, F, F, F, F], through.join('\n'));
+  // Control: no session-based set, so each answer stays.
+  assert.deepEqual(status(await go(org(), passes)), [P, P, P, P, P, P]);
+  assert.deepEqual(status(await go(org(), refused)), [F, F, F, F, F, P]);
 });
 
 test('a runAs no on Task, whose access no permission row decides, stays a FAIL for a persona with a session-based set', { timeout: 30_000 }, async (t) => {

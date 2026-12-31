@@ -890,15 +890,19 @@ async function runRecords(checks, { s, api, proj, sf, org, since, items, live = 
     const lostOf = new Map(checks.filter((c) => c.kind === 'grants').map((c) => [c.id, c.persona.permissionSets.filter((n) => lostSets.has(n))]));
     const kept = rows.map((r) => (!lostOf.get(r.check)?.length ? r : { check: r.check, name: r.name, status: 'error',
       error: `the branch's sets of ${lostOf.get(r.check).join(', ')} failed the validate, so runAs ran without them and gives no answer: ${lostSets.get(lostOf.get(r.check)[0])}` }));
-    return [...early, ...await sessionHandoffs(kept, checks, { s, api, proj })];
+    return [...early, ...await sessionHandoffs(kept, run, { s, api, proj })];
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
+// Whether a record, apex or flow case's act was refused or failed. WENT: generate's messages for one that went through.
+const WENT = /^(returned a value|expected (a rejection|a throw|(?!an? |the ).))/;
+const refused = (k, r) => (r.status === 'pass' ? k.expect.saves === false || 'throws' in k.expect : r.status === 'fail' && !WENT.test(r.error));
 // A test has no session, so runAs cannot activate a session-based set (measured): a no on an expected grants yes, for a
 // persona naming one, goes to the page, where a session that activates it may grant it. An expected no stays as it is.
+// So does a record, apex or flow act that was refused or failed, expected or not; one that went through keeps its answer.
 async function sessionHandoffs(rows, checks, { s, api, proj }) {
   const ctx = { s, api, proj };
-  const byId = new Map(checks.filter((c) => c.kind === 'grants').map((c) => [c.id, c]));
+  const byId = new Map(checks.map((c) => [c.id, c]));
   const memo = new Map();
   const sessionOf = (c) => {
     const k = c.persona.permissionSets.join('|');
@@ -916,13 +920,17 @@ async function sessionHandoffs(rows, checks, { s, api, proj }) {
   };
   return Promise.all(rows.map(async (r) => {
     const c = byId.get(r.check);
-    if (!c || r.status !== 'fail' || c.expect[r.name.split(' ')[0]] !== true) return r;
+    if (!c || r.aside) return r;
+    const verb = c.kind === 'grants' && r.name.split(' ')[0];
+    if (verb ? r.status !== 'fail' || c.expect[verb] !== true : !refused(c.cases.find((k) => k.name === r.name), r)) return r;
+    const got = r.error ?? 'refused as expected';
+    const as = (status, error) => ({ ...r, evidence: undefined, detail: undefined, status, error }); // what ran under it stays
     let sets;
-    try { sets = await sessionOf(c); } catch (e) { notUsage(e); return { check: r.check, name: r.name, status: 'error', error: `${r.error}; whether a set is session-based could not be read: ${e.message}` }; }
+    try { sets = await sessionOf(c); } catch (e) { notUsage(e); return as('error', `${got}; whether a set is session-based could not be read: ${e.message}`); }
     if (!sets.length) return r;
     // Only a session-based set that grants this verb can be why runAs said no; one that grants something else leaves the FAIL.
-    try { sets = await sessionGrant(c, r.name.split(' ')[0], ctx); } catch (e) { notUsage(e); return { check: r.check, name: r.name, status: 'error', error: `${r.error}; whether a session-based set grants it could not be read: ${e.message}` }; }
-    return sets?.length ? { check: r.check, name: r.name, status: 'handoff', error: `runAs cannot activate the session-based ${sets.join(', ')}, so it cannot show a grant that rests on ${sets.length > 1 ? 'them' : 'it'}; ${noFlow(sets)}` } : r;
+    if (verb) try { sets = await sessionGrant(c, verb, ctx); } catch (e) { notUsage(e); return as('error', `${got}; whether a session-based set grants it could not be read: ${e.message}`); }
+    return sets?.length ? as('handoff', `${verb ? '' : `${got}; `}runAs cannot activate the session-based ${sets.join(', ')}, so it cannot show a grant that rests on ${sets.length > 1 ? 'them' : 'it'}; ${noFlow(sets)}`) : r;
   }));
 }
 
