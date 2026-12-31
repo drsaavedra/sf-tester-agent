@@ -12,7 +12,7 @@ const windows = require('./window');
 const { floored } = require('./wait');
 
 // The live host and how it was found: placed on the FlexiPage, or rendered inside another component (foundBy).
-// nth (1-based, page order) says which copy, when the component shows more than once.
+// nth (1-based) is the place on a page that has several, else the copy that shows, in page order.
 async function locate(s, recordId, lwcApiName, { flexiPageApiName, nth, timeout = 30_000 } = {}) {
   // Not an id ('.'), it would match any record URL in showsRecord and skip the open.
   if (!nav.isId(recordId)) throw new SfUiError('BAD_ARGS', `${lwcApiName} needs the recordId of the page it is on${recordId ? `; ${recordId} is not a record id` : ''}`, { lwcApiName, recordId });
@@ -22,8 +22,11 @@ async function locate(s, recordId, lwcApiName, { flexiPageApiName, nth, timeout 
   const place = await discover.lwcOnPage(s, page, lwcApiName, { nth });
   if (!place) return nested(s, page, lwcApiName, { nth, timeout: Math.min(timeout, 10_000) }); // a mistyped name fails in 10 s
   await openTabs(s, place, { timeout });
-  const host = s.page.locator(place.alone || place.tag).locator('visible=true').first();
-  const end = Date.now() + timeout; // one budget for both waits and the Tooling call between them
+  const end = Date.now() + timeout; // one budget for all the waits and the Tooling call between them
+  // The nth place is found by its wrapper; a page that draws none leaves only the copies to count.
+  const own = nth && place.places && place.identifier && `[data-component-id="${place.identifier}"]`;
+  const wrapped = own && await s.page.locator(own).first().waitFor({ state: 'attached', timeout: Math.min(timeout, 5_000) }).then(() => true, (e) => { if (e.name !== 'TimeoutError') throw e; return false; });
+  const host = s.page.locator(wrapped ? `${own} ${place.tag}` : place.tag).locator('visible=true').first();
   // Ask Tooling only for a host that has not painted in 2 s: most paint by then. A Tooling error goes in the evidence, not the throw.
   const shown = await host.waitFor({ state: 'visible', timeout: Math.min(timeout, 2_000) }).then(() => true, (e) => { if (e.name !== 'TimeoutError') throw e; return false; });
   const aura = shown ? false : await isAura(s, place.componentName, AbortSignal.timeout(floored(end))).catch((e) => e);
@@ -37,7 +40,7 @@ async function locate(s, recordId, lwcApiName, { flexiPageApiName, nth, timeout 
     if (standard) throw new SfUiError('NOT_ON_PAGE', `${lwcApiName} is on ${page} but shows no element ${place.tag}: a standard component often draws none, so aim at what it shows without lwcApiName, or read sf_page_snapshot${ruleHint(place.visibilityRule)}`, { ...why('noHost', place.visibilityRule), page, place });
     throw new SfUiError('NOT_ON_PAGE', `${lwcApiName} is on ${page} but did not render${ruleHint(place.visibilityRule)}`, { ...why('notRendered', place.visibilityRule), page, place, ...(aura instanceof Error && { auraCheckFailed: aura.message }) });
   });
-  return { host: place.alone ? host : await copyOf(s, place.tag, lwcApiName, { page, nth, end }), foundBy: { via: 'flexiPage', page, tabs: place.tabs, ...(nth && { nth }) } };
+  return { host: wrapped ? host : await copyOf(s, place.tag, lwcApiName, { page, nth, end, place }), foundBy: { via: 'flexiPage', page, tabs: place.tabs, ...(nth && { nth }) } };
 }
 
 // Each host's tag and the components it sits in; with text, the start of what it shows too.
@@ -48,22 +51,28 @@ const whereabouts = composed((els, text) => els.map((el) => {
 }));
 
 // The one copy that shows, or the nth: two or more with no nth are AMBIGUOUS, since the first would be a guess.
-async function copyOf(s, tags, lwcApiName, { page, nth, end }) {
+async function copyOf(s, tags, lwcApiName, { page, nth, end, place: { places, tabs, visibilityRule } = {} }) {
   const all = s.page.locator(tags).locator('visible=true');
+  // The nth place with no wrapper is counted among the places that its open tabs show, when all of those show.
+  const beside = nth && places?.filter((p) => p.tabs.every((title, i) => title === tabs[i]));
   // A number means more than one copy, and an earlier one can paint last: the one asked for, and a second, are waited for,
   // 5 s at most, then the count must hold for 1 s.
-  const came = nth && await all.nth(Math.max(nth, 2) - 1).waitFor({ timeout: Math.min(floored(end), 5_000) }).then(() => true, (e) => { if (e.name !== 'TimeoutError') throw e; });
-  let count = nth ? await all.count() : await settledCount(s.page, all);
-  for (let was; came && count !== was && Date.now() < end;) {
-    was = count;
-    await s.page.waitForTimeout(1_000);
+  let count;
+  if (nth) {
+    await all.nth((beside ? beside.length : Math.max(nth, 2)) - 1).waitFor({ timeout: Math.min(floored(end), 5_000) }).catch((e) => { if (e.name !== 'TimeoutError') throw e; });
     count = await all.count();
-  }
-  if (nth ? count >= nth : count < 2) return all.nth((nth || 1) - 1);
+    for (let was; count !== was && Date.now() < end;) {
+      was = count;
+      await s.page.waitForTimeout(1_000);
+      count = await all.count();
+    }
+  } else count = await settledCount(s.page, all);
+  if (beside ? count === beside.length : nth ? count >= nth : count < 2) return all.nth(beside ? beside.indexOf(places[nth - 1]) : (nth || 1) - 1);
   const copies = (await all.evaluateAll(whereabouts, true)).slice(0, 10);
   const some = `${lwcApiName} shows ${count} time${count === 1 ? '' : 's'} on ${page}`;
-  if (nth) throw new SfUiError('NOT_FOUND', `${some}, so no number ${nth}; a copy on a closed tab is not counted`, { lwcApiName, page, count, lwcNth: nth, copies });
-  throw new SfUiError('AMBIGUOUS', `${some}: say which with lwcNth (1-based, in the order of copies), or inModal for the one in a dialog`, { lwcApiName, page, count, copies });
+  if (beside) throw new SfUiError('NOT_ON_PAGE', `${some}, not once for each of its ${beside.length} places there, and nothing on the page names place ${nth}${ruleHint(visibilityRule)}`, { ...why('notRendered', visibilityRule), lwcApiName, page, count, lwcNth: nth, places, copies });
+  if (nth) throw new SfUiError('NOT_FOUND', `${some}, so no number ${nth} in page order; a copy on a closed tab is not counted`, { lwcApiName, page, count, lwcNth: nth, copies });
+  throw new SfUiError('AMBIGUOUS', `${some}: say which with lwcNth (1-based, in the order of ${places ? 'places' : 'copies'}), or inModal for the one in a dialog`, { lwcApiName, page, count, ...(places && { places }), copies });
 }
 
 // An Aura bundle renders no tag of its name (and no class without CSS of its own), so a wait for its host never ends.

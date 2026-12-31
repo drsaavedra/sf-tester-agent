@@ -1329,10 +1329,10 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `NOT_ADMIN_ALIAS` | 1 | `preflight.js` | {org} connects as {user}, who lacks View All Data: these reads need an admin, as a user's own access hides objects and apps from them; give an admin's alias |
 | `NOT_DELETED` | 1 | `list.js` | {recordId} still answers {st} |
 | `NOT_FOCUSABLE` | 1 | `act.js` | the element took no focus (focus is on {landed}); aim at the button or link that holds it |
-| `NOT_FOUND` | 15 | `act.js`, `combinations.js`, `discover.js`, `files.js`, `improvements.js`, `layer.js`, `list.js`, `lwc.js`, `navmap.js` | no candidate {id} in {file} |
+| `NOT_FOUND` | 16 | `act.js`, `combinations.js`, `discover.js`, `files.js`, `improvements.js`, `layer.js`, `list.js`, `lwc.js`, `navmap.js` | no candidate {id} in {file} |
 | `NOT_MOVED` | 1 | `list.js` | no picklist of {recordId} took the value {to} |
 | `NOT_ON_LIST` | 2 | `list.js` | no list view is open: open one with sf_open_list first |
-| `NOT_ON_PAGE` | 5 | `lwc.js` | {lwcApiName} is not placed on {page} and no component showing now renders it; a parent on a closed tab is not searched, so open the parent first (sf_lwc_read it) |
+| `NOT_ON_PAGE` | 6 | `lwc.js` | {lwcApiName} is not placed on {page} and no component showing now renders it; a parent on a closed tab is not searched, so open the parent first (sf_lwc_read it) |
 | `NOT_RECORDING` | 1 | `server.js` | call sf_apex start first; or the recording ended at sf_apex stop |
 | `NOT_SAVED` | 3 | `list.js` | "{all}" did not tick |
 | `NOT_SEARCHABLE_YET` | 2 | `form.js` | {field.label}: this user reads record {value} ("{name}"), but its search, made again for up to 60 s, listed no record, only its full search ({full}); a record another user made can take about a minute to be searchable |
@@ -1470,10 +1470,14 @@ Some codes have cases that their message in the table does not show:
   a related record. `shows` gives its object and its name. Open the tab that holds the correct field first. A field without a name on the page is read.
 - `visible` of `sf_measure` and `sf_on_top` is 0 for an element that CSS hides with `visibility` or `content-visibility`. `inView` of `sf_measure` does not count it.
 - `AMBIGUOUS` for a component (`lwcApiName`): more than one copy shows. `copies` gives the text of each copy and the components that it is in. When the page
-  has the component in two places, `places` gives them. Give `lwcNth`, the number of the copy in page order, from 1. `nth` counts the elements in the component, not
-  the components. An `lwcNth` with no `lwcApiName` is `BAD_ARGS`. An `lwcNth` larger than the number of copies that show is `NOT_FOUND`.
-  When the page has the component in more than one place and fewer than two of them show, `lwcNth` is the number of the place in `places`, and the tool opens its tab.
-  With `lwcNth`, the tool waits a maximum of 5 s for that copy and for a second one, and then until the count of the copies stays the same for 1 s.
+  has the component in more than one place, `places` gives them. Give `lwcNth`, a number from 1. `nth` counts the elements in the component, not
+  the components. An `lwcNth` with no `lwcApiName` is `BAD_ARGS`.
+  - When the page has the component in more than one place, `lwcNth` is the number of the place, in the order of `places`. This is the order of the page's metadata,
+    and the order on the screen can be different. The same number is always the same place, and the tool opens its tab. A number larger than the number of places is
+    `NOT_FOUND`. When the page has no element for the place, the tool opens its tab and counts the copies that show, in page order. If the count is
+    not the number of places there, the answer is `NOT_ON_PAGE`.
+  - When the page has it in one place or in none, `lwcNth` is the number of the copy in page order. A number larger than the number of copies that show is `NOT_FOUND`.
+    The tool waits a maximum of 5 s for that copy and for a second one, and then until the count of the copies stays the same for 1 s.
 - `AMBIGUOUS` from `sf_assert_field`: more than one field on the page has the label, for example in the panel of a related record. The tool reads the one that
   the page names as this field. When more than one field has that name and they show the same value, it reads that value. If no field has that name, or
   the values are different, the tool gives this error, with `count` and `copies`, and records no check.

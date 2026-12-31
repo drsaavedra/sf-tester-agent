@@ -166,21 +166,24 @@ async function placements(s, flexiPageApiName) {
   });
 }
 
-// Where one component sits on a FlexiPage, or null. Placed twice: the place that shows, else the first; with nth, that place
-// while fewer than two show (alone selects its copy). numbered: the caller's tool takes lwcNth, so the error can advise it.
+// Where one component sits on a FlexiPage, or null. Placed more than once, it has places, in metadata order, and is the nth
+// of them, else the one that shows, else the first. numbered: the caller's tool takes lwcNth, so the error can advise it.
 async function lwcOnPage(s, flexiPageApiName, lwcApiName, { nth, numbered = true } = {}) {
   const hits = ((await placements(s, flexiPageApiName)) || []).filter((p) => p.componentName.split(':')[1] === lwcApiName);
   if (hits.length < 2) return hits[0] || null;
+  const places = hits.map(({ identifier, region, tabs, visibilityRule }) => ({ identifier, region, tabs, visibilityRule }));
+  const placed = `${lwcApiName} is placed ${hits.length} times on ${flexiPageApiName}`;
+  if (nth > hits.length) throw new SfUiError('NOT_FOUND', `${placed}, so no number ${nth}`, { lwcApiName, page: flexiPageApiName, lwcNth: nth, places });
+  if (nth) return { ...hits[nth - 1], places };
   const showing = async () => {
     const out = [];
     for (const p of hits) if (await s.page.locator(`[data-component-id="${p.identifier}"]`).locator('visible=true').count()) out.push(p);
     return out;
   };
   let shown = await showing();
-  if (shown.length > 1 && !nth) { await s.page.waitForTimeout(1_000); shown = await showing(); } // a redraw can show both for a moment
-  if (shown.length > 1 && !nth) throw new SfUiError('AMBIGUOUS', `${lwcApiName} is placed ${hits.length} times on ${flexiPageApiName} and ${shown.length} show, so its name cannot say which${numbered ? ': give lwcNth (1-based, in page order)' : ''}`, { lwcApiName, page: flexiPageApiName, places: hits.map(({ identifier, region, tabs, visibilityRule }) => ({ identifier, region, tabs, visibilityRule })) });
-  const nthPlace = nth && shown.length < 2 && hits[nth - 1];
-  return nthPlace ? { ...nthPlace, alone: `[data-component-id="${nthPlace.identifier}"] ${nthPlace.tag}` } : shown[0] || hits[0];
+  if (shown.length > 1) { await s.page.waitForTimeout(1_000); shown = await showing(); } // a redraw can show both for a moment
+  if (shown.length > 1) throw new SfUiError('AMBIGUOUS', `${placed} and ${shown.length} show, so its name cannot say which${numbered ? ': give lwcNth (1-based, in the order of places)' : ''}`, { lwcApiName, page: flexiPageApiName, places });
+  return { ...(shown[0] || hits[0]), places };
 }
 
 // The record page actions this user is offered (the highlights panel's), from the UI API, with the record opened. A Dynamic

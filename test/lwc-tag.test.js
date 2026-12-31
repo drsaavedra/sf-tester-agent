@@ -70,8 +70,8 @@ test('lwc locate: a child drawn twice is AMBIGUOUS with the count, and lwcNth sa
 });
 
 test('lwc locate: a placed component that another component draws too is AMBIGUOUS with the count', { timeout: 60_000 }, async (t) => {
-  const page = await onPage(t, { tag: 'c-order-line', componentName: 'c:orderLine', tabs: [] });
-  await page.setContent('<c-order-line>placed</c-order-line><section role="dialog"><c-order-line>in a dialog</c-order-line></section>');
+  const page = await onPage(t, { tag: 'c-order-line', componentName: 'c:orderLine', identifier: 'a1', tabs: [] });
+  await page.setContent('<div data-component-id="a1"><c-order-line>placed</c-order-line></div><section role="dialog"><c-order-line>in a dialog</c-order-line></section>');
   const locate = (opts) => lwc.locate({ page }, REC, 'orderLine', { timeout: 3_000, ...opts });
   await assert.rejects(locate(), (e) => e.code === 'AMBIGUOUS' && e.evidence.count === 2 && e.evidence.copies[1].text === 'in a dialog');
   const { host, foundBy } = await locate({ nth: 2 });
@@ -89,25 +89,80 @@ test('lwc locate: lwcNth reaches one of two placed copies that both show', { tim
   assert.equal(await (await lwc.locate({ page }, REC, 'orderLine', { nth: 2, timeout: 3_000 })).host.textContent(), 'two');
 });
 
-test('lwc locate: with no copy on the open tab, lwcNth opens the tab of that place, and again on the next call', { timeout: 60_000 }, async (t) => {
+const item = (componentName, identifier, props = {}, visibilityRule) => ({ componentInstance: { componentName, identifier, visibilityRule, componentInstanceProperties: Object.entries(props).map(([name, value]) => ({ name, value })) } });
+const metadata = (t, ...flexiPageRegions) => t.mock.method(require('../src/api'), 'call', async () => ({ records: [{ Metadata: { flexiPageRegions } }] }));
+const wrap = (id, text) => `<div data-component-id="${id}"><c-order-line>${text}</c-order-line></div>`;
+// Three tabs, C open and empty: place a1 on A, the other places on B. body is what each tab draws.
+async function onTabs(t, body, onB = ['a2']) {
   const page = await onPage(t);
   page.setDefaultTimeout(5_000);
-  const item = (componentName, identifier, props = {}) => ({ componentInstance: { componentName, identifier, componentInstanceProperties: Object.entries(props).map(([name, value]) => ({ name, value })) } });
-  const flexiPageRegions = [{ name: 'main', itemInstances: [item('flexipage:tabset', 'ts', { tabs: 'tabs' })] },
+  const line = (id) => item('c:orderLine', id);
+  metadata(t, { name: 'main', itemInstances: [item('flexipage:tabset', 'ts', { tabs: 'tabs' })] },
     { name: 'tabs', itemInstances: ['A', 'B', 'C'].map((x) => item('flexipage:tab', `tab${x}`, { title: x, body: `body${x}` })) },
-    { name: 'bodyA', itemInstances: [item('c:orderLine', 'a1')] }, { name: 'bodyB', itemInstances: [item('c:orderLine', 'a2')] }];
-  t.mock.method(require('../src/api'), 'call', async () => ({ records: [{ Metadata: { flexiPageRegions } }] }));
+    { name: 'bodyA', itemInstances: [line('a1')] }, { name: 'bodyB', itemInstances: onB.map(line) });
   const open = () => page.setContent(`<div data-component-id="ts"><div role="tablist">${['A', 'B', 'C'].map((x) => `<button role="tab" aria-selected="${x === 'C'}">${x}</button>`).join('')}</div><main></main></div>
-    <script>{ const body = { A: '<div data-component-id="a1"><c-order-line>one</c-order-line></div>', B: '<div data-component-id="a2"><c-order-line>two</c-order-line></div>', C: '' };
+    <script>{ const body = ${JSON.stringify({ C: '', ...body })};
       document.querySelectorAll('[role=tab]').forEach((b) => { b.onclick = () => { document.querySelectorAll('[role=tab]').forEach((x) => x.setAttribute('aria-selected', x === b)); document.querySelector('main').innerHTML = body[b.textContent]; }; }); }</script>`);
   const read = async (nth) => { const { host, foundBy } = await lwc.locate({ page }, REC, 'orderLine', { nth, timeout: 5_000 }); return [await host.textContent(), ...foundBy.tabs]; };
   await open();
+  return { page, open, read };
+}
+
+test('lwc locate: with no copy on the open tab, lwcNth opens the tab of that place, and again on the next call', { timeout: 60_000 }, async (t) => {
+  const { open, read } = await onTabs(t, { A: wrap('a1', 'one'), B: wrap('a2', 'two') });
   assert.deepEqual(await read(2), ['two', 'B']);
   assert.deepEqual(await read(2), ['two', 'B'], 'its own tab is open now');
   assert.deepEqual(await read(1), ['one', 'A']);
   await open();
   assert.deepEqual(await read(), ['one', 'A'], 'control: with no number, the first place');
-  await assert.rejects(read(3), { code: 'NOT_FOUND' }, 'control: there is no third place');
+  await assert.rejects(read(3), (e) => e.code === 'NOT_FOUND' && e.evidence.places.length === 2, 'control: there is no third place');
+});
+
+test('lwc locate: lwcNth is the same place while two others show', { timeout: 60_000 }, async (t) => {
+  const { read } = await onTabs(t, { A: wrap('a1', 'one'), B: wrap('a2', 'two') + wrap('a3', 'three') }, ['a2', 'a3']);
+  assert.deepEqual(await read(2), ['two', 'B']);
+  assert.deepEqual(await read(2), ['two', 'B'], 'two places show now');
+  assert.deepEqual(await read(3), ['three', 'B']);
+  assert.deepEqual(await read(1), ['one', 'A']);
+});
+
+test('lwc locate: lwcNth counts the places in the order of the metadata, whatever has painted', { timeout: 60_000 }, async (t) => {
+  const page = await onPage(t);
+  metadata(t, { name: 'sidebar', itemInstances: [item('c:orderLine', 'side')] }, { name: 'main', itemInstances: [item('c:orderLine', 'top')] });
+  const read = async (nth) => (await lwc.locate({ page }, REC, 'orderLine', { nth, timeout: 5_000 })).host.textContent();
+  await page.setContent(wrap('top', 'main') + wrap('side', 'sidebar'));
+  assert.deepEqual([await read(1), await read(2)], ['sidebar', 'main'], 'both show, the main one first');
+  await assert.rejects(read(), (e) => e.code === 'AMBIGUOUS' && /in the order of places/.test(e.message) && e.evidence.places.map((p) => p.identifier).join() === 'side,top');
+  await page.setContent(wrap('top', 'main'));
+  await page.evaluate((late) => setTimeout(() => document.body.insertAdjacentHTML('beforeend', late), 700), wrap('side', 'late'));
+  assert.equal(await read(1), 'late', 'only the main one has painted');
+  await page.setContent(`${wrap('top', 'main')}<section role="dialog"><c-order-line>in a dialog</c-order-line></section>`);
+  await assert.rejects(read(), (e) => e.code === 'AMBIGUOUS' && /in the order of places/.test(e.message) && e.evidence.places.length === 2 && e.evidence.copies[1].text === 'in a dialog');
+});
+
+test('lwc locate: a place that the page draws with no wrapper is reached among the copies its tabs show', { timeout: 120_000 }, async (t) => {
+  const bare = (...texts) => texts.map((x) => `<c-order-line>${x}</c-order-line>`).join('');
+  const { read } = await onTabs(t, { A: bare('one'), B: bare('two', 'three') }, ['a2', undefined]);
+  assert.deepEqual(await read(2), ['two', 'B'], 'an identifier that the page does not draw');
+  assert.deepEqual(await read(3), ['three', 'B'], 'no identifier');
+  assert.deepEqual(await read(1), ['one', 'A']);
+  const page = await localPage(t); // three places side by side, the last one late
+  metadata(t, { name: 'main', itemInstances: [1, 2, 3].map(() => item('c:orderLine')) });
+  await page.setContent(bare('one', 'two'));
+  await page.evaluate((late) => setTimeout(() => document.body.insertAdjacentHTML('beforeend', late), 2_000), bare('three'));
+  const from = Date.now();
+  assert.equal(await (await lwc.locate({ page }, REC, 'orderLine', { nth: 1, timeout: 10_000 })).host.textContent(), 'one');
+  assert.ok(Date.now() - from < 5_000, 'with no identifier there is no wrapper to wait for');
+});
+
+test('lwc locate: a place that its rule hides is not another place\'s copy', { timeout: 60_000 }, async (t) => {
+  const page = await onPage(t);
+  const rule = { criteria: [{ leftValue: '{!Record.Name}', operator: 'EQUAL', rightValue: 'x' }] };
+  metadata(t, { name: 'main', itemInstances: [item('c:orderLine', 'a1'), item('c:orderLine', 'a2', {}, rule), item('c:orderLine', 'a3')] });
+  await page.setContent(wrap('a1', 'one') + wrap('a3', 'three'));
+  const locate = (nth) => lwc.locate({ page }, REC, 'orderLine', { nth, timeout: 5_000 });
+  await assert.rejects(locate(2), (e) => e.code === 'NOT_ON_PAGE' && e.evidence.reason === 'notRendered' && /its visibility rule may hide it/.test(e.message));
+  assert.equal(await (await locate(3)).host.textContent(), 'three', 'control');
 });
 
 test('lwc nested: a component of the same name in two namespaces is counted as two, in page order', { timeout: 60_000 }, async (t) => {
@@ -139,4 +194,11 @@ test('lwc nested: lwcNth picks a copy once the count holds, not the first to pai
   assert.equal(await (await nested(2)).host.textContent(), 'second', 'two show, and one before them paints late');
   await page.setContent('<acme-card>only</acme-card>'); // control
   assert.equal(await (await nested(1)).host.textContent(), 'only');
+});
+
+test('lwc nested: a count that never holds ends at the time limit', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.setContent('<acme-card>1</acme-card><acme-card>2</acme-card>');
+  await page.evaluate(() => setInterval(() => document.body.insertAdjacentHTML('beforeend', '<acme-card>more</acme-card>'), 300));
+  assert.equal(await (await lwc.nested({ page }, 'Some_Page', 'card', { nth: 2, timeout: 3_000 })).host.textContent(), '2');
 });
