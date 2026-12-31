@@ -1996,13 +1996,16 @@ test('the candidates go back from the last writer, through those that may not ru
   assert.deepEqual(chain(twice, { object: 'A__c', event: 'update', field: 'S__c' }).lastWriter.candidates, ['Flow:B'], 'each name once, though B writes in two saves');
 });
 
-test('a trigger that reads a static property runs its getter, and one that sets it may write', (t) => {
+test('a static property that a trigger names is a possible writer, never the sure one', (t) => {
   const run = afterFlow(t);
   const get = `public static Boolean ready { get { ${SETS} return true; } set; }`;
   const own = (code) => ({ H: `public class H { ${code} }` });
-  for (const body of ['if (H.ready) { }', 'if (h . READY == true) { }', 'Boolean b = H.ready;', 'System.debug(H.ready);', 'String s = H.ready.format();']) assert.equal(run(body, own(get)), H, body);
-  assert.equal(run('if (H.ready) { }', { H: 'public class H extends Base { }', Base: `public virtual class Base { ${get} }` }), H, 'in the base class');
-  for (const body of ['H.ready = true;', 'H h = new H(); h.ready = true;']) assert.equal(run(body, own(get.replace('static ', body[2] === 'h' ? '' : 'static '))), MAYBE, `the setter: ${body}`);
+  const G = { G: 'public class G { public Boolean ready; }' };
+  // A read, a set, a map key, a type of its name, and a variable with the name of the class.
+  for (const body of ['if (H.ready) { }', 'if (h . READY == true) { }', 'String s = H.ready.format();', 'H.ready = true;', 'Object o = new Map<Boolean, Integer>{ H.ready => 1 };', 'H.Ready c = null;', 'List<H.Ready> c;', 'Object o = (H.Ready) x;', 'G h = new G(); if (h.ready) { }']) assert.equal(run(body, { ...own(get), ...G }), MAYBE, body);
+  assert.equal(run('if (H.ready) { }', { H: 'public class H extends Base { }', Base: `public virtual class Base { ${get} }` }), MAYBE, 'in the base class');
+  assert.equal(run('H h = Reg.get(); if (h.ready) { }', { H: `public virtual class H { ${get} }`, Reg: 'public class Reg { }' }), MAYBE, 'an object that a different class gives');
+  for (const [body, want] of [['if (h.ready) { }', H], ['Object o = new Map<Boolean, Integer>{ h.ready => 1 };', H], ['h.ready = true;', MAYBE]]) assert.equal(run(`H h = new H(); ${body}`, own(get.replace('static ', ''))), want, `control, on an object: ${body}`);
   assert.equal(run('if (Trigger.isUpdate) { if (H.ready) { } }', own(get), 'before insert, before update'), F, 'on another event');
   assert.equal(run('if (H.ready) { }', own(`public static Boolean ready { get { return true; } } static void idle() { ${SETS} }`)), F, 'the getter writes nothing');
   assert.equal(run('if (H.ready) { }', own(`public static Boolean ready { get { set(); return true; } } static void set() { ${SETS} }`)), MAYBE, 'the getter calls a method that writes');

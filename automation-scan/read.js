@@ -275,8 +275,8 @@ function usesOf(code, name, returns, self = null, start = () => 0) {
   function follow(at, end, o) {
     for (;;) {
       const m = look(/\s*\??\s*\.\s*(\w+)\s*(\()?/y, end);
-      // An assignment runs the setter, which is one block with the getter: possible.
-      if (m && !m[2]) { calls.push({ ...o, method: `.${m[1].toLowerCase()}`, at, ...(look(/\s*[-+*/|&]?=(?!=)/y, end + m[0].length) && { over: [at] }) }); return; }
+      // Setting a property of the object runs the setter, one block with the getter: possible.
+      if (m && !m[2]) { calls.push({ ...o, method: `.${m[1].toLowerCase()}`, at, ...(look(/\s*[-+*/|&]?=(?![=>])/y, end + m[0].length) && { over: [at] }) }); return; }
       if (m) {
         const method = m[1].toLowerCase();
         calls.push({ ...o, method, at });
@@ -317,8 +317,8 @@ function usesOf(code, name, returns, self = null, start = () => 0) {
     if (m[1]) track(m[1], { from: m.index, typed: true }, m.index + m[0].length - 1);
     else follow(m.index, endOf(m.index), { from: m.index, typed: true });
   }
-  // A static property of the class: H.ready.
-  for (const m of code.matchAll(new RegExp(`(?<![\\w.])${name}(?=\\s*\\.\\s*\\w+\\b(?!\\s*\\())`, 'gi'))) follow(m.index, m.index + m[0].length, { from: m.index });
+  // H.ready may be a static property, a type or a field of a variable h: possible, whatever is around it.
+  for (const m of code.matchAll(new RegExp(`(?<![\\w.])${name}\\s*\\.\\s*(\\w+)\\b(?!\\s*\\()`, 'gi'))) calls.push({ method: `.${m[1].toLowerCase()}`, at: m.index, from: m.index, over: [m.index] });
   return { calls, open, jobs };
 }
 const HTTP = /\bnew\s+Http\s*\(|\bHttpRequest\b/i;
