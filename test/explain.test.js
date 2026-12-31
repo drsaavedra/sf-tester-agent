@@ -492,7 +492,8 @@ test('explain names a field the layout or its definition requires beside a Dynam
   let api;
   t.mock.method(access, 'run', (a, given) => run(a, { ...given, main: (x, o) => verify.main(x, { ...o, api, connect: async () => ({ orgApiVersion: '67.0' }) }) }));
   t.mock.method(require('../src/discover'), 'objectContext', async () => ({ onSave: { validationRules: [] } }));
-  t.mock.method(require('../src/validity'), 'personaOf', async () => ({ profile: 'P', permissionSets: [] }));
+  // The user was on the form, so no grant of the set is read: rows() fails on that query.
+  t.mock.method(require('../src/validity'), 'personaOf', async () => ({ profile: 'P', permissionSets: ['Grp'] }));
   assert.match(await saved('pageLayout'), /^Req__c\.Amount__c is required for profile P \(layout L from org: Required/);
   assert.match(await saved('pageLayout', { on: false, fields: [] }), /^Req__c\.Amount__c is required but not on layout L/);
   assert.match(await saved('dynamicForms', { own: true }), /^Req__c\.Amount__c is required for profile P \(layout L from org: Edit; field required true from org/);

@@ -1615,6 +1615,11 @@ test('pageRequired: a PASS on a field only a session-based set lets the persona 
   assert.match(await object(['0PSprofile', '0PSnamed']), /^PASS size /, 'the profile reads the object too');
   assert.match(await object(['0PSnamed'], { allData: 'view' }), /^PASS size /, 'View All Data on the profile reads it too');
   assert.match(await object([]), /^PASS size /, 'a no on the object is unchanged');
+  assert.ok((await object([], { allData: 'view', allDataIds: ['0PSnamed'] })).startsWith(handed), 'View All Data of the set, with no row for the object');
+  // The object is read for a PASS alone: a failed read is an ERROR there, and takes no FAIL away.
+  const outdated = { describe: { name: 'Size__c', permissionable: false, nillable: false, createable: true, defaultedOnCreate: false }, groupSet: true, groupStatus: 'Outdated' };
+  assert.match(await go1(outdated), /^ERROR size Size__c group SfUi_Probe has Status Outdated, not Updated/);
+  assert.match(await go1(outdated, { required: false }), /^FAIL size Size__c required is true, the requirement says false/);
   // A hand-off for another reason also says what a Login As session may lack.
   const dyn = await go1({}, { form: FLEXI_XML('required').replace('<FlexiPage>', '<FlexiPage><sobjectType>SfUiTyped__c</sobjectType><type>RecordPage</type>') });
   assert.match(dyn, /^NEEDS BROWSER size Size__c the project holds the Dynamic Forms page Dyn of SfUiTyped__c, .*; sf_login_as runs no login flow, so its session may not activate SfUi_Probe: no Size__c there is not a FAIL \(/, dyn);
@@ -1638,6 +1643,7 @@ test('pageRequired: a PASS in an app only a session-based set opens is NEEDS BRO
     assert.match(await go1({ appSets: ['0PSnamed'], sessionSets: [] }), /^PASS size /, 'control: the same set needing no activation');
     assert.match(await go1({ appSets: ['0PSprofile', '0PSnamed'] }), describe ? /^PASS size .*; not checked: the Lightning page, / : /^PASS size /, 'the profile opens it too');
     assert.match(await go1({ appSets: [] }), /^ERROR size Size__c Standard Platform User \+ SfUi_Probe cannot open app SfUi_App: /, 'nothing opens it');
+    assert.match(await go1({ appSets: [], appMd: null }), /^ERROR size Size__c no app SfUi_App on the branch or in the org/, 'an app that is nowhere');
   }
 });
 

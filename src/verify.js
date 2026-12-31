@@ -1400,13 +1400,16 @@ const DIFFERS = 'which can hold the field differently from the layout';
 async function pageCheck(c, ctx) {
   const rests = [];
   const r = await formCheck(c, ctx, rests);
+  // The object is read only where a session-based set can make a PASS a hand-off, so a failed read takes no FAIL away.
+  // Whether the persona reads the object at all is a grants check's answer, and explain's user (ctx.forms) was on the form.
+  if (r.status === 'pass' && !ctx.forms && c.persona.permissionSets.length) rests.push(...await sessionGrant({ ...c, field: undefined }, 'read', ctx));
   const needs = rests.filter(Boolean);
   if (!needs.length || !['pass', 'handoff'].includes(r.status)) return r;
   // As grantResult: a PASS on an object, a field or an app only a session-based source gives is the page's; a FAIL stays.
   const miss = `no ${c.field}`;
   return { ...r, status: 'handoff', error: r.error ? `${r.error}; ${noFlow(sourcesOf(needs), miss)}` : onlyInSession(c, `gets ${c.field} on the form`, needs, miss) };
 }
-// rests: filled with the needs (sourcesOf) of the persona's read of the object and the field, and of its app.
+// rests: filled with the needs (sourcesOf) of the persona's read of the field, and of its app.
 async function formCheck(c, ctx, rests) {
   const { s, api, proj } = ctx;
   const openApp = async () => {
@@ -1430,8 +1433,7 @@ async function formCheck(c, ctx, rests) {
   // An object the org lacks: only a FlexiPage check carries on from the branch; else the name is wrong.
   } else if (!branchDir(proj, `objects/${c.object}`)) throw new Error(`no object ${c.object}: check the name`);
   if (!f && !fieldXml) throw new Error(`no field ${c.field} on ${c.object}`);
-  // The persona must get this page in the app (its record type checked too) and open the app: each an ERROR, never a verdict,
-  // and the page first, as for componentVisible, so an app the org lacks says so.
+  // The persona must get this page in the app (its record type checked too) and open the app: each an ERROR, never a verdict.
   const lands = c.flexiPage && (await personaLands(c, ctx));
   if (c.flexiPage) await openApp();
   const fromFile = fieldFromFile(c, f, fieldXml);
@@ -1445,8 +1447,6 @@ async function formCheck(c, ctx, rests) {
     rests.push(await restsOn(read, () => viewAllFields(c, ctx)));
     security = `; readable from ${read.from}`;
   }
-  // Only what the object read rests on, and a profile is never session-based: whether the persona reads the object is a grants check's answer.
-  if (c.persona.permissionSets.length) rests.push(await restsOn(await objectVerb(c, ctx, objectName, 'read'), () => allData(c, ctx, 'read')));
   let landed = '', unread = '', pages = [];
   // on(name): every copy of a field on the form, each { behavior, rules }: a page may place one field more than once.
   // API names are case-insensitive: a form may spell the field differently from the check.
@@ -1494,7 +1494,8 @@ async function formCheck(c, ctx, rests) {
   // The session saw a Dynamic Forms page, so the layout says nothing: only the field's own definition does.
   if (form === 'page' && !fieldReq) return { ...base, status: 'handoff', error: `the form was a Dynamic Forms page of ${c.object}, not the layout: only the rendered page answers`, detail: `${label} from ${from}; ${byField}${unread}` };
   if (form === 'page' && !copies.length) return { ...base, status: 'pass', detail: byField };
-  // The app says which page the persona gets, so it answers before the layout does; only the field's own definition stands without it.
+  // The app says which page the persona gets, so it answers before the layout does. A field its definition requires
+  // needs no page, but the persona must still open the app.
   if (c.app && !c.flexiPage) {
     const got = !fieldReq || !copies.length ? await appPages(c, ctx, objectName) : [];
     await openApp();
@@ -1611,6 +1612,16 @@ async function orgCopy(type, names, { s, signal, soap = ranlog.soapPost }) {
   return [].concat(ranlog.xmlObj(text).Envelope?.Body?.readMetadataResponse?.result?.records ?? []).find((r) => r && typeof r === 'object');
 }
 
+// The check's app, from its branch file, else its org Metadata, read once a run.
+async function appOf(c, { s, api, proj }) {
+  const [ans, bareApp] = splitNs(c.app);
+  const appMd = async (rule) => (await toolingOf(s, api)(`SELECT Metadata FROM CustomApplication WHERE DeveloperName = '${sq(bareApp)}'${rule} ORDER BY NamespacePrefix NULLS FIRST LIMIT 1`))[0]?.Metadata;
+  // A bare name that is no local app may be a standard one, which Tooling keeps under NamespacePrefix 'standard'.
+  const app = await perRun(pageReads, proj, `app ${c.app.toLowerCase()}`, async () => ownFile(proj, (n) => `applications/${n}.app-meta.xml`, c.app) ?? (await appMd(nsRule('NamespacePrefix', ans, proj))) ?? (ans ? undefined : await appMd(" AND NamespacePrefix = 'standard'")));
+  if (!app) throw new Error(`no app ${c.app} on the branch or in the org`);
+  return app;
+}
+
 // The record page the persona gets in the check's app: its Profile as the org names it (Admin for System Administrator),
 // the app's and the object's page assignments from the branch file, else the org. ponytail: View and the large form factor only.
 async function personaPage(c, ctx) {
@@ -1627,11 +1638,7 @@ async function personaPage(c, ctx) {
   const rts = await recordTypes(ctx, on);
   if (!c.recordType && rts.some((r) => r.IsActive)) throw new Error(`name a recordType: ${c.object} has record types`);
   const rt = namedType(c, rts, proj);
-  const [ans, bareApp] = splitNs(c.app);
-  const appMd = async (rule) => (await q(`SELECT Metadata FROM CustomApplication WHERE DeveloperName = '${sq(bareApp)}'${rule} ORDER BY NamespacePrefix NULLS FIRST LIMIT 1`))[0]?.Metadata;
-  // A bare name that is no local app may be a standard one, which Tooling keeps under NamespacePrefix 'standard'.
-  const app = await perRun(pageReads, proj, `app ${c.app.toLowerCase()}`, async () => ownFile(proj, (n) => `applications/${n}.app-meta.xml`, c.app) ?? (await appMd(nsRule('NamespacePrefix', ans, proj))) ?? (ans ? undefined : await appMd(" AND NamespacePrefix = 'standard'")));
-  if (!app) throw new Error(`no app ${c.app} on the branch or in the org`);
+  const app = await appOf(c, ctx);
   const key = { object: names, profile, recordType: rt ? c.recordType : null, namespace: proj.namespace };
   const levels = (objectOverrides) => resolvePage({ app: { actionOverrides: overrides(app, 'actionOverrides'), profileActionOverrides: overrides(app, 'profileActionOverrides') }, objectOverrides }, key);
   let got = levels([]);
@@ -1790,7 +1797,10 @@ async function readAppAccess(c, ctx) {
       return apps.some((a) => named(a.NamespacePrefix, a.Name));
     },
   });
-  if (!visible.ok) return { refused: `${whoOf(c)} cannot open app ${c.app}: its profile and permission sets give no visibility of it` };
+  if (!visible.ok) {
+    await appOf(c, ctx); // an app that is nowhere is named as such
+    return { refused: `${whoOf(c)} cannot open app ${c.app}: its profile and permission sets give no visibility of it` };
+  }
   // A branch app file's navType decides (none is standard, but a standard__ file with none asks the org), else the org's
   // console apps: one list per run, a failed read not kept. A standard app named bare is written standard__X on the branch.
   const own = ownFile(proj, (n) => `applications/${n}.app-meta.xml`, c.app);
