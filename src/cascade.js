@@ -70,10 +70,8 @@ const folders = (proj, name) => proj.dirs.flatMap((d) => rootsOf(proj, d)).map((
 // Recursive: a trigger or flow may sit in a subfolder of triggers/ or flows/. A linked folder is not walked (readdir's
 // recursive option walks one, so a link back up listed each file again); a link to a file is kept, a dead or looping one skipped.
 const linkedFile = (p) => { try { return fs.statSync(p).isFile(); } catch (e) { if (['ENOENT', 'ENOTDIR', 'ELOOP'].includes(e.code)) return false; throw e; } };
-// A file read at its real path; one in the bench key is bad usage, unnamed, as the guard refuses and names only the link.
-// ponytail: a swap between this realpath and the read is not seen; the guard's walk runs earlier, so this is the last check.
-// key: the list one scan of many files made once, since making it reads the home folder.
-// An .xml file read as text comes without its comments; read as bytes (no enc, for a payload) it is whole.
+// A file read at its real path; one in the bench key (key: that list, made once a scan) is bad usage, unnamed. Text of an .xml
+// is without its comments, bytes (no enc, for a payload) are whole. ponytail: a swap between realpath and read is not seen.
 const readIn = (f, enc, key) => { const r = fs.realpathSync.native(f); if (inKey(r, key)) throw new Usage(`${f} resolves into the bench key: verify does not read it`); const s = fs.readFileSync(r, enc); return enc && f.endsWith('.xml') ? uncomment(s) : s; };
 // .git and node_modules are not walked, as the guard's walk skips them.
 const NOT_WALKED = new Set(['.git', 'node_modules']);

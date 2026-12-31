@@ -601,6 +601,18 @@ test('with --since the payload carries every changed rule and field, covered or 
   assert.deepEqual(seen[0].files.filter((f) => /\.xml$|\.cls$/.test(f)), ['classes/SfTesterVerifyTest.cls', 'classes/SfTesterVerifyTest.cls-meta.xml', 'objects/SfUiProbe__c/fields/New__c.field-meta.xml', 'objects/SfUiProbe__c/validationRules/SfUi_Count_Not_Negative.validationRule-meta.xml']);
 });
 
+test('the payload carries a changed file byte for byte, its XML comments included', { timeout: 30_000 }, async (t) => {
+  const { dir, file, sf } = selecting(t);
+  const rel = `${D}${RULE}.validationRule-meta.xml`;
+  touch(dir, [rel]);
+  const bytes = Buffer.from('<?xml version="1.0" encoding="UTF-8"?>\r\n<!-- kept: \u00e9 -->\n<ValidationRule><active>true</active></ValidationRule>\n');
+  fs.writeFileSync(path.join(dir, rel), bytes);
+  let sent;
+  const read = (args, o) => { const f = path.join(o?.cwd ?? '', rel); if (o?.cwd && fs.existsSync(f)) sent = fs.readFileSync(f); return sf(args, o); };
+  await run(['verify', '--org', 'o', '--checks', file, '--since', 'main'], { git: gitOf([rel]), sf: read });
+  assert.deepEqual(sent, bytes);
+});
+
 test('the payload carries a permission set only when a selected grants object or field check\'s persona names it, with or without --since', { timeout: 30_000 }, async (t) => {
   const sets = (s) => s.files.filter((f) => f.startsWith('permissionsets/') && f.endsWith('.xml'));
   const files = [`${D}${RULE}.validationRule-meta.xml`, `${D}permissionsets/SfUi_Probe.permissionset-meta.xml`, `${D}permissionsets/SfUiBenchNew.permissionset-meta.xml`, `${D}permissionsets/Gone.permissionset-meta.xml`];

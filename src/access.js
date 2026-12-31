@@ -27,8 +27,7 @@ function check({ checksFile, checks, project, since, items }) {
   if (checksFile != null && !real(checksFile)) throw bad(`checksFile must be an absolute path, not ${checksFile}`, { checksFile });
   // verify reads sfdx-project.json in that folder, so a folder with none is refused here, not as a JSON error there.
   if (checks != null && !(real(project) && fs.existsSync(path.join(project, 'sfdx-project.json')))) throw bad(`checks need project: the absolute path of the folder that holds sfdx-project.json, not ${project}`, { project });
-  // verify passes since to git diff, where a leading - is an option (--output writes a file).
-  if (since?.startsWith('-')) throw bad(`since must be a git ref, not an option: ${since}`, { since });
+  if (since != null && verify.refRefused(since)) throw bad(verify.refRefused(since), { since });
   if (items != null && since != null) throw bad('items are what a page map holds, with no since; since takes them from the diff', { since });
 }
 
