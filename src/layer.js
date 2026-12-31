@@ -195,9 +195,8 @@ const read = composed(function read(el, { centre = false, hit = true, styles = [
     const turned = [document.documentElement, document.body || page].some((n) => turnedOf(getComputedStyle(n)));
     return out(left, right, 0, innerWidth, x && scrollX, x, turned) || out(top, bottom, 0, innerHeight, y && scrollY, y, turned);
   };
-  // Each drawn text node under n, with its box parent and start offset; hidden text is skipped, and aria-hidden
-  // subtrees with skipAria. Light children are walked as well as the shadow root: they hold its slotted text.
-  // unshown is told each text node that CSS hides, not fades.
+  // Each drawn text node under n, light children (slotted text) and shadow root, with its box parent and start offset.
+  // skipAria leaves aria-hidden subtrees out; unshown is told each text node that CSS hides, not fades.
   function* drawnTexts(n, { skipAria = false, unshown = () => {} } = {}) {
     const stack = [kids(n)];
     while (stack.length) {

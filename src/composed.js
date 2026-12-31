@@ -6,11 +6,6 @@
 // chain: n and all above it. hitAt: what takes the mouse at a point, through shadow roots.
 // labelOf: what a user calls a dialog, '' for none: its label, else its heading, else the start of its text. querySelector:
 // synthetic shadow throws on a shadow root's getElementById.
-// parentOf: the parent in the document, a shadow root's host for a node at its top.
-// drawnOf: the text under root as the page draws it, read in the order of the page, with a line break where two texts beside each other are
-// apart: a box of its own, another line, or a gap (over a fifth of an em). at: each element's part of it; nodes: each text and its start.
-// textOf: the text through shadow roots, slots and SVG, which innerText does not read. drawn: only what shows, with a box of
-// its own (a block, a badge, a button, a cell) on its own line; without it all text, to find what is worth the style reads.
 const SHARED = `
   const tree = document.createTreeWalker(document);
   const up = (n) => { tree.currentNode = n; return n.assignedSlot || tree.parentNode() || (n.nodeType === 11 ? n.host : null); };
@@ -31,6 +26,8 @@ const SHARED = `
     for (let c = tree.firstChild(); c; c = tree.nextSibling()) out.push(c);
     return out;
   };
+  // The text under root as the page draws it, on a new line after a box of its own, a line end or a gap over a fifth of an em.
+  // at: the part of it that each element draws. nodes: each text node with its start. skip: text nodes to leave out.
   const drawnOf = (root, skip) => {
     const [at, nodes] = [new Map(), []];
     let [text, tail, last, apart] = ['', ' ', null, false]; // tail: what the text ends in, drawn by last
@@ -68,6 +65,8 @@ const SHARED = `
     walk(root);
     return { text, at, nodes };
   };
+  // The text through shadow roots, slots and SVG. drawn: only what shows, with a box of its own (a badge, a cell) on its own
+  // line; without it all text, to find what is worth the style reads.
   const textOf = (n, drawn) => {
     if (n.nodeType !== 1) return n.nodeType === 3 ? n.data : '';
     const css = drawn && getComputedStyle(n);
