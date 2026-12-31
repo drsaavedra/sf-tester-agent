@@ -1487,6 +1487,7 @@ test('waitFor any returns the first condition that holds, and toasts', { timeout
     const p = await page();
     await toast(p, 'Document  Scan\nERROR');
     const r = await act.waitFor(p.locator('body'), { any: [{ toast: ' scan error' }], timeout: 1_000 });
+    assert.equal((await act.waitFor(p.locator('body'), { any: [{ toast: 'can err' }], timeout: 0 })).matched.index, 0, 'a toast is matched inside a word too');
     assert.deepEqual(r.matched, { index: 0, toast: ' scan error', type: 'error' });
   });
 
@@ -1516,7 +1517,7 @@ test('waitFor any returns the first condition that holds, and toasts', { timeout
   // A scope whose count follows a script, so a swap's lone zero lands on a known poll: 1,0,1,0 never holds gone,
   // and 1,1,0,0 holds it with seen at the first zero.
   await t.test('gone holds only on two zero counts in a row, seen at the first', { timeout: 30_000 }, async () => {
-    const scripted = (counts, polls) => ({ page: () => ({ context: () => ({}), evaluate: async () => 1 }), ariaSnapshot: async () => '',
+    const scripted = (counts, polls) => ({ page: () => ({ context: () => ({}), evaluate: async () => 1 }), ariaSnapshot: async () => '', evaluateAll: async () => 0,
       getByText: () => ({ locator: () => ({ nth: () => ({ evaluate: async () => ({ covered: [], checked: 1 }) }), // a painted copy
         count: async () => { polls.push(Date.now()); return counts[polls.length - 1] ?? counts.at(-1); } }) }) });
     const flicker = [];
@@ -1535,8 +1536,8 @@ test('waitFor any returns the first condition that holds, and toasts', { timeout
   // Per-text count scripts, one count per condition per poll. The first condition to hold wins, the lower index on the
   // same poll; a lower gone whose first zero is that poll gets one poll to confirm, and seen is never later than first held.
   await t.test('the first condition to hold wins, a gone confirmed a poll late keeps its tie, and waits stop one poll late', { timeout: 10_000 }, async () => {
-    const per = (scripts, calls = {}) => { const n = {}; return { page: () => ({ context: () => ({}), evaluate: async () => 1 }), ariaSnapshot: async () => '',
-      getByText: (x) => ({ locator: () => ({ nth: () => ({ evaluate: async () => ({ covered: [], checked: 0 }) }), count: async () => { n[x] = (n[x] || 0) + 1; (calls[x] ||= []).push(Date.now()); const c = scripts[x]; return c[n[x] - 1] ?? c.at(-1); } }) }) }; };
+    const per = (scripts, calls = {}) => { const n = {}; return { page: () => ({ context: () => ({}), evaluate: async () => 1 }), ariaSnapshot: async () => '', evaluateAll: async () => 0,
+      getByText: (words, x = Object.keys(scripts).find((k) => words.test(k))) => ({ locator: () => ({ nth: () => ({ evaluate: async () => ({ covered: [], checked: 0 }) }), count: async () => { n[x] = (n[x] || 0) + 1; (calls[x] ||= []).push(Date.now()); const c = scripts[x]; return c[n[x] - 1] ?? c.at(-1); } }) }) }; };
     const pick = async (scripts, any, calls) => (await act.waitFor(per(scripts, calls), { any, timeout: 2_000 }));
     const [A, B, C, D, E] = [{ text: 'A', gone: true }, { text: 'B', gone: true }, { text: 'C' }, { text: 'D', gone: true }, { text: 'E' }];
     // a tie: A's first zero and C on poll 0, A confirms on poll 1, so A wins with seen at poll 0
@@ -1671,7 +1672,7 @@ test('waitFor any returns the first condition that holds, and toasts', { timeout
   // Playwright read 0 as no limit; here it is one check, so a text that is not there yet fails at once.
   await t.test('timeout 0 checks once', { timeout: 30_000 }, async () => {
     const p = await page('<main>here now</main>');
-    assert.equal(Object.keys(await act.waitFor(p.locator('body'), { text: 'here now', timeout: 0 })).length, 0);
+    assert.deepEqual(Object.keys(await act.waitFor(p.locator('body'), { text: 'here now', timeout: 0 })), ['found']);
     const outcome = act.waitFor(p.locator('body'), { any: [{ text: 'not yet' }], timeout: 0 }).then(() => 'held', (e) => e.code);
     assert.equal(await Promise.race([outcome, new Promise((r) => setTimeout(() => r('still waiting'), 2_000))]), 'TIMEOUT');
   });
@@ -1679,7 +1680,7 @@ test('waitFor any returns the first condition that holds, and toasts', { timeout
   await t.test('a single text call returns and fails as before, with no matched or toasts', { timeout: 30_000 }, async () => {
     const p = await page('<main>here now</main>');
     const r = await act.waitFor(p.locator('body'), { text: 'here now' });
-    assert.deepEqual([Object.keys(r), Object.getOwnPropertySymbols(r)], [[], [AT]]);
+    assert.deepEqual([Object.keys(r), Object.getOwnPropertySymbols(r)], [['found'], [AT]]);
     const e = await act.waitFor(p.locator('body'), { text: 'not here', timeout: 300 }).then(() => null, (x) => x);
     assert.deepEqual([e?.code, Object.keys(e.evidence)], ['TIMEOUT', ['text', 'gone', 'timeout', 'snapshot']]);
   });
@@ -2725,6 +2726,82 @@ test('waitFor sees a text that spans two block elements, as the snapshot prints 
   assert.equal((await act.waitFor(body, { text: 'Stage Working', gone: true, timeout: 500 })).neverSeen, true);
   await page.setContent('<main><div style="height:0;overflow:hidden"><div>Stage</div><div>Working</div></div></main>');
   assert.equal(await code(act.waitFor(body, { text: 'Stage Working', timeout: 500 })), 'TIMEOUT');
+});
+
+// No org: a page text matches whole words, so a value is not proved by a longer word that holds it.
+test('waitFor matches a page text on word edges, any case, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const body = page.locator('body');
+  const look = (opts, at = body) => act.waitFor(at, { timeout: 0, ...opts }).then((r) => r, (x) => x?.code ?? String(x));
+  const read = async (html, text, at) => { await page.setContent(html); const r = await look({ text }, at); return r.found ?? r; };
+  await t.test('a longer word does not match, on either side', async () => {
+    for (const [html, text] of [['Inactive', 'Active'], ['Activewear', 'Active'], ['15 passengers', '5 passengers'], ['Row 12', 'Row 1'], ['Größe', 'Gr'], ['Größe', 'e'], ['Größe', 'öße'], ['Cafe\u0301', 'Cafe'], ['In\u00adactive', 'active'], ['active\u200bly', 'active']]) {
+      assert.equal(await read(`<main><p>${html}</p></main>`, text), 'TIMEOUT', `"${text}" in "${html}"`);
+    }
+  });
+  await t.test('a word with an edge matches, and found is what the page says', async () => {
+    for (const [html, text] of [['ACTIVE', 'active'], ['Not Approved', 'Approved'], ['Status: Active.', 'active'], ['Größe 5', 'größe'], ['1 item •Updated', '1 item •'], ['Search apps and items...now', 'Search apps and items...'], ['x(5)y', '(5)'],
+      ['Say "hi" >> it\'s 5" / ok\\ `x` [c]', 'say "hi" >> it\'s 5" / ok\\ `x` [c]'], ['Contact&nbsp;  Owner', 'Contact Owner']]) {
+      assert.equal(await read(`<main><p>${html}</p></main>`, text), html.replace(/(&nbsp;|\s)+/g, ' '), text);
+    }
+    assert.equal(await read('<main><p>Ac\u00adtive</p></main>', 'Active'), 'Ac\u00adtive', 'a soft hyphen is no letter and no gap');
+    assert.equal(await read('<main><p>A \u200b B</p></main>', 'A B'), 'A \u200b B');
+    assert.equal(await read('<main><p>Active</p></main>', 'Ac\u00adtive'), 'Active');
+  });
+  await t.test('gone matches the same way', async () => {
+    await page.setContent('<main><p>Inactive</p></main>');
+    assert.equal((await look({ text: 'Active', gone: true })).neverSeen, true);
+    assert.equal(await look({ text: 'Inactive', gone: true }), 'TIMEOUT');
+    // The action took "Inactive" away, which is no sighting of "Active".
+    await act.armToasts(page);
+    await page.locator('p').evaluate((e) => new Promise((ok) => { setTimeout(() => { e.remove(); ok(); }, 100); }));
+    assert.equal((await look({ text: 'Active', gone: true })).neverSeen, true);
+    assert.equal((await look({ text: 'Inactive', gone: true })).neverSeen, undefined, 'control');
+  });
+  await t.test('a text across elements has edges too, down to one word at a break', async () => {
+    const two = (a, b) => `<main><div><div>${a}</div><div>${b}</div></div></main>`;
+    assert.equal(await read(two('Stage', 'Workings'), 'Stage Working'), 'TIMEOUT');
+    assert.equal(await read(two('Backstage', 'Working'), 'Stage Working'), 'TIMEOUT');
+    assert.equal(await read(two('Stage', 'Working'), 'Stage Working'), 'Stage Working');
+    assert.equal(await read('<main><p>Name<br>Ada</p></main>', 'Ada'), 'Name Ada');
+    // A button or a badge is a box of its own, with or without a space beside it; an inline tag is not.
+    assert.equal(await read('<main><button>Go</button>late text</main>', 'late text'), 'Go late text');
+    assert.equal(await read('<main><span style="display:inline-block">New</span>Acme</main>', 'Acme'), 'New Acme');
+    assert.equal(await read('<main><b>In</b>active</main>', 'active'), 'TIMEOUT');
+    assert.equal(await read('<main><button>In</button>active<p>inactive</p></main>', 'active'), 'In active inactive', 'a longer word further down does not hide it');
+    assert.equal(await read('<x-t><div>Tags</div><div>Alpha</div></x-t>', 'Tags Alpha', page.locator('x-t')), 'Tags Alpha', 'the scope itself is the element');
+    assert.equal(await read('<main><select><option>One<option>Closed</select></main>', 'Closed'), 'TIMEOUT', 'an option of a closed list is not shown');
+  });
+  await t.test('a hidden text is not taken as shown for a longer word the component draws', async () => {
+    const show = async (inside) => { await page.setContent('<x-f>Active </x-f>'); await page.evaluate((h) => { document.querySelector('x-f').attachShadow({ mode: 'open' }).innerHTML = `<h2>${h}</h2><div style="visibility:hidden"><slot></slot></div>`; }, inside); return look({ text: 'Active' }); };
+    assert.equal(await show('Inactive'), 'TIMEOUT');
+    assert.equal((await show('Active')).found, 'Active', 'control: it draws the word itself');
+  });
+});
+
+// No org: found tells "Not Approved" from "Approved"; it is short, and never what a box holds.
+test('waitFor says the text of the element that matched, cut short, never a password, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const body = page.locator('body');
+  const said = async (html, opts) => { await page.setContent(html); return (await act.waitFor(body, { timeout: 0, ...opts })).found; };
+  const any = [{ text: 'never there' }, { text: 'Approved' }];
+  await page.setContent('<main><p>Not Approved</p></main>');
+  const r = await act.waitFor(body, { any, timeout: 0 });
+  assert.deepEqual([r.found, r.matched], ['Not Approved', { index: 1, text: 'Approved' }], 'matched stays the condition: a route saves it');
+  // The first copy is covered, so found is the second one, which is shown.
+  assert.equal(await said('<main><p style="position:relative">Old Approved<span style="position:absolute;inset:0;background:#fff"></span></p><p>New Approved</p></main>', { text: 'Approved', timeout: 1_000 }), 'New Approved');
+  const long = await said(`<main><p>${'before '.repeat(60)}Not Approved ${'after '.repeat(60)}</p></main>`, { text: 'Approved' });
+  assert.match(long, /^…before .* Not Approved after .*…$/);
+  assert.ok(long.length <= 202, `${long.length} characters`);
+  assert.match(await said(`<main><p>Approved ${'after '.repeat(60)}</p></main>`, { text: 'Approved' }), /^Approved after .*…$/);
+  const token = `sid=${'k'.repeat(300)}`; // a cut never starts inside a word, which would lose the part that redact knows a token by
+  assert.match(await said(`<main><p>${token} is Approved</p></main>`, { text: 'Approved' }), /^…is Approved$/);
+  assert.match(await said(`<main><p>${token}: Approved</p></main>`, { text: 'Approved' }), /^…Approved$/);
+  assert.match(await said(`<main><p>${token}:Approved</p></main>`, { text: 'Approved' }), /^…Approved$/);
+  assert.equal(await said('<main><input type="submit" value="Send for approval"></main>', { text: 'approval' }), 'Send for approval');
+  assert.equal(await said('<main><label>Password is set <input type="password" value="hunter2"><input data-sf-ui-password value="hunter2"></label></main>', { text: 'is set' }), 'Password is set');
+  const read = require('../src/layer').read;
+  for (const [i, box] of (await page.locator('input').all()).entries()) assert.equal((await box.evaluate(read, { covered: true, want: /hunter2/ })).said, undefined, `box ${i}`);
 });
 
 // No org: an SLDS assistive label (1x1, margin -1px) sits just outside its overflow:hidden box, as the App Launcher's

@@ -229,7 +229,7 @@ function map(tool, args, out, err) {
   }
   if (tool === 'sf_wait') {
     const cond = args.gone ? { text: args.text, gone: true } : args.text;
-    const actual = pass ? (args.any ? got.matched ?? null : cond) : code === 'TEXT_COVERED' ? { covered: got.covered } : null; // covered: the text was there, under a layer
+    const actual = pass ? (args.any ? (got.matched ? { ...got.matched, ...pick(got, ['found']) } : null) : got.found ?? cond) : code === 'TEXT_COVERED' ? { covered: got.covered } : null; // covered: the text was there, under a layer
     // ponytail: the same text in two components can let a pass in one hide a fail in the other; key by the resolved scope if that matters.
     // A wait aimed at the wrong place and then re-aimed is one check, so it is keyed by its condition alone.
     // An error toast that a condition with no type met does not show that the wait meant the error.

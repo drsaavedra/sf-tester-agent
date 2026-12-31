@@ -43,6 +43,10 @@ test('sf_wait records matched, or null on a timeout; a gone wait carries its tex
   assert.deepEqual(checks.map('sf_wait', { text: 'Done' }, {}, fail('TEXT_COVERED', { covered })).actual.covered.map((c) => c.index), [1]);
   assert.equal(checks.map('sf_wait', { text: 'Done' }, {}, fail('BAD_ARGS')), null);
   assert.equal(checks.map('sf_wait', { text: 'Done' }, {}).actual, 'Done');
+  // actual is what the page says, not a copy of what was asked; expected, which keys the check, is as asked.
+  const met = checks.map('sf_wait', { text: 'Approved' }, { found: 'Not Approved' });
+  assert.deepEqual([met.expected, met.actual], ['Approved', 'Not Approved']);
+  assert.deepEqual(checks.map('sf_wait', { any }, { matched: { index: 0 }, found: 'All Done' }).actual, { index: 0, found: 'All Done' });
   assert.deepEqual(checks.map('sf_wait', { text: 'Busy', gone: true }, {}).actual, { text: 'Busy', gone: true });
   assert.equal(checks.map('sf_wait', { any }, {}).actual, null);
 });

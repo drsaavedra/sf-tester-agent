@@ -304,9 +304,14 @@ const read = composed(function read(el, { centre = false, hit = true, styles = [
         if (cover) out.push({ text: v.trim().replace(/\s+/g, ' ').slice(0, 60), top: describe(cover.by) });
       }
       // hidden: the text asked for is one that a box around its slot hides, and no other text of el holds it.
-      const holds = (all) => all.join('').replace(/\s+/g, '').toLowerCase().includes(want.replace(/\s+/g, '').toLowerCase());
-      const hidden = want != null && hiddenTexts.length > 0 && holds(hiddenTexts) && !holds([...drawnTexts(el)].map((x) => x.v));
-      return { covered: out, checked, drawn, stopped, clipped, ...(hidden && { hidden }), ...(!el.isConnected && { detached: true }) }; // detached: removed before this read
+      // The pieces are read run together, as in "Act<b>ive</b>", and apart, as in two blocks.
+      const inAny = (all) => ['', ' '].map((by) => all.join(by)).find((x) => want.test(x));
+      const drawnNow = () => inAny([...drawnTexts(el)].map((x) => x.v));
+      const hidden = want && hiddenTexts.length > 0 && inAny(hiddenTexts) != null && drawnNow() == null;
+      // said: the element's text that holds want, as the page shows it, else (a shadow root's) as it is drawn; a button box's is its value, and no other box's.
+      const own = want && (el.localName === 'input' ? (/^(submit|button)$/.test(el.type) ? el.value : '') : el.innerText || '');
+      const said = want && (want.test(own) ? own : drawnNow());
+      return { covered: out, checked, drawn, stopped, clipped, ...(hidden && { hidden }), ...(said && { said }), ...(!el.isConnected && { detached: true }) }; // detached: removed before this read
     };
     const r = pass();
     // scroll: drawn text all covered by a fixed or sticky layer or one outside its scroller, or off-screen where it sits, is centred and read again, as a
