@@ -261,8 +261,8 @@ test('sf_wait and sf_save say which passes prove less than they seem to', { time
   assert.match(fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' '), /is proved with `sf_wait` on that text, with `exact` for a status or a picklist value\./);
   assert.match(said('sf_wait'), /coverUnchecked: true on a pass means that not every copy's cover was read in time/);
   assert.match(said('sf_wait'), /For one that was not there it looks until 3 s after it began, as a late card or message can still come; cutShort: true means that timeoutMs ended that look, so the check is weak/);
-  assert.match(said('sf_wait'), /neverSeen: true on a gone pass means that no poll saw it showing/);
-  assert.match(said('sf_scenario'), /compared since start, each with its user and viewport, with the neverSeen or coverUnchecked of an sf_wait\./);
+  assert.match(said('sf_wait'), /neverSeen: true on a gone pass means that this session never read it: .* neverSeenSince, in its place in a long session, means not since that time/);
+  assert.match(said('sf_scenario'), /compared since start, each with its user and viewport, with the neverSeen, neverSeenSince or coverUnchecked of an sf_wait\./);
   assert.match(said('sf_save'), /With no values in the result, nothing was compared with the record: read the field back/);
 });
 

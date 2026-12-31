@@ -282,7 +282,8 @@ async function newContext(browser, options) {
 }
 async function recordToasts(context) {
   lists.set(context, []);
-  await context.exposeFunction('__sfUiToast', (t) => lists.get(context).push(t));
+  seen.set(context, { texts: new Map(), size: 0 });
+  await context.exposeFunction('__sfUiToast', (t) => { remember(context, [t.title, t.message].filter(Boolean).join('\n')); return lists.get(context).push(t); });
   await context.addInitScript(() => {
     // A record page moves focus to body once after it draws, closing any popup opened before: nav.openRecord waits for it.
     window.addEventListener('focusin', (e) => { if (e.composedPath()[0] === document.body) window.__sfUiPageFocus = Date.now(); }, true);
@@ -327,11 +328,39 @@ async function recordToasts(context) {
   });
   return lists.get(context);
 }
+// What a session has read: each page's text just before an action, what its waits saw, and its toasts. A box's value is in none of them.
+const SEEN_MAX = 2_000_000; // characters; the text read longest ago is dropped first
+const seen = new WeakMap(); // context -> { texts: text -> when it was last read, size, since: the last read of what was dropped last, reading }
+function remember(context, ...said) {
+  const own = seen.get(context);
+  for (const text of own ? said.filter(Boolean) : []) {
+    if (!own.texts.delete(text)) own.size += text.length;
+    own.texts.set(text, Date.now());
+    for (const [old, at] of own.texts) {
+      if (own.size <= SEEN_MAX) break;
+      own.texts.delete(old);
+      own.size -= old.length;
+      own.since = at;
+    }
+  }
+}
+// The mark of a text that the session has not read, none for one that it has. After a drop only the time since then is known.
+async function neverSeen(page, c) {
+  const own = seen.get(page.context?.());
+  await own?.reading;
+  const words = saidAs(c);
+  if (own && [...own.texts.keys()].some((text) => words.test(text))) return {};
+  return own?.since ? { neverSeenSince: new Date(own.since).toISOString() } : { neverSeen: true };
+}
 const texts = new WeakMap(); // page -> what each of its frames said just before the last action (saidIn); a page open drops it
 const forgetTexts = (page) => texts.delete(page);
 const armToasts = async (page) => {
   lists.get(page.context())?.splice(0);
-  texts.set(page, saidIn(page)); // not waited for: the page answers it before the press sent after it
+  const said = saidIn(page); // not waited for: the page answers it before the press sent after it
+  texts.set(page, said);
+  const own = seen.get(page.context());
+  const before = own?.reading;
+  if (own) own.reading = said.then((frames) => { remember(page.context(), ...frames.map((x) => x.body)); return before; });
 };
 // In the page: the text it draws, as a wait reads it, of the whole of it (body) and of each part a call can read alone:
 // the components by their tag, and the dialogs.
@@ -347,8 +376,9 @@ const shownText = composed((platform) => {
 const standard = () => `^${require('./lwc').PLATFORM}-`; // the tags of the components that have no entry of their own
 // One entry a frame: { frame, body, dialog, and each component's tag }.
 const saidIn = (page) => Promise.all((page.frames?.() ?? []).map(async (frame) => ({ frame, ...await inTime(frame.evaluate(shownText, standard()).catch(() => ({})), 2_000, {}) })));
+const saidAs = ({ text, exact }) => wordsOf(text, { whole: exact && 'line' }); // a wait's text, as it is found in the text of a page
 // Whether the last action, or what came since, took a copy of the text off the part that the wait reads.
-async function wentSince(page, { text, exact }, scope) {
+async function wentSince(page, c, scope) {
   // A part drawn anew is still that part, so it is known by its kind. One that left took its text along: the whole page tells.
   if (!texts.has(page)) return false;
   const el = scope === page || scope.mark ? null : await scope.elementHandle({ timeout: 250 }).catch(() => null);
@@ -356,7 +386,7 @@ async function wentSince(page, { text, exact }, scope) {
   const part = kind && !new RegExp(standard()).test(kind) && kind; // a standard component has no entry: the whole page tells
   const frame = part === 'body' && await el.ownerFrame();
   const say = (said) => said.filter((x) => !frame || x.frame === frame).map((x) => x[part || 'body'] ?? '').join('\n');
-  const copies = (said) => say(said).split(wordsOf(text, { whole: exact && 'line' })).length;
+  const copies = (said) => say(said).split(saidAs(c)).length;
   const [before, now] = await Promise.all([texts.get(page) ?? [], saidIn(page)]);
   return copies(before) > copies(now);
 }
@@ -1019,7 +1049,7 @@ async function waitFor(scope, { text, gone = false, exact = false, any, timeout 
   // gone = no visible match left, not just the first. Polled 100 ms apart; a count mid-navigation reads 0, a closed page throws.
   // A text in the DOM but covered does not hold; covers keeps what covered it as of the last poll.
   const covers = new Map(); // condition index -> covered list, empty when every copy was hidden
-  const seenOnce = new Set(); // gone conditions with an uncollapsed visible match on some poll: a gone without one says neverSeen
+  const seenOnce = new Set(); // gone conditions with an uncollapsed visible match on some poll: a gone without one can still come
   const unread = new Set(); // text conditions in the DOM whose cover no read reached on the last poll, none seen before
   const t0 = Date.now();
   const end = t0 + timeout; // before holds, which reads it for the time left
@@ -1067,6 +1097,7 @@ async function waitFor(scope, { text, gone = false, exact = false, any, timeout 
   };
   const began = scope; // a gone is asked of the dialog the wait began in
   const found = new Map(); // text condition's index -> the text of the element that met it
+  const saw = (c, r) => remember(page.context?.(), r?.said || c.text); // a later gone in this session is not of a text never seen
   let blocked = false; // a read used up the time: the texts after it are not read
   const holds = async (c, index) => {
     const { words } = patterns[index];
@@ -1083,7 +1114,7 @@ async function waitFor(scope, { text, gone = false, exact = false, any, timeout 
       covers.delete(index);
       let [i, r] = [0, null];
       while (i < Math.min(n, 10) && unseen((r = await readCopy(shown, i, false, words)))) i++;
-      if (i < Math.min(n, 10) && r && !r.detached) seenOnce.add(index); // a stop at an uncollapsed copy; a lost read, a copy removed mid-read or an unread 11th is none
+      if (i < Math.min(n, 10) && r && !r.detached) { seenOnce.add(index); saw(c, r); } // a stop at an uncollapsed copy; a lost read, a copy removed mid-read or an unread 11th is none
       return i >= n;
     }
     // Up to 10 copies, stopping at the first painted (ponytail: an 11th behind ten covered ones reads covered). A copy past the
@@ -1096,6 +1127,7 @@ async function waitFor(scope, { text, gone = false, exact = false, any, timeout 
       const r = await readCopy(shown, i, true, words);
       if (!r || r.detached) { cut = true; continue; } // lost, timed out or removed before the read: unread, as past the deadline
       if (unseen(r)) { clipped = true; continue; } // not shown
+      saw(c, r); // covered or not
       if (r.covered.length < r.checked || !r.checked) { covers.delete(index); if (r.said) found.set(index, foundIn(r.said, words)); return true; }
       list = list.concat(r.covered);
     }
@@ -1113,7 +1145,7 @@ async function waitFor(scope, { text, gone = false, exact = false, any, timeout 
   const typeOf = (c) => { const types = c.toast == null ? [] : toastsFor(page, c).map((t) => norm(t.type)); return types.find((x) => x !== 'error') ?? types[0]; };
   const wents = new Map(); // gone condition's index -> whether the last action took its text away, read once
   const went = async (c, index) => { if (!wents.has(index)) wents.set(index, await inTime(wentSince(page, c, began), 2_500, false)); return wents.get(index); };
-  const done = async (h) => ({ ...(any ? { matched: { index: h.index, ...h.c, ...(typeOf(h.c) && { type: typeOf(h.c) }) }, toasts: raised(page) } : {}), ...(found.has(h.index) && { found: found.get(h.index) }), ...(h.c.gone && !seenOnce.has(h.index) && !(await went(h.c, h.index)) && { neverSeen: true }), [AT]: { seen: h.seen } });
+  const done = async (h) => ({ ...(any ? { matched: { index: h.index, ...h.c, ...(typeOf(h.c) && { type: typeOf(h.c) }) }, toasts: raised(page) } : {}), ...(found.has(h.index) && { found: found.get(h.index) }), ...(h.c.gone && !seenOnce.has(h.index) && !(await went(h.c, h.index)) && await neverSeen(page, h.c)), [AT]: { seen: h.seen } });
   let held = null; // the winner of the last poll, kept one poll while a lower-index gone on that poll confirms
   let late = false;
   let looking; // the gones of the last poll whose text never came, with the look for it not over
@@ -1143,6 +1175,7 @@ async function waitFor(scope, { text, gone = false, exact = false, any, timeout 
   if (looking.length) return { ...await done(looking[0]), cutShort: true };
   // A busy page can lose every read of a text's cover: the text in the DOM is shown, as before the check, and says so.
   const blind = Math.min(...unread);
+  if (unread.size) saw(conds[blind]);
   if (unread.size) return { ...await done({ index: blind, c: conds[blind], seen: new Date().toISOString() }), coverUnchecked: true };
   const covered = [...covers].filter(([, c]) => c.length);
   if (covered.length) {

@@ -60,12 +60,14 @@ test('sf_wait records matched, or null on a timeout; a gone wait carries its tex
 });
 
 // A pass that no poll saw, or whose cover went unread, says so on its record; the verdict does not read it yet.
-test('a wait\'s check keeps neverSeen and coverUnchecked, also inside any, and they change no verdict', () => {
+test('a wait\'s check keeps neverSeen, neverSeenSince and coverUnchecked, also inside any, and they change no verdict', () => {
   const gone = { text: 'Busy', gone: true };
   const any = [{ toast: 'Saved' }, gone, { text: 'Done' }];
   for (const [flag, args, out] of [
     ['neverSeen', gone, {}],
     ['neverSeen', { any }, { matched: { index: 1, ...gone } }],
+    ['neverSeenSince', gone, {}],
+    ['neverSeenSince', { any }, { matched: { index: 1, ...gone } }],
     ['coverUnchecked', { text: 'Done' }, { found: 'Done' }],
     ['coverUnchecked', { any }, { matched: { index: 2, text: 'Done' }, found: 'Done' }],
   ]) {
