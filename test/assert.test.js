@@ -82,6 +82,7 @@ test('assert, no org: whether a value shows is read from its own text, not from 
   const help = `<${A.helptext}><div style="${shut}">Active or not</div></${A.helptext}>`;
   assert.equal(await read('Closed', { around: below, rest: help }), 'Closed', 'below the fold, beside a help text in a collapsed box');
   assert.equal(await read('', { around: below, rest: help }), '', 'a blank one there');
+  for (const hide of ['font-size:0', 'position:absolute;left:-9999px']) assert.equal(await read('', { rest: `<${A.helptext}><div style="${hide}">Active or not</div></${A.helptext}>` }), '', `a blank one beside a help text with ${hide}`);
   assert.equal(await read('Open<br>Closed', { around: below, style: 'height:20px;line-height:20px;overflow:hidden', want: 'Open\nClosed' }), 'Open\nClosed', 'below the fold, its second line cut off');
   assert.deepEqual(await read('Active', { style: 'font-size:0' }), none, 'the label holds the word');
   assert.deepEqual(await read('Closed', { style: shut }), none, 'the label is drawn, the value is in a collapsed box');

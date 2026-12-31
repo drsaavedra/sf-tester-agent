@@ -80,11 +80,11 @@ async function uiValue(s, recordId, label, objectApiName, apiName, itemLabel = l
       : `${label} is on this user's layout but the record page shows it on neither the landing tab nor Details`, { apiName, label, tabs, hidden });
   };
   // innerText holds a text with nothing drawn (font-size 0, off the page, a collapsed box): the value's own text in at is
-  // read, scrolled to as a user would, or the whole item when it is blank.
+  // read, scrolled to as a user would, or the item's first line, its label, when it is blank.
   const seen = async (copies) => {
     let want;
     for (const { value, at, labels = [] } of copies) {
-      want = (value || (await at.innerText())).trim();
+      want = value.trim() || (await at.innerText()).trim().split('\n')[0];
       const words = new RegExp(want.split(/\s+/).map(discover.escRe).join('\\s*'), 'iu'); // innerText alone applies a text-transform
       const all = at.locator('*');
       const own = value ? (await all.evaluateAll(valueIn, { words, labels })).map((i) => all.nth(i)) : [];
