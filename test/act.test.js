@@ -3349,6 +3349,121 @@ test('waitFor gone looks 3 s for a text that was not there, no org', { timeout: 
 });
 
 // No org: gone keeps its pass for text that never showed, and says so with neverSeen; text that left has none.
+// No org: "still here" after an action is proved only by a text that shows on for 3 s, so one that a slow page takes away fails.
+test('waitFor stays holds only for a text that shows on for 3 s, no org', { timeout: 90_000 }, async (t) => {
+  const page = await localPage(t);
+  // Each step is [ms after the page is set, script]; b is the text's own box.
+  const wait = async (steps, opts, html = '<main><div id="b"><p>On the board</p></div></main>') => {
+    await page.setContent(html);
+    await page.evaluate((all) => { for (const [ms, js] of all) setTimeout(() => { const b = document.getElementById('b'); eval(js); window.didAt = Date.now(); }, ms); }, steps);
+    const from = Date.now();
+    const r = await act.waitFor(page.locator('body'), { text: 'On the board', stays: true, ...opts }).then((x) => x, (e) => { if (!['TIMEOUT', 'TEXT_LEFT'].includes(e.code)) throw e; return e; });
+    return { r, ms: Date.now() - from };
+  };
+  const took = (ms, least, most) => assert.ok(ms >= least && ms < most, `took ${ms} ms`);
+  await t.test('one that leaves after 1 s fails, and the error says when', async () => {
+    const { r, ms } = await wait([[1_000, 'b.remove()']]);
+    const didAt = await page.evaluate(() => window.didAt);
+    assert.equal(r.code, 'TEXT_LEFT');
+    assert.match(r.message, /"On the board" showed, but left after \d+ ms/);
+    assert.ok(Date.parse(r.evidence.left) >= didAt - 150 && Date.parse(r.evidence.left) < didAt + 600, JSON.stringify([didAt, r.evidence]));
+    assert.equal(r.evidence.afterMs, Date.parse(r.evidence.left) - Date.parse(r.evidence.seen));
+    took(ms, 900, 2_500);
+    assert.equal((await act.waitFor(page, { text: 'On the board', gone: true, timeout: 0 })).neverSeen, undefined, 'a later gone knows it');
+  });
+  await t.test('one that stays passes after 3 s, also when the time limit is shorter or 0', async () => {
+    for (const timeout of [undefined, 500, 0]) {
+      const { r, ms } = await wait([], { timeout });
+      assert.deepEqual([r.code, r.found, r.coverUnchecked], [undefined, 'On the board', undefined], `limit ${timeout}`);
+      took(ms, 3_000, 5_000);
+    }
+  });
+  await t.test('one that shows late is looked at for 3 s from then', async () => {
+    const late = "b.innerHTML = '<p>On the board</p>'";
+    const empty = '<main><div id="b"></div></main>';
+    took((await wait([[1_000, late]], { timeout: 2_000 }, empty)).ms, 3_900, 6_000);
+    assert.equal((await wait([[1_000, late], [3_500, 'b.remove()']], { timeout: 2_000 }, empty)).r.code, 'TEXT_LEFT');
+  });
+  await t.test('one that leaves and comes back, is hidden, or gets a longer text with exact, has left', async () => {
+    assert.equal((await wait([[500, "b.style.display = 'none'"], [1_200, "b.style.display = ''"]])).r.code, 'TEXT_LEFT');
+    assert.equal((await wait([[500, "b.style.cssText = 'height:0;overflow:hidden'"]])).r.code, 'TEXT_LEFT');
+    const longer = [[500, "b.firstChild.textContent = 'Not On the board'"]];
+    const { r } = await wait(longer, { exact: true });
+    assert.deepEqual([r.code, r.evidence.exact], ['TEXT_LEFT', true]);
+    assert.equal((await wait(longer)).r.found, 'Not On the board', 'control: without exact it is still there');
+  });
+  await t.test('one that a layer covers does not show on, and the error names the layer', async () => {
+    const { r } = await wait([[700, "document.body.insertAdjacentHTML('beforeend', '<div role=\"dialog\" aria-label=\"Over\" style=\"position:fixed;inset:0;background:#fff\"></div>')"]]);
+    assert.equal(r.code, 'TEXT_LEFT');
+    assert.match(r.message, /showed, but div \(Over\) covered it after \d+ ms/);
+    assert.equal(r.evidence.coveredBy.label, 'Over');
+  });
+  await t.test('one that never shows is a TIMEOUT at the time limit', async () => {
+    const { r, ms } = await wait([], { text: 'never there', timeout: 500 });
+    assert.equal(r.code, 'TIMEOUT');
+    took(ms, 500, 2_000);
+  });
+  await t.test('one in a dialog is looked for in that dialog, also when another opens beside it', async () => {
+    const box = (label, body) => `<div role="dialog" aria-label="${label}">${body}</div>`;
+    const stays = async (js) => {
+      await page.setContent(box('Form', 'On the board'));
+      const m = await modal.find({ page }, { timeout: 2_000 });
+      await page.evaluate((x) => { setTimeout(() => eval(x), 700); }, js);
+      return act.waitFor(m, { text: 'On the board', stays: true }).then(() => 'held', (e) => e);
+    };
+    assert.equal(await stays(`document.body.insertAdjacentHTML('beforeend', '${box('Panel', 'Pick')}')`), 'held');
+    const from = Date.now();
+    const closed = await stays("document.querySelector('[role=dialog]').outerHTML = '<main>Back on the page</main>'");
+    assert.equal(closed.code, 'TEXT_LEFT', 'its dialog closes');
+    assert.match(closed.evidence.snapshot, /Back on the page/, 'the page, as the dialog is gone');
+    took(Date.now() - from, 700, 3_000);
+  });
+  await t.test('it goes with one text only', async () => {
+    for (const args of [{ text: 'x', gone: true }, { any: [{ text: 'x' }] }]) await assert.rejects(act.waitFor(page, { ...args, stays: true, timeout: 0 }), { code: 'BAD_ARGS', message: /stays is for one text that shows/ });
+  });
+});
+
+// No org, no browser: count and doc give, per poll of the text, its copies and the document that each count ran in.
+test('waitFor stays takes one poll without the text for no leaving, nor one it cannot tell, no org', { timeout: 60_000 }, async () => {
+  const wait = async ({ count = () => 1, doc = () => 1, read = () => ({ covered: [], checked: 1 }) }) => {
+    let [poll, reads] = [0, 0];
+    const scope = { page: () => ({ context: () => ({}), evaluate: async () => doc((reads += 1)) }), ariaSnapshot: async () => '',
+      ...copiesOf({ count: async () => count((poll += 1)), nth: () => ({ evaluate: async () => read(poll) }) }) };
+    const from = Date.now();
+    const r = await act.waitFor(scope, { text: 'x', stays: true, timeout: 500 }).then((x) => x.coverUnchecked ?? 'held', (e) => e.code);
+    return [r, Date.now() - from];
+  };
+  const layer = { covered: [{ text: 'x', top: { tag: 'div' } }], checked: 1 };
+  const shown = { covered: [], checked: 1 };
+  const but = (...lost) => (n) => Number(!lost.includes(n)); // one copy on every poll but these
+  let slow = 0;
+  const t0 = Date.now();
+  await Promise.all([
+    ['each second poll lost', { count: (n) => n % 2 }, 'held'],
+    ['two in a row', { count: but(3, 4) }, 'TEXT_LEFT'],
+    // The document is read before each count, and again after a 0.
+    ['two 0s counted across a swap, then one', { count: but(3, 4, 5), doc: (n) => Math.min(n, 6) }, 'held'],
+    ['one 0 counted across a swap, then two', { count: but(3, 4, 5), doc: (n) => Math.min(n, 4) }, 'TEXT_LEFT'],
+    ['no document answered', { count: but(3, 4), doc: () => null }, 'held'],
+    ['covered once, then a read that was lost', { read: (n) => (n === 3 ? layer : n === 4 ? null : shown) }, 'held'],
+    ['a 0 counted across a swap, then covered twice', { count: but(3), doc: (n) => n, read: (n) => ([4, 5].includes(n) ? layer : shown) }, 'TEXT_LEFT'],
+    ['covered twice', { read: (n) => ([3, 4].includes(n) ? layer : shown) }, 'TEXT_LEFT'],
+    // A cover that no read reaches is said, as on a wait without stays, and looked for until 6 s.
+    ['no cover read at all', { read: () => null }, true, 5_900],
+    ['no cover read after the first', { read: (n) => (n > 1 ? null : shown) }, true, 5_900],
+    ['a page that stops answering', { count: (n) => (n < 3 ? 1 : new Promise(() => {})) }, 'TIMEOUT', 5_900],
+    ['once without it, then no answer', { count: (n) => (n < 3 ? 1 : n === 3 ? 0 : new Promise(() => {})) }, 'TIMEOUT', 5_900],
+    ['no cover read, then no answer', { count: (n) => (n < 3 ? 1 : new Promise(() => {})), read: (n) => (n > 1 ? null : shown) }, 'TIMEOUT', 5_900],
+    ['no cover read, no answer at the time limit, then none', { count: (n) => (n === 1 ? 1 : n === 2 ? new Promise(() => {}) : 0), read: () => null }, 'TEXT_LEFT'],
+    ['a read that began before the 3 s were over, then none', { count: async () => { if (slow) return 0; if (Date.now() - t0 < 2_500) return 1; slow += 1; await new Promise((r) => { setTimeout(r, 1_000); }); return 1; } }, 'TEXT_LEFT', 3_000],
+  ].map(async ([name, page, want, least = 0]) => {
+    const [r, ms] = await wait(page);
+    assert.equal(r, want, name);
+    assert.ok(ms >= least && ms < 8_000, `${name}: took ${ms} ms`);
+  }));
+  assert.equal(slow, 1, 'control: the slow read ran');
+});
+
 test('waitFor gone marks neverSeen when the text was at no time on the page, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   await page.setContent('<main><p>Loading</p></main>');

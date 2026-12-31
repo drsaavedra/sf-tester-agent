@@ -139,6 +139,8 @@ test('a tool refuses an argument that it does not have, and names it', { timeout
   const ask = async (args) => (await client.callTool({ name: 'sf_wait', arguments: args })).content[0].text;
   assert.match(await ask({ text: 'x', role: 'heading' }), /Unrecognized key: "role"/);
   assert.match(await ask({ text: 'x' }), /^\{"code":"NO_SESSION"/, 'control: the same call without it reaches the tool');
+  assert.match(await ask({ any: [{ text: 'x', stays: true }] }), /Unrecognized key: "stays"/, 'inside a condition of any too');
+  assert.match(await ask({ any: [{ text: 'x', exact: true }] }), /^\{"code":"NO_SESSION"/, 'control: one that a condition has');
   const { tools: listed } = await client.listTools();
   assert.deepEqual(listed.filter((x) => x.inputSchema.additionalProperties !== false).map((x) => x.name), []);
 });

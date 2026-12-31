@@ -59,6 +59,17 @@ test('sf_wait records matched, or null on a timeout; a gone wait carries its tex
   assert.equal(checks.map('sf_wait', { any }, {}).actual, null);
 });
 
+test('a wait with stays is a check of its own, and a text that left fails it with how long it showed', () => {
+  const args = { text: 'On the board', stays: true };
+  const left = checks.map('sf_wait', args, undefined, fail('TEXT_LEFT', { afterMs: 900, seen: 'a', left: 'b' }));
+  assert.deepEqual(left, { tool: 'sf_wait', oracle: 'rendered', expected: args, actual: { afterMs: 900 }, pass: false });
+  const top = { tag: 'div' };
+  assert.deepEqual(checks.map('sf_wait', args, undefined, fail('TEXT_LEFT', { afterMs: 900, coveredBy: top })).actual, { afterMs: 900, coveredBy: top });
+  const verdict = (then) => checks.decide([left, checks.map('sf_wait', then, { found: 'On the board' })], 'positive', 'PASS');
+  assert.equal(verdict({ text: 'On the board' }), 'FAIL', 'a text that shows once does not prove that it stays');
+  assert.equal(verdict(args), 'PASS', 'control: the same wait again');
+});
+
 // A pass that no poll saw, or whose cover went unread, says so on its record; the verdict does not read it yet.
 test('a wait\'s check keeps neverSeen, neverSeenSince and coverUnchecked, also inside any, and they change no verdict', () => {
   const gone = { text: 'Busy', gone: true };

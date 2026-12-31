@@ -1380,17 +1380,18 @@ tool('sf_wait','Wait until text shows (or, with gone, leaves) in a component, th
     text: z.string().optional(),
     gone: z.boolean().optional(),
     exact: z.boolean().optional().describe('text is the whole text of one element, in the letter case given; white space is folded'),
-    any: z.array(z.object({ text: z.string().optional(), gone: z.boolean().optional(), exact: z.boolean().optional(), toast: z.string().optional().describe('text in a toast\'s title or message, any case'), type: z.enum(lib.act.TOAST_TYPES).optional().describe('the toast\'s type') }))
+    stays: z.boolean().optional().describe('for "still here" after an action, with text only: once the text showed within timeoutMs, it must stay shown for 3 s more, on this page, else TEXT_LEFT says when it left or what covered it'),
+    any: z.array(z.object({ text: z.string().optional(), gone: z.boolean().optional(), exact: z.boolean().optional(), toast: z.string().optional().describe('text in a toast\'s title or message, any case'), type: z.enum(lib.act.TOAST_TYPES).optional().describe('the toast\'s type') }).strict())
       .optional().describe('conditions, each a text (with gone, exact) or a toast; the first to hold wins'),
     timeoutMs: z.number().optional().describe('default 30000; 0 checks once and does not wait'),
     ...where,
   },
-  async ({ text, gone, exact, any, timeoutMs, ...at }) => {
+  async ({ text, gone, exact, stays, any, timeoutMs, ...at }) => {
     const s = need();
     const end = Date.now() + (timeoutMs ?? lib.act.WAIT_MS);
-    const wait = (scope, more) => lib.act.waitFor(scope, { text, gone, exact, any, timeout: timeoutMs, ...more });
-    // In a window that opens meanwhile every text of this page is gone, so a wait for that stays here.
-    if (at.recordId || at.lwcApiName || at.lwcNth || at.inModal || at.frame || gone || any?.some((c) => c.gone)) {
+    const wait = (scope, more) => lib.act.waitFor(scope, { text, gone, exact, stays, any, timeout: timeoutMs, ...more });
+    // In a window that opens meanwhile every text of this page is gone, so a wait for that, or for one that stays, stays here.
+    if (at.recordId || at.lwcApiName || at.lwcNth || at.inModal || at.frame || gone || stays || any?.some((c) => c.gone)) {
       const scope = await scopeOf(s, at, timeoutMs);
       return wait(scope, at.inModal && { timeout: Math.max(0, end - Date.now()) });
     }

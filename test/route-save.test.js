@@ -353,6 +353,23 @@ test('a toast whose type no condition can name is saved with no type', { timeout
   assert.deepEqual(saved()[0].route.at(-1).args.any, [{ toast: 'Saved' }]);
 });
 
+test('a saved route keeps stays on a wait, so a text that leaves fails its replay', { timeout: 60_000 }, async (t) => {
+  const { call, saved } = await serve(t, { org: 'toasts' });
+  const args = { text: 'Done', stays: true, timeoutMs: 300 };
+  const end = await run(call, 'Still here', 'PASS', [open, ['sf_wait', args]]);
+  assert.equal(end.body.route.saved, true, JSON.stringify(end.body));
+  assert.deepEqual(end.body.checks[0].expected, { text: 'Done', stays: true });
+  const { route } = saved()[0];
+  assert.deepEqual(route.at(-1), { tool: 'sf_wait', args });
+  const replayOn = async (env) => (await (await serve(t, { org: 'toasts', env })).call('sf_run_route', { steps: route })).body;
+  assert.equal((await replayOn({})).evidence, undefined, 'control: the page that keeps it');
+  assert.equal((await replayOn({ STUB_LEAVES: '1000' })).evidence?.code, 'TEXT_LEFT');
+  for (const bad of [{ text: 'Done', gone: true, stays: true }, { any: [{ text: 'Done' }], stays: true }, { any: [{ text: 'Done', stays: true }] }]) {
+    const r = await call('sf_run_route', { steps: [opened, { tool: 'sf_wait', args: bad }] });
+    assert.deepEqual([r.body.code, r.body.evidence?.step], ['BAD_ARGS', 1], JSON.stringify(r.body));
+  }
+});
+
 test('a PASS whose only check an untyped error toast met is weak and saves no route; one that names the error is not', { timeout: 30_000 }, async (t) => {
   const { call } = await serve(t, { org: 'toasts', env: { STUB_LATE: JSON.stringify({ type: 'error', title: 'Could not be saved' }) } });
   const ends = async (title, cond) => (await run(call, title, 'PASS', [open, ['sf_press', { key: 'Late' }], ['sf_wait', { any: [cond], timeoutMs: 1_500 }]])).body;
