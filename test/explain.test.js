@@ -74,6 +74,17 @@ test('a field red names no flow whose only write of the field is on a scheduled 
   assert.deepEqual(red(`<scheduledPaths><name>In_1_Day</name>${to}<offsetNumber>1</offsetNumber><offsetUnit>Days</offsetUnit><timeSource>RecordTriggerEvent</timeSource></scheduledPaths>`), ['NO CAUSE: searched 1']);
 });
 
+test('a field red names no after-save flow that assigns $Record and never updates it', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-tester-explain-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const red = (rest = '', next = '') => {
+    fs.writeFileSync(path.join(dir, 'F.flow-meta.xml'), `<Flow><assignments><name>Set</name><assignmentItems><assignToReference>$Record.S__c</assignToReference></assignmentItems>${next}</assignments>${rest}<start><connector><targetReference>Set</targetReference></connector><object>A__c</object><recordTriggerType>Create</recordTriggerType><triggerType>RecordAfterSave</triggerType></start><status>Active</status></Flow>`);
+    return explain({ failed: [{ ...assertRed('A__c', 'New', 'Done'), target: { recordId: 'a01x', field: 'S__c' } }], steps: [{ tool: 'sf_create_record', args: { objectApiName: 'A__c' } }], verify: { project: dir } });
+  };
+  assert.match(red('<recordUpdates><name>Save</name><inputReference>$Record</inputReference></recordUpdates>', '<connector><targetReference>Save</targetReference></connector>')[0], /^CAUSE Flow:F writes A__c\.S__c last on insert/, 'control: the update after it');
+  assert.deepEqual(red(), ['NO CAUSE: searched 0']);
+});
+
 test('two writers with no order, or a red that is not a field, names no cause', () => {
   const two = { failed: [{ ...assertRed('ScanCase50__c', 'A', 'B'), target: { recordId: 'a01x', field: 'Last__c' } }], steps: [{ tool: 'sf_create_record', args: { objectApiName: 'ScanCase50__c' } }], verify: { project: path.join(CASES, '50-same-14-flows-no-order') } };
   assert.deepEqual(explain(two), ['NO CAUSE: searched 2']);

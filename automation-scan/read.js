@@ -25,13 +25,16 @@ function processGraph(name, xml, source) {
   const events = WF_EVENTS[meta('TriggerType')] ?? WF_EVENTS.onAllChanges;
   return { nodes: [{ id: `Flow:${name}`, type: 'Flow', object, timing: 'after', stage: 'process-builder', events, order: null, source, confidence: 'extracted', limits: ['process: not read'] }], edges: [] };
 }
+const refs = (x) => all(x, 'targetReference').map((r) => r.trim());
+// A function from element names to every element their connectors reach, themselves included.
+function reachIn(xml) {
+  const kids = (x) => [...x.matchAll(/<(\w+)>([\s\S]*?)<\/\1>/g)];
+  const next = new Map(kids(xml.replace(/^[\s\S]*?<Flow\b[^>]*>/, '')).map(([, , body]) => [kids(body).find(([, t]) => t === 'name')?.[2].trim(), refs(body)]));
+  return (from) => { const seen = new Set(from); for (const n of seen) for (const r of next.get(n) ?? []) seen.add(r); return seen; };
+}
 // The elements a scheduled path of the start reaches: 'only' that path, or 'also' the immediate one. Any other element, one
 // that no path reaches included, runs in the save.
-function scheduledElements(xml, start) {
-  const kids = (x) => [...x.matchAll(/<(\w+)>([\s\S]*?)<\/\1>/g)];
-  const refs = (x) => all(x, 'targetReference').map((r) => r.trim());
-  const next = new Map(kids(xml.replace(/^[\s\S]*?<Flow\b[^>]*>/, '')).map(([, , body]) => [kids(body).find(([, t]) => t === 'name')?.[2].trim(), refs(body)]));
-  const reach = (from) => { const seen = new Set(from); for (const n of seen) for (const r of next.get(n) ?? []) seen.add(r); return seen; };
+function scheduledElements(reach, start) {
   const now = reach(refs(start.replace(/<scheduledPaths>[\s\S]*?<\/scheduledPaths>/g, '')));
   return new Map([...reach(all(start, 'scheduledPaths').flatMap(refs))].map((n) => [n, now.has(n) ? 'also' : 'only']));
 }
@@ -59,13 +62,19 @@ function flowGraph(name, xml, source) {
     source, confidence: 'extracted', limits: [],
   };
   const edges = [];
-  const later = scheduledElements(xml, start);
+  const reach = reachIn(xml);
+  const later = scheduledElements(reach, start);
   const onPath = (element) => (later.has(element) ? { scheduled: later.get(element) } : {});
   const write = (obj, field, element, via, extra = {}) => edges.push({ from: id, to: `Field:${obj}.${field}`, kind: 'writes', confidence: 'extracted', element, via, ...extra, ...onPath(element) });
+  // After the save an assignment to $Record is in memory only, until a later element on its path updates $Record. The docs do
+  // not say if an update that sets its own fields saves the assigned ones too, so with no other kind the write is possible.
+  const updates = new Map(all(xml, 'recordUpdates').filter((u) => one(u, 'inputReference') === '$Record').map((u) => [one(u, 'name'), !/<inputAssignments>/.test(u)]));
   for (const a of all(xml, 'assignments')) {
+    const whole = before ? [true] : [...reach([one(a, 'name')])].filter((n) => updates.has(n)).map((n) => updates.get(n));
+    if (!whole.length) continue;
     for (const item of all(a, 'assignmentItems')) {
       const m = (one(item, 'assignToReference') || '').match(/^\$Record\.(\w+)$/);
-      if (m) write(object, m[1], one(a, 'name'), 'record');
+      if (m) write(object, m[1], one(a, 'name'), 'record', whole.includes(true) ? {} : { possible: true });
     }
   }
   for (const [tag, op] of [['recordUpdates', 'update'], ['recordCreates', 'insert'], ['recordDeletes', 'delete']]) {

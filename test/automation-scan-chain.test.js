@@ -728,6 +728,47 @@ test('a scheduled path of a flow that the record state leaves out does not run',
   assert.deepEqual([at(5), at(20)], [[], ['after-save-flows', 'post-commit']]);
 });
 
+// A flow whose elements run in the order given: `set` assigns $Record.S__c, `save` updates $Record, `other` updates a record of
+// B__c, `held` updates a record variable. [name, kind, next], where next is one element or a list of them.
+const assignFlow = (elements, when = 'After') => {
+  const link = (to) => [to ?? []].flat().map((x) => `<connector><targetReference>${x}</targetReference></connector>`).join('');
+  const kinds = {
+    set: (n, to) => `<assignments><name>${n}</name><assignmentItems><assignToReference>$Record.S__c</assignToReference><operator>Assign</operator><value><stringValue>x</stringValue></value></assignmentItems>${link(to)}</assignments>`,
+    save: (n, to) => `<recordUpdates><name>${n}</name>${link(to)}<inputReference>$Record</inputReference></recordUpdates>`,
+    // An update of $Record that sets a field of its own.
+    own: (n, to, f = 'T__c') => `<recordUpdates><name>${n}</name>${link(to)}<inputAssignments><field>${f}</field></inputAssignments><inputReference>$Record</inputReference></recordUpdates>`,
+    other: (n, to) => `<recordUpdates><name>${n}</name>${link(to)}<inputAssignments><field>T__c</field></inputAssignments><object>B__c</object></recordUpdates>`,
+    held: (n, to) => `<recordUpdates><name>${n}</name>${link(to)}<inputReference>recCopy</inputReference></recordUpdates>`,
+    fork: (n, to) => `<decisions><name>${n}</name><rules><name>${n}_Yes</name>${link(to[0])}</rules><defaultConnector><targetReference>${to[1]}</targetReference></defaultConnector></decisions>`,
+  };
+  return `<Flow>${elements.map(([n, kind, ...rest]) => kinds[kind](n, ...rest)).join('')}<start>${link(elements[0][0])}<object>A__c</object><recordTriggerType>Create</recordTriggerType><triggerType>Record${when}Save</triggerType></start><status>Active</status></Flow>`;
+};
+
+test('an after-save flow that assigns $Record is a writer only when a later element on that path updates $Record', () => {
+  const writer = (elements, when) => lastOf({ F: assignFlow(elements, when) }).lastWriter?.component ?? null;
+  assert.equal(writer([['Set', 'set']]), null, 'no update');
+  assert.equal(writer([['Set', 'set', 'Save'], ['Save', 'save']]), 'Flow:F', 'control: the update after it');
+  assert.equal(writer([['Set', 'set', 'Other'], ['Other', 'other', 'Save'], ['Save', 'save']]), 'Flow:F', 'an element between them');
+  assert.equal(writer([['Save', 'save', 'Set'], ['Set', 'set']]), null, 'the update before it');
+  assert.equal(writer([['Fork', 'fork', ['Set', 'Save']], ['Set', 'set'], ['Save', 'save']]), null, 'the update on the other path');
+  assert.equal(writer([['Set', 'set', 'Other'], ['Other', 'other']]), null, 'an update of another object');
+  assert.equal(writer([['Set', 'set']], 'Before'), 'Flow:F', 'control: a before-save flow needs no update');
+});
+
+test('an after-save $Record assignment before an update that sets its own fields is a possible writer, never the sure one', () => {
+  const own = (...rest) => lastOf({ F: assignFlow([['Set', 'set', 'Own'], ['Own', 'own', ...rest], ['Save', 'save']]) });
+  assert.deepEqual(named(own()), [null, ['Flow:F'], ['Flow:F']]);
+  assert.equal(own('Save').lastWriter.component, 'Flow:F', 'control: an update of the whole record after it');
+  // The scan sorts writes by element name: the sure one is found before the assignment and after it.
+  for (const n of ['Own', 'Write']) assert.equal(lastOf({ F: assignFlow([['Set', 'set', n], [n, 'own', null, 'S__c']]) }).lastWriter.component, 'Flow:F', `control: ${n} sets the field itself`);
+});
+
+test('an after-save $Record assignment that nothing saves leaves the writer before it named; an update the scan cannot type hides it', () => {
+  const E = assignFlow([['Set', 'set']], 'Before');
+  assert.deepEqual(named(lastOf({ E, F: assignFlow([['Set', 'set']]) })), ['Flow:E', ['Flow:E'], null]);
+  assert.deepEqual(named(lastOf({ E, F: assignFlow([['Set', 'set', 'Held'], ['Held', 'held']]) })), [null, ['Flow:E'], ['Flow:F']]);
+});
+
 test('scan.js: an unsure static guard hides only a sync writer under the same flag', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-'));
   for (const s of ['triggers', 'classes']) fs.mkdirSync(path.join(dir, s));

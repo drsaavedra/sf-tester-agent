@@ -62,7 +62,7 @@ function chain(graph, { object, event, field, record }) {
     // A flow's write lands at its own element's DML; a flow update not of $Record may miss the checked record: possible.
     const inserted = (w) => save.depth > 0 && save.event === 'insert' && same(save.object, object) && same(objOf(w.to), object);
     const newRows = (w) => inserted(w) && (EVENT[carrier(w)?.op] !== 'update' || !!w.triggerRows);
-    const possible = (w) => inserted(w) && !!w.element && !newRows(w);
+    const possible = (w) => !!w.possible || (inserted(w) && !!w.element && !newRows(w));
     // Queued work runs after the commit, when the inserted record exists, whenever its save started.
     const misses = (w) => (stage !== 'post-commit' && unborn(save, w.to) ? 'started before the new record is saved (step 7)' : newRows(w) ? 'writes the rows this insert creates, not the checked record' : null);
     const make = (all) => {
@@ -70,7 +70,7 @@ function chain(graph, { object, event, field, record }) {
       const unread = all.filter((w) => w.kind === 'unread' && !misses(w));
       // The target write that reaches the record decides; the entry misses it only when every target write does.
       const tws = ws.filter((w) => same(w.to, target));
-      const tw = tws.find((w) => !misses(w)) ?? tws[0];
+      const tw = tws.find((w) => !misses(w) && !possible(w)) ?? tws.find((w) => !misses(w)) ?? tws[0];
       const miss = tw && misses(tw);
       const reach = !miss;
       const e = {
