@@ -222,9 +222,22 @@ const jobAt = (code, at) => { const [callee, arg] = enclosingCall(code, at); ret
 // Apex's own classes run no handler method. ponytail: one in a { list } or set in a field is not seen.
 const argument = (code, at, end) => { const callee = enclosingCall(code, at)[0].match(/(?:(\w+)\s*\.\s*)?(\w+)\s*$/); return !!callee && /^\s*[,)]/.test(code.slice(end)) && !NOT_CALLS.has(callee[2].toLowerCase()) && !STANDARD.has(callee[1]?.toLowerCase()); };
 const handedOver = (code, at, end) => {
-  const v = code.slice(0, at).match(/(\w+)\s*=\s*$/)?.[1];
+  const v = code.slice(0, at).match(/(\w+)\s*=\s*(?:\(\s*[\w.]+\s*\)\s*)?$/)?.[1];
   return argument(code, at, end) || (!!v && [...code.slice(end).matchAll(new RegExp(`(?<![\\w.])${v}\\b`, 'gi'))].some((u) => argument(code, end + u.index, end + u.index + v.length)));
 };
+// Whether code gives another class an object of the class name, or its type.
+const given = (code, name) => [...code.matchAll(new RegExp(`\\bnew\\s+${name}\\s*\\(|(?<![\\w.])${name}\\s*\\.\\s*class\\b`, 'gi'))].some((m) => { const end = m.index + m[0].length; return handedOver(code, m.index, m[0].endsWith('(') ? end + argsAt(code, end - 1).length + 1 : end); });
+const JOB = ['execute', 'start', 'finish'];
+// The methods of a class that body gives to another class which body itself is seen to run ('' is the code outside every
+// method), or null when it gives none away. The other class may run the rest, or not. calls: body's calls of the class.
+function runsItself(body, name, calls, methods) {
+  if (!given(body, name)) return null;
+  const made = new RegExp(`\\bnew\\s+${name}\\s*\\(`, 'i').test(body);
+  const vars = [...body.matchAll(new RegExp(`(\\w+)\\s*=\\s*(?:\\(\\s*[\\w.]+\\s*\\)\\s*)?new\\s+${name}\\s*\\(`, 'gi'))].map((m) => m[1]);
+  const named = [...calls.map((c) => c.method).filter(Boolean), ...vars.flatMap((v) => [...body.matchAll(new RegExp(`(?<![\\w.])${v}\\s*\\.\\s*(\\w+)\\s*\\(`, 'gi'))].map((m) => m[1]))].map((n) => n.toLowerCase());
+  const seeds = [...named, ...(made ? ['', name.toLowerCase()] : []), ...(calls.some((c) => c.async && c.async !== 'future') ? JOB : [])];
+  return [...new Set([...seeds.flatMap((n) => methods?.[n] ?? [n])])];
+}
 // A callout on the path to at: an Http call earlier in its method (a trigger body is one method), in a method of this class
 // it calls first, or before a call to it; a write in an @future(callout=true) method, or in an AllowsCallouts job's
 // execute, start or finish closure. An @future callee runs later. ponytail: one class only, inner classes read as methods.
@@ -472,13 +485,11 @@ function withBases(k, bases) {
   const own = parts[0][1];
   const ranges = methodsOf(code, k.name).ranges.filter((r) => r.open >= own);
   const loose = ranges.reduceRight((s, r) => s.slice(0, Math.max(own, r.head)) + s.slice(r.close), code);
-  const job = /^[^{]*\b(?:Queueable|Batchable|Schedulable)\b/i.test(code) ? ['execute', 'start', 'finish'] : [];
+  const job = /^[^{]*\b(?:Queueable|Batchable|Schedulable)\b/i.test(code) ? JOB : [];
   // The methods another class can call on the object; an overridden one has its __up name here.
   const open = ranges.filter((r) => { const h = code.slice(r.head, r.open); return /\b(?:public|global)\b/i.test(h) && !/\bstatic\b/i.test(h) && !/__up\d+$/.test(r.name); }).map((r) => r.name);
-  const made = new RegExp(`\\bnew\\s+${k.name}\\s*\\(|(?<![\\w.])${k.name}\\s*\\.\\s*class\\b`, 'gi');
-  const given = (body) => [...body.matchAll(made)].some((m) => { const end = m.index + m[0].length; return handedOver(body, m.index, m[0].endsWith('(') ? end + argsAt(body, end - 1).length + 1 : end); });
   // The methods of the bases that can run when body calls the class: a helper that nothing calls writes nothing.
-  const live = (body) => { const ns = new Set([k.name.toLowerCase(), ...job, ...called(body), ...called(loose), ...(given(body) ? open : [])]); for (const n of ns) for (const r of ranges) if (r.name === n) for (const x of called(code.slice(r.open, r.close))) ns.add(x); return ns; };
+  const live = (body) => { const ns = new Set([k.name.toLowerCase(), ...job, ...called(body), ...called(loose), ...(given(body, k.name) ? open : [])]); for (const n of ns) for (const r of ranges) if (r.name === n) for (const x of called(code.slice(r.open, r.close))) ns.add(x); return ns; };
   return { code, parts, live };
 }
 
@@ -805,6 +816,11 @@ function triggerGraph(name, src, meta, classes, source) {
     for (const w of h.writes) out.edges.push({ from: to, to: `Field:${w.obj}.${w.field}`, kind: 'writes', confidence: w.confidence, at: w.at, ...(w.in ? { in: w.in } : {}), ...(w.built ? { built: true } : {}), ...(w.triggerRows ? { triggerRows: true } : {}), ...(w.afterCallout ? { afterCallout: true } : {}), ...g(w) });
     for (const d of h.dml) out.edges.push({ from: to, to: `CustomObject:${d.obj}`, kind: 'dml', op: d.op, confidence: 'inferred', at: d.at, ...(d.in ? { in: d.in } : {}), ...g(d) });
     for (const x of [...h.writes, ...h.dml, ...h.unread]) if (x.guard) guards.add(x.guard);
+  }
+  for (const n of out.nodes.filter((x) => x.methods)) {
+    const cls = n.id.slice('ApexClass:'.length);
+    const runs = runsItself(body, cls, f.calls.filter((c) => c.cls === cls), n.methods);
+    if (runs) for (const e of out.edges) if (e.from === id && e.to === n.id) e.runs = runs;
   }
   for (const gid of guards) {
     const c = classes.get(gid.split(':')[1].toLowerCase());

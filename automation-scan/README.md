@@ -160,8 +160,12 @@ These limits come from how the scan reads the metadata.
     handler to a dispatcher.
   - A trigger can give a handler to a dispatcher as an object (`Disp.run(new H())`), as a variable, or as a type
     (`Disp.run(H.class)`). The scan then reads each public method of the base classes that the handler does not
-    override. It does not know which of these methods the dispatcher calls, so it can name a handler that does not
-    write.
+    override.
+  - The scan does not know which methods the dispatcher calls. Thus, a write that only the dispatcher can start is a
+    possible writer (`ambiguous`, with the component in `hiddenBy`), never the sure last writer. This applies also to a
+    method of the handler itself, and to the saves that its DML starts.
+  - The scan can still name such a handler as sure for a write in a method that the trigger itself calls. When the
+    trigger makes the object (`new H()`), this applies also to the constructor.
   - When the handler overrides a base method, the scan reads the base method only if `super` calls it.
   - The scan does not read a class that a base class calls, and does not read the base class of an inner class. A DML
     in a base class on a variable that the scan cannot type is also not read.

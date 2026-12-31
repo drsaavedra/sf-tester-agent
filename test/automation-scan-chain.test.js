@@ -1682,16 +1682,19 @@ test('a base class and the class that extends it keep their own names, guards an
   assert.equal(run('H.start();', { H: 'public class H extends Mid { public static void start() { go(); } }', Mid: 'public virtual class Mid extends Base { protected static void go() { Base.set(Trigger.new); } }', Base: `public virtual class Base { ${st} }` }), H, 'a static called by the name of its class');
 });
 
-test('a handler given to a dispatcher runs each public base method that it does not override', (t) => {
+// What only another class can call on the handler may not run: it hides an earlier writer and is never the sure one.
+const MAYBE = `hidden by ${H}`;
+
+test('a handler given to a dispatcher may run each public base method that it does not override', (t) => {
   const run = afterFlow(t);
   const Disp = 'public class Disp { public static void run(Base b) { b.go(); } }';
   const files = (inBase, inH = '') => ({ Disp, H: `public class H extends Base { ${inH} }`, Base: `public virtual class Base { ${inBase} }` });
   const go = `public virtual void go() { ${SETS} }`;
-  for (const body of ['Disp.run(new H());', 'Disp.run((Base) new H());', 'H x = new H(); Disp.run(x);', 'Base x; x = new H(); Disp.run(1, X);', 'all.add(new H()); Disp.run(all);']) {
-    assert.equal(run(body, files(go)), H, body);
+  for (const body of ['Disp.run(new H());', 'Disp.run((Base) new H());', 'H x = new H(); Disp.run(x);', 'Base x; x = new H(); Disp.run(1, X);', 'Base x = (Base) new H(); Disp.run(x);', 'all.add(new H()); Disp.run(all);']) {
+    assert.equal(run(body, files(go)), MAYBE, body);
     assert.equal(run(body, files(go, 'public override void go() { }')), F, `overridden: ${body}`);
   }
-  assert.equal(run('Disp.run(new H());', files(`public void go() { stamp(); } protected void stamp() { ${SETS} }`)), H, 'a helper that a public method calls');
+  assert.equal(run('Disp.run(new H());', files(`public void go() { stamp(); } protected void stamp() { ${SETS} }`)), MAYBE, 'a helper that a public method calls');
   assert.equal(run('Disp.run(new H());', files(`public void go() { } protected void stamp() { ${SETS} }`)), F, 'a helper that the dispatcher cannot call');
   assert.equal(run('Disp.run(new H());', files(`public void go() { } public static void set() { ${SETS} }`)), F, 'a static is no method of the object');
   // An object that no other class of the project gets runs only what the trigger calls on it.
@@ -1705,9 +1708,60 @@ test('a handler that a trigger gives to a dispatcher by its type is read as one 
   const Base = 'public virtual class Base { public virtual void go() { } }';
   const h = (body) => ({ Disp, Base, H: `public class H extends Base { public override void go() { ${body} } }` });
   for (const body of ['Disp.run(H.class);', 'Disp.run(h . CLASS);', 'Type t = H.class; Disp.run(t);']) {
-    assert.equal(run(body, h(SETS)), H, body);
+    assert.equal(run(body, h(SETS)), MAYBE, body);
     assert.equal(run(body, h('Integer i = 1;')), F, `writes nothing: ${body}`);
   }
-  assert.equal(run('Disp.run(H.class);', { Disp, H: 'public class H extends Base { }', Base: Base.replace('{ } }', `{ ${SETS} } }`) }), H, 'the write is in the base');
+  assert.equal(run('Disp.run(H.class);', { Disp, H: 'public class H extends Base { }', Base: Base.replace('{ } }', `{ ${SETS} } }`) }), MAYBE, 'the write is in the base');
   for (const body of ['Disp.run(H.class.getName());', 'System.debug(H.class);', 'Type t = H.class;', 'Disp.run(Other.class);', 'Disp.run(Other.H.class);']) assert.equal(run(body, h(SETS)), F, body);
+});
+
+test('a write that only a dispatcher can start is possible, one that the trigger itself starts is sure', (t) => {
+  const run = afterFlow(t);
+  const Disp = 'public class Disp { public static void run(H h) { h.go(); } }';
+  const h = (body) => ({ Disp, H: `public class H { ${body} }` });
+  const idle = h(`public void go() { } public void idle() { ${SETS} }`);
+  assert.equal(run('Disp.run(new H());', idle), MAYBE, 'a method of its own that nothing calls');
+  assert.equal(run('Disp.run(new H());', h(`public void go() { } public void run() { ${SETS} }`)), MAYBE, 'Disp.run( is no call of H.run(');
+  assert.equal(run('Disp.run(new H()); G g = new G(); g.idle();', { ...idle, G: 'public class G { public void idle() { } }' }), MAYBE, 'the same name on another object');
+  for (const body of ['H x = new H(); x.idle(); Disp.run(x);', 'Object x; x = (H) new h(); Disp.run(x); X.IDLE();', 'Disp.run(new H()); new H().idle();']) assert.equal(run(body, idle), H, body);
+  assert.equal(run('H x = new H(); x.go(); Disp.run(x);', h(`public void go() { stamp(); } void stamp() { ${SETS} }`)), H, 'a helper of a method that the trigger calls');
+  assert.equal(run('Disp.run(new H());', h(`public H() { ${SETS} }`)), H, 'the constructor');
+  assert.equal(run('Disp.run(H.class);', h(`public H() { ${SETS} }`)), MAYBE, 'the constructor, when only the dispatcher can make one');
+  assert.equal(run('Disp.run(new H());', h(`{ ${SETS} }`)), H, 'code outside every method');
+  assert.equal(run('Disp.run(H.class);', h(`{ ${SETS} }`)), MAYBE, 'the same, when only the dispatcher can make one');
+  const job = { Disp, H: "public class H implements Queueable { public void execute(QueueableContext c) { for (A__c r : [SELECT Id FROM A__c]) r.S__c = 'x'; update rows; } }" };
+  assert.equal(run('H x = new H(); System.enqueueJob(x); Disp.run(x);', job), H, 'the trigger queues the job');
+  assert.equal(run('Disp.run(new H());', job), MAYBE, 'only the dispatcher can queue it');
+  // The first call of a class in the body and a later one are read alike.
+  assert.equal(run('H.start(); Disp.run(new H());', h(`public static void start() { } public void idle() { ${SETS} }`)), MAYBE, 'after a static call');
+});
+
+test('a save that only a dispatcher can start gives possible writers', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-maybe-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const w = (n, s) => fs.writeFileSync(path.join(dir, n), s);
+  w('Disp.cls', 'public class Disp { public static void run(H h) { h.go(); } }');
+  w('Z.trigger', "trigger Z on B__c (after insert) { update new A__c(Id = x, S__c = 'z'); }");
+  const run = (body, h) => {
+    w('H.cls', `public class H { ${h} }`);
+    w('T.trigger', `trigger T on A__c (after insert) { ${body} }`);
+    const lw = chain(read(dir), { object: 'A__c', event: 'insert', field: 'S__c' }).lastWriter;
+    return lw.component ?? `hidden by ${lw.hiddenBy}`;
+  };
+  const Z = 'ApexTrigger:Z';
+  const b = 'public void idle() { insert new B__c(); }';
+  assert.equal(run('H x = new H(); x.idle(); Disp.run(x);', b), Z, 'control: the trigger starts it');
+  assert.equal(run('Disp.run(new H());', b), `hidden by ${Z}`, 'only the dispatcher can start it');
+  assert.equal(run('H x = new H(); x.go(); Disp.run(x);', `${b} public void go() { insert new B__c(); }`), Z, 'a sure save after the same possible one');
+  const deep = "trigger Z on B__c (after insert) { insert new C__c(); }";
+  w('Y.trigger', "trigger Y on C__c (after insert) { update new A__c(Id = x, S__c = 'y'); }");
+  const z = fs.readFileSync(path.join(dir, 'Z.trigger'), 'utf8');
+  w('Z.trigger', deep);
+  assert.equal(run('new H().idle();', b), 'ApexTrigger:Y', 'control: a save in that save');
+  assert.equal(run('Disp.run(new H());', b), 'hidden by ApexTrigger:Y', 'a save in a possible save');
+  w('Z.trigger', z);
+  // go() sets a row that only the DML of save() can carry to the org.
+  const row = "A__c r = new A__c(Id = x); public void go() { r.S__c = 'x'; } public void save() { update r; }";
+  assert.equal(run('H x = new H(); x.go(); x.save(); Disp.run(x);', row), H, 'control: the trigger saves the row');
+  assert.equal(run('H x = new H(); x.go(); Disp.run(x);', row), MAYBE, 'only the dispatcher can save the row');
 });

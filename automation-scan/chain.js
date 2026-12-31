@@ -62,7 +62,7 @@ function chain(graph, { object, event, field, record }) {
     // A flow's write lands at its own element's DML; a flow update not of $Record may miss the checked record: possible.
     const inserted = (w) => save.depth > 0 && save.event === 'insert' && same(save.object, object) && same(objOf(w.to), object);
     const newRows = (w) => inserted(w) && (EVENT[carrier(w)?.op] !== 'update' || !!w.triggerRows);
-    const possible = (w) => !!w.possible || (inserted(w) && !!w.element && !newRows(w));
+    const possible = (w) => !!w.possible || !!save.possible || !!carrier(w)?.possible || (inserted(w) && !!w.element && !newRows(w));
     // Queued work runs after the commit, when the inserted record exists, whenever its save started.
     const misses = (w) => (stage !== 'post-commit' && unborn(save, w.to) ? 'started before the new record is saved (step 7)' : newRows(w) ? 'writes the rows this insert creates, not the checked record' : null);
     const make = (all) => {
@@ -120,7 +120,7 @@ function chain(graph, { object, event, field, record }) {
         if (!k) continue;
         // A Queueable or Batchable constructor is work queued through a variable (X q = new X(); System.enqueueJob(q);).
         const async = c.async || (!c.method && k.queueable ? 'async class' : null);
-        const grp = (a) => groups.get(`${k.id}|${a}`) ?? groups.set(`${k.id}|${a}`, { k, async: a, in: new Set() }).get(`${k.id}|${a}`);
+        const grp = (a) => groups.get(`${k.id}|${a}`) ?? groups.set(`${k.id}|${a}`, { k, async: a, in: new Set(), runs: c.runs }).get(`${k.id}|${a}`);
         // The writes of the called methods' in-class closure; none found, or an opaque one (null), carries the class.
         const into = (g, names) => { const rs = names.map((n) => k.methods?.[n?.toLowerCase()]); if (rs.includes(null) || !rs.some((r) => r?.length)) g.all = true; for (const n of rs.flat()) if (n) g.in.add(n); };
         const queued = async && async !== 'future';
@@ -134,13 +134,15 @@ function chain(graph, { object, event, field, record }) {
         const fs = (queued ? ['execute', 'start', 'finish', ctor] : [c.method?.toLowerCase()]).flatMap((n) => k.futures?.[n] ?? []);
         if (fs.length) into(grp('future'), fs);
       }
-      for (const { k, async, in: ms, all, main, skip } of groups.values()) {
+      for (const { k, async, in: ms, all, main, skip, runs } of groups.values()) {
         // An item outside every method goes to the call's main group only; a whole-class group leaves the @future
         // callees its class's future group holds to that group.
         const later = async === 'future' ? null : groups.get(`${k.id}|future`)?.in;
         const fut = new Set(Object.values(k.futures ?? {}).flat().filter((n) => later?.has(n)));
         const mine = (e) => (!e.in ? !!main : all ? !fut.has(e.in) && !skip?.has(e.in) : ms.has(e.in));
-        const it = entry(save, k, async ? 'post-commit' : stage, [0], { writes: written(k.id).filter(mine), dml: out(k.id, 'dml').filter(mine), via: [t.id], pass, split: !async, extra: { ...extra, trigger: t.id, ...(async ? { async } : {}) } });
+        // The trigger gives the object to another class: a method that only that class can call may not run.
+        const sure = (e) => (!runs || runs.includes(e.in ?? '') ? e : { ...e, possible: true });
+        const it = entry(save, k, async ? 'post-commit' : stage, [0], { writes: written(k.id).filter(mine).map(sure), dml: out(k.id, 'dml').filter(mine).map(sure), via: [t.id], pass, split: !async, extra: { ...extra, trigger: t.id, ...(async ? { async } : {}) } });
         if (async) deferred.push({ ...it, save }); else items.push(it);
       }
     }
@@ -209,7 +211,7 @@ function chain(graph, { object, event, field, record }) {
       if (cycleOnly) return;
       if (saves >= MAX_SAVES) { e.limits = [...e.limits, `cascade to ${d.to} not followed: more than ${MAX_SAVES} saves`]; return; }
       const ev = EVENT[d.op];
-      if (ev) run({ object: d.to.replace(/^CustomObject:/, ''), event: ev, parent: save.object, depth: save.depth + 1, at: e.at, n: ++saves, from: e.component }, [...stack, { key, from: d.from, to: d.to, op: d.op }]);
+      if (ev) run({ object: d.to.replace(/^CustomObject:/, ''), event: ev, parent: save.object, depth: save.depth + 1, at: e.at, n: ++saves, from: e.component, possible: save.possible || d.possible }, [...stack, { key, from: d.from, to: d.to, op: d.op }]);
     };
     for (const item of items) {
       // A Boolean flag guard is set by its block's first run and statics hold for the transaction: a later entry of the
@@ -241,14 +243,14 @@ function chain(graph, { object, event, field, record }) {
       const mark = (pos) => { for (const x of [...item.writes, ...item.dml]) if (x.once && !(x.setAt > pos)) ran.add(`${e.component}|${x.once}`); };
       for (const d of skipped) cascade(e, d, true);
       // A DML repeating the one before it (from, object, op) with no write, other DML or newly spent flag between saves
-      // nothing new: skip it. ponytail: only a write that lands at this DML re-cascades it.
+      // nothing new: skip it, but not a sure one after a possible one. ponytail: only a write that lands at this DML re-cascades it.
       const key = (d) => `${d.from}|${d.to}|${d.op}`.toLowerCase();
       let prev = null;
       let spentBefore = ran.size;
       for (const d of dml) {
         mark(d.at);
         const now = ran.size;
-        if (!prev || key(prev) !== key(d) || resumed.has(prev) || now > spentBefore) cascade(e, d);
+        if (!prev || key(prev) !== key(d) || resumed.has(prev) || now > spentBefore || (prev.possible && !d.possible)) cascade(e, d);
         spentBefore = now;
         prev = d;
         const r = resumed.get(d);
