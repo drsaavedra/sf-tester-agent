@@ -1017,7 +1017,7 @@ async function waitFor(scope, { text, gone = false, exact = false, any, timeout 
   const page = typeof scope.page === 'function' ? scope.page() : scope;
   // gone = no visible match left, not just the first. Polled 100 ms apart; a count mid-navigation reads 0, a closed page throws.
   // A text in the DOM but covered does not hold; covers keeps what covered it as of the last poll.
-  const covers = new Map(); // condition index -> covered list
+  const covers = new Map(); // condition index -> covered list, empty when every copy was hidden
   const seenOnce = new Set(); // gone conditions with an uncollapsed visible match on some poll: a gone without one says neverSeen
   const unread = new Set(); // text conditions in the DOM whose cover no read reached on the last poll, none seen before
   const end = Date.now() + timeout; // before holds, which reads it for the time left
@@ -1092,7 +1092,7 @@ async function waitFor(scope, { text, gone = false, exact = false, any, timeout 
     }
     if (cut) { if (!covers.has(index)) unread.add(index); } // an earlier complete poll's covers stand
     else if (list.length) covers.set(index, list);
-    else if (clipped) covers.delete(index);
+    else if (clipped) covers.set(index, []);
     else if (!covers.has(index)) unread.add(index);
     return false;
   };
@@ -1125,8 +1125,9 @@ async function waitFor(scope, { text, gone = false, exact = false, any, timeout 
   // A busy page can lose every read of a text's cover: the text in the DOM is shown, as before the check, and says so.
   const blind = Math.min(...unread);
   if (unread.size) return { ...await done({ index: blind, c: conds[blind], seen: new Date().toISOString() }), coverUnchecked: true };
-  if (covers.size) {
-    const list = [...covers].map(([i, c]) => ({ index: i, text: conds[i].text, top: c[0].top }));
+  const covered = [...covers].filter(([, c]) => c.length);
+  if (covered.length) {
+    const list = covered.map(([i, c]) => ({ index: i, text: conds[i].text, top: c[0].top }));
     const by = (t) => `${t.tag}${t.label ? ` (${t.label})` : ''}`;
     throw new SfUiError('TEXT_COVERED', list.map((c) => `"${c.text}" is on the page but covered by ${by(c.top)}`).join('; '), { reason: 'covered', covered: list, ...(any && { conditions: conds, toasts: raised(page) }), snapshot: await snapshot(scope) });
   }

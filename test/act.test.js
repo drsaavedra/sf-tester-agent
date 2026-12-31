@@ -3086,6 +3086,18 @@ test('a wait whose reads of the page all time out ends at its time limit, no org
   }
 });
 
+// No org: the second poll's first copy answers after the time limit, so the other one is not read.
+test('a wait whose last poll is cut keeps what the polls before it saw, no org', { timeout: 30_000 }, async () => {
+  const wait = async (whole) => {
+    let reads = 0;
+    const evaluate = async () => { if ((reads += 1) > whole) await new Promise((r) => { setTimeout(r, 700); }); return { covered: [], checked: 0, drawn: true, clipped: true }; };
+    const scope = { page: () => ({ context: () => ({}), evaluate: async () => 1 }), ariaSnapshot: async () => '', ...copiesOf({ count: async () => 2, nth: () => ({ evaluate }) }) };
+    return act.waitFor(scope, { text: 'x', timeout: 600 }).then((r) => r.coverUnchecked, (e) => e.code);
+  };
+  assert.equal(await wait(2), 'TIMEOUT', 'both copies were hidden on the poll before');
+  assert.equal(await wait(0), true, 'control: no poll read them all');
+});
+
 // No org: one read of the text that a busy page answers too late is asked again, on the same poll.
 test('a wait asks again when one read of the page times out, no org', { timeout: 30_000 }, async () => {
   let reads = 0;
