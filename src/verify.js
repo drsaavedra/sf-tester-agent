@@ -21,9 +21,11 @@ const { under, within } = require('./select');
 const SUITE = 'sf-tester verify';
 const USAGE = 'usage: sf-tester verify --org <alias> --checks <file> [--since <git-ref> | --items <file>] [--only <regex>] [--plan | --matrix] [--cascade] [--junit <out.xml>]';
 // The item types a check can cover: rules and fields are tried by saving records, layouts and pages are read.
-const SUPPORTED = new Set(['validationRules', 'fields', 'layouts', 'flexipages', 'classes', 'permissionsets', 'lwc', 'customPermissions', 'flows', 'sharingRules', 'objects']);
+const SUPPORTED = new Set(['validationRules', 'fields', 'layouts', 'flexipages', 'classes', 'permissionsets', 'lwc', 'customPermissions', 'flows', 'sharingRules', 'objects', 'permissionsetgroups', 'mutingpermissionsets', 'profiles', 'restrictionRules', 'recordTypes']);
+// What a persona is made of: each kind that reads a persona's grants can cover these.
+const PERSONA = ['permissionsets', 'permissionsetgroups', 'mutingpermissionsets', 'profiles'];
 // The types each kind can test: a check covering a type it cannot test would make that change's gap look covered.
-const COVERS = { record: ['fields', 'validationRules'], pageRequired: ['layouts', 'flexipages', 'fields', 'permissionsets'], classAccess: ['classes', 'permissionsets', 'lwc'], apex: ['classes'], flow: ['flows', 'classes'], componentVisible: ['flexipages', 'permissionsets'], grants: ['permissionsets', 'fields', 'customPermissions'], recordAccess: ['sharingRules', 'objects'], flowAccess: ['flows', 'permissionsets', 'fields'] };
+const COVERS = { record: ['fields', 'validationRules'], pageRequired: ['layouts', 'flexipages', 'fields', 'recordTypes', ...PERSONA], classAccess: ['classes', ...PERSONA, 'lwc'], apex: ['classes'], flow: ['flows', 'classes'], componentVisible: ['flexipages', 'recordTypes', ...PERSONA], grants: [...PERSONA, 'fields', 'customPermissions'], recordAccess: ['sharingRules', 'objects', 'restrictionRules'], flowAccess: ['flows', ...PERSONA, 'fields'] };
 const KINDS_OF = Object.keys(COVERS);
 // An act asserts nothing and starts no test: the code writes the asserts from expect.
 // Judged on the act with its comments and string literals gone, so a string 'test.key' or a field wrapper.test is fine.
@@ -87,10 +89,10 @@ function itemOf(file, proj) {
   if (key.startsWith('lwc/') && rel.split('/').length < 3) return { key, file, type: 'lwcFile', rel };
   return { key, file, type: keyType(key), rel };
 }
-// An item key's type: its first folder, or a rule or field under objects/.
+// An item key's type: its first folder, or a rule, field or record type under objects/.
 // Two names are one with the project namespace stripped and the case ignored; a missing name matches nothing.
 const sameName = (ns, a, b, o) => (a == null || b == null ? false : ownName(ns, a, o).toLowerCase() === ownName(ns, b, o).toLowerCase());
-const keyType = (key) => { const [type, , sub] = key.split('/'); return type === 'objects' ? (sub === 'validationRules' || sub === 'fields' ? sub : 'objects') : type; };
+const keyType = (key) => { const [type, , sub] = key.split('/'); return type === 'objects' ? (['validationRules', 'fields', 'recordTypes'].includes(sub) ? sub : 'objects') : type; };
 
 // A whole number past 2^53 is rounded by JSON.parse before Apex sees it.
 const unsafeInt = (v) => (typeof v === 'number' ? Number.isInteger(v) && !Number.isSafeInteger(v) : v && typeof v === 'object' && Object.values(v).some(unsafeInt));
@@ -304,6 +306,12 @@ function badChecks(file, proj = null, mapped = true) {
   return bad;
 }
 
+// What a persona holds that only the org can say, by cover type.
+const UNKNOWN_IN_PLAN = { permissionsets: 'a member of a permission set group the persona names', mutingpermissionsets: 'a muting set of a group the persona names', profiles: 'the file name of a standard profile' };
+// The changed items a check covers but answers from the org's copy of, as no run reads or carries their branch file.
+// A muting set is one only under runAs, where its group and member sets are carried and it is not.
+const fromOrg = (c, items) => (c.keys ?? []).filter((k) => items.has(k) && (['profiles', 'restrictionRules'].includes(keyType(k)) || (keyType(k) === 'mutingpermissionsets' && runnerFor(c) === RUNNERS.record)));
+
 // What the diff changed: item keys of the supported types, the rest by type, and the files behind each key.
 function changes(files, proj, covers = new Set()) {
   const items = new Map();
@@ -322,7 +330,7 @@ function changes(files, proj, covers = new Set()) {
   for (const [key, v] of items) {
     // A custom permission is an item only where a check's gate scan reaches it.
     if (key.startsWith('customPermissions/') && !covers.has(key)) { items.delete(key); other.add(key); continue; }
-    // A sharing rule or object file (a list view, a record type too) is an item only where a recordAccess check reads it.
+    // A sharing rule or object file (a list view too) is an item only where a recordAccess check reads it.
     if (['sharingRules', 'objects'].includes(keyType(key)) && !covers.has(key)) { items.delete(key); other.add(key); continue; }
     if (!key.startsWith('lwc/') && !key.startsWith('classes/')) continue;
     // Gone: a bundle no package directory holds with a .js, .ts or .html file, a class with no .cls of its name anywhere (a move into a subfolder is not a deletion).
@@ -343,6 +351,8 @@ const reads = (c, k, proj) => {
   const same = (a, b, o) => sameName(proj.namespace, a, b, o);
   const [, obj, , fld] = k.split('/');
   const type = keyType(k);
+  // A restriction rule is read by its object, which only its file names: one the branch deletes stays covered and fails as deleted.
+  if (type === 'restrictionRules') { const on = targetOf(branchFile(proj, ruleFile(obj))); return on == null || same(on, c.object, { object: true }); }
   // A recordAccess check reads its own object's sharing rules and object file only.
   if (c.kind === 'recordAccess') return same(obj, c.object, { object: true });
   // A grants check reads its own field (an object check none) and its own custom permission: the grant only, not what the field does.
@@ -357,6 +367,11 @@ const reads = (c, k, proj) => {
     if (firstOf(xml, 'status') !== 'Active') return false; // a non-Active flow reads no data (no status deploys as Draft)
     return dataElements(xml).some(([, b]) => same(firstOf(b, 'object') ?? '', obj, { object: true }) && Object.values(elementFields(b)).flat().some((x) => same(x, fld, { object: true })));
   }
+  if (type === 'recordTypes') return same(obj, c.object, { object: true }) && same(fld, c.recordType);
+  // The persona's own profile by its file name, which is its label or (c.profileName) the org's name for a standard one.
+  if (type === 'profiles') return [c.persona.profile, c.profileName].some((n) => n != null && fileNamed(obj, n));
+  if (type === 'permissionsetgroups') return c.persona.permissionSets.some((n) => same(obj, n));
+  if (type === 'mutingpermissionsets') return (c.mutes ?? []).some((n) => same(obj, n));
   // A member of a group the persona names counts too: personaGrants reads its branch file.
   if (type === 'permissionsets') return [...c.persona.permissionSets, ...(c.members ?? [])].some((n) => same(obj, n));
   // A page check reads its own FlexiPage only, and a pageRequired check with one reads no layout.
@@ -813,7 +828,7 @@ async function runRecords(checks, { s, api, proj, sf, org, since, items, live = 
     }
     const classes = [...carry.live, ...carry.tests].flatMap((n) => ['.cls', '.cls-meta.xml']
       .map((ext) => [classFile(proj, n, ext), ext]).filter(([f]) => f).map(([f, ext]) => ({ file: path.relative(proj.root, f), rel: `classes/${n}${ext}` })));
-    // Under since, every changed file's key: a group file is not a SUPPORTED item, so items alone would drop it.
+    // Under since, only a changed set or group file goes in.
     const sets = await personaSets(run, proj, { since, changed: new Set(files.map((x) => itemOf(x, proj)?.key)) }, queryOf(s, api, signal));
     for (const c of checks) {
       const lost = c.kind === 'grants' ? c.persona.permissionSets.filter((n) => sets.missed.has(n)) : [];
@@ -1011,6 +1026,10 @@ const objectFile = (n) => `objects/${n}/${n}.object-meta.xml`;
 const setFile = (n) => `permissionsets/${n}.permissionset-meta.xml`;
 const muteFile = (n) => `mutingpermissionsets/${n}.mutingpermissionset-meta.xml`;
 const groupFile = (n) => `permissionsetgroups/${n}.permissionsetgroup-meta.xml`;
+const ruleFile = (n) => `restrictionRules/${n}.rule-meta.xml`;
+const targetOf = (xml) => (xml == null ? null : unxml(xml.match(/<targetEntity>([^<]*)<\/targetEntity>/)?.[1] ?? '').trim());
+// A file name and a metadata name are one in any case, with the characters Salesforce escapes in a file name (%28) read back.
+const fileNamed = (a, b) => { const plain = (n) => { try { return decodeURIComponent(n); } catch { return n; } }; return plain(a).toLowerCase() === plain(b).toLowerCase(); };
 // A set or group file that needs session activation; a session group's own org set says so too (Type Session, measured).
 const sessionFile = (xml) => /<hasActivationRequired>true<\/hasActivationRequired>/.test(xml);
 // A group component's PermissionSet as ns__Name, or Name.
@@ -1034,13 +1053,24 @@ async function didYouMean(rest, name) {
 const queryOf = (s, api, signal) => require('./validity').queryPaged(s, undefined, s.apiVersion, '/query', signal, api);
 const toolingOf = (s, api, signal) => require('./validity').queryPaged(s, undefined, s.apiVersion, '/tooling/query', signal, api);
 
-// c.members: the sets in the groups c's persona names, asked only for a set key no persona name matches.
-// A name with a branch set file is a set; a group's members are groupOf's, the org's in one component query first.
-async function groupMembers(checks, proj, rest) {
-  const want = checks.filter((c) => c.covers.some((k) => keyType(k) === 'permissionsets' && !c.persona.permissionSets.some((n) => sameName(proj.namespace, k.split('/')[1], n))));
+// What only the org can say a persona holds, asked for a changed cover key no persona name matches: c.members and c.mutes of
+// its groups (a name with a branch set file is no group), and c.profileName, the org's name for its profile (Admin).
+async function personaParts(checks, proj, changed, rest, tooling) {
+  const covers = (c, type) => c.covers.some((k) => keyType(k) === type && changed.has(k) && !reads(c, k, proj));
+  const [inGroups, muted, profiled] = ['permissionsets', 'mutingpermissionsets', 'profiles'].map((type) => checks.filter((c) => covers(c, type)));
   const names = (c) => c.persona.permissionSets.filter((n) => !ownFile(proj, setFile, n));
-  await componentRows([...new Set(want.flatMap(names).filter((n) => ownFile(proj, groupFile, n) == null))], proj, rest);
-  for (const c of want) c.members = (await Promise.all(names(c).map(async (n) => ((await groupNames(n, proj, rest))?.members ?? []).map((m) => m.name)))).flat();
+  const grouped = [...new Set([...inGroups, ...muted])];
+  await componentRows([...new Set(grouped.flatMap(names).filter((n) => ownFile(proj, groupFile, n) == null))], proj, rest);
+  const inAll = async (c, of) => (await Promise.all(names(c).map(async (n) => { const g = await groupNames(n, proj, rest); return g ? of(g) : []; }))).flat().map((m) => m.name);
+  for (const c of inGroups) c.members = await inAll(c, (g) => g.members);
+  for (const c of muted) c.mutes = await inAll(c, (g) => g.mutes ?? orgMutes(g.muteIds, rest));
+  const asked = new Map();
+  for (const c of profiled) {
+    const label = c.persona.profile;
+    if (!asked.has(label)) asked.set(label, (await tooling(`SELECT FullName FROM Profile WHERE Name = '${sq(label)}' LIMIT 1`))[0]?.FullName);
+    c.profileName = asked.get(label);
+  }
+  return [...new Set([...grouped, ...profiled])];
 }
 
 // Each group name's PermissionSetGroupComponent rows, under nsRule's name rule with the unprefixed group first: one query for
@@ -1087,6 +1117,8 @@ async function groupNames(full, proj, rest) {
   const muteIds = rows.map((r) => r.PermissionSetId).filter((x) => x.startsWith('0QM'));
   return { file: false, muteIds, members: rows.filter((r) => !muteIds.includes(r.PermissionSetId)).map((r) => ({ name: memberName(r.PermissionSet), id: r.PermissionSetId })) };
 }
+// The org's muting sets by id, with their names.
+const orgMutes = async (ids, rest) => (ids.length ? (await rest(`SELECT Id, DeveloperName FROM MutingPermissionSet WHERE Id IN (${inList(ids)})`)).map((m) => ({ name: m.DeveloperName, id: m.Id })) : []);
 async function readGroup(full, proj, rest) {
   const g = await groupNames(full, proj, rest);
   if (!g) return null;
@@ -1100,7 +1132,7 @@ async function readGroup(full, proj, rest) {
       members: await Promise.all(g.members.map((m) => one(m, setFile, (x) => setQuery(x, proj)))),
       mutes: await Promise.all(g.mutes.map((m) => one(m, muteFile, (x) => `SELECT Id FROM MutingPermissionSet WHERE DeveloperName = '${sq(x)}' LIMIT 1`))) };
   }
-  const mutes = g.muteIds.length ? (await rest(`SELECT Id, DeveloperName FROM MutingPermissionSet WHERE Id IN (${inList(g.muteIds)})`)).map((m) => ({ name: m.DeveloperName, id: m.Id, xml: ownFile(proj, muteFile, m.DeveloperName) })) : [];
+  const mutes = (await orgMutes(g.muteIds, rest)).map((m) => ({ ...m, xml: ownFile(proj, muteFile, m.name) }));
   return { file: false, mutes, members: g.members.map((m) => ({ ...m, xml: ownFile(proj, setFile, m.name) })) };
 }
 
@@ -2149,7 +2181,7 @@ async function recordAccessCheck(c, ctx) {
   const { s, api, sleep = nap, now = () => performance.now() } = ctx;
   // A covered sharing change the diff makes and the org lacks: its answer is about the old sharing (Dave 2026-12-02).
   const differ = [];
-  for (const k of (c.keys ?? []).filter((x) => ctx.items?.has(x))) differ.push(await sharingOf(k, ctx));
+  for (const k of (c.keys ?? []).filter((x) => ctx.items?.has(x) && ['sharingRules', 'objects'].includes(keyType(x)))) differ.push(await sharingOf(k, ctx));
   if (differ.some(Boolean)) throw new Error(differ.filter(Boolean).join('; '));
   const rest = queryOf(s, api);
   // A namespaced org's SOQL knows only the prefixed names the describe gives; an object neither form finds fails the query as before.
@@ -2428,16 +2460,14 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
       warn(`${String(e.stderr).trim() || e.message}\n${USAGE}`);
       return 2;
     }
-    // Group members are asked of the org only for a check covering a changed permission set, so an unrelated check's group costs nothing.
+    // The org is asked what a persona holds only for a check covering such a change, so an unrelated check's group costs nothing.
     if (s) {
       const changedKeys = new Set(files.map((f) => itemOf(f, proj)?.key).filter(Boolean));
-      const need = file.checks.filter((c) => c.covers.some((k) => keyType(k) === 'permissionsets' && changedKeys.has(k)));
-      try { await groupMembers(need, proj, queryOf(s, api)); } catch (e) {
+      try { keysOf(await personaParts(file.checks, proj, changedKeys, queryOf(s, api), toolingOf(s, api))); } catch (e) {
         if (e.code !== 'API_ERROR') throw e;
         warn(`${a.org} could not be read: ${e.message}`);
         return 2;
       }
-      keysOf(need);
     }
     ({ items, other, gone, live } = changes(files, proj, new Set(file.checks.flatMap((c) => [...c.keys, ...c.selects]))));
     log(`since ${a.since}, ${files.length} files changed`);
@@ -2483,7 +2513,7 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
   if (a.plan) {
     for (const k of items.keys()) log(`${k} ${covering(k).length ? covering(k).map((c) => c.id).join(', ') : 'UNCOVERED'}`);
     // A cover key the check does not read is dropped: named here, as the author meant it to count.
-    for (const c of file.checks.filter((x) => !only || only.test(x.id))) for (const k of c.covers.filter((x) => !c.keys.includes(x))) log(`NOTE ${c.id}: covers ${k}, which it does not read, so it covers nothing${keyType(k) === 'permissionsets' ? ' (--plan reads no org, so a member of a permission set group the persona names is not known)' : ''}`);
+    for (const c of file.checks.filter((x) => !only || only.test(x.id))) for (const k of c.covers.filter((x) => !c.keys.includes(x))) log(`NOTE ${c.id}: covers ${k}, which it does not read, so it covers nothing${UNKNOWN_IN_PLAN[keyType(k)] ? ` (--plan reads no org, so ${UNKNOWN_IN_PLAN[keyType(k)]} is not known)` : ''}`);
     // A classless check whose bundles import no Apex is an ERROR at run time, unless it covers a deleted item and FAILs as that; the plan says so, exit 0.
     for (const c of selected) if (c.kind === 'classAccess' && c.class == null && !c.covers.some((k) => gone.has(k)) && !c.covers.some((k) => k.startsWith('lwc/') && apexImports(proj, k).length)) log(`NOTE ${c.id}: no covered lwc bundle imports Apex on the branch, so it will be an ERROR at run time`);
     const ran = [...selected.map((c) => c.id), ...runnable.flatMap((c) => accessChecks(c, proj, runnable)).map((g) => `${g.id} ${g.class}`)];
@@ -2534,7 +2564,10 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
     if (!group.length) continue;
     for (const r of await runner(group, { s, api, proj, sf: sf || execSf, org: a.org, since: a.since, items, live, files, signal, unrun, time, sleep, now, soap, cascade: a.cascade ? { post: soap, sleep } : undefined })) {
       r.id = `${r.check}/${r.name}`;
-      if (!r.aside) r.requirement = group.find((c) => c.id === r.check).requirement;
+      const asker = r.aside ? null : group.find((c) => c.id === r.check);
+      if (asker) r.requirement = asker.requirement;
+      const old = asker && a.since && r.status !== 'error' ? fromOrg(asker, items) : [];
+      if (old.length) r.detail = [r.detail, `${old.join(', ')} changed, and this answer is from the org's copy, before the deploy`].filter(Boolean).join('; ');
       results.push(r);
       log(fmt(r));
       if (r.cascade) log(`  RAN ${r.cascade}`);

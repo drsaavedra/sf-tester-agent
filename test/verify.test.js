@@ -2267,7 +2267,7 @@ test('grants BAD_CHECK: expect needs one or more of read, create, edit, delete, 
   assert.match(bad(grants('a', { toString: true })), /^a: expect.toString: a grants check asks/);
   assert.match(bad(grants('a', { edit: 'yes' })), /^a: expect.edit must be true or false/);
   assert.equal(bad(grants('a', { read: true }, { covers: [F_X, 'customPermissions/P'] })), undefined, 'a field and a custom permission are covers');
-  assert.match(bad(grants('a', { read: true }, { covers: ['classes/C'] })), /^a: a grants check cannot cover classes\/C; it covers permissionsets, fields, customPermissions/);
+  assert.match(bad(grants('a', { read: true }, { covers: ['classes/C'] })), /^a: a grants check cannot cover classes\/C; it covers permissionsets, permissionsetgroups, mutingpermissionsets, profiles, fields, customPermissions/);
   assert.match(bad(grants('a', { read: true }, { object: undefined })), /^a: no object/);
 });
 
@@ -3808,6 +3808,119 @@ test('an apex case name with a slash is BAD_CHECK, so a result id cannot match a
 const GATED = fs.readFileSync(path.join(__dirname, 'fixture', D, 'flexipages', 'SfUi_Dyn_Gated_Page.flexipage-meta.xml'), 'utf8');
 const vis = (id, extra = {}) => ({ id, kind: 'componentVisible', requirement: `req ${id}`, covers: ['flexipages/SfUi_Dyn_Gated_Page'], persona: { profile: 'Standard Platform User', permissionSets: ['SfUi_Probe'] }, object: 'SfUiDyn__c', flexiPage: 'SfUi_Dyn_Gated_Page', component: 'c:sfUiMore', app: 'SfUi_App',
   cases: [{ name: 'shown', record: { Level__c: 'High', Note__c: 'open' }, expect: { visible: true } }, { name: 'hidden', record: { Level__c: 'Low', Note__c: 'open' }, expect: { visible: false } }], ...extra });
+// A changed file of the five types a persona or a page is made of, its item key and its path.
+const ACCESS_FILE = { 'profiles/P': 'profile', 'permissionsetgroups/Grp': 'permissionsetgroup', 'mutingpermissionsets/Mute': 'mutingpermissionset', 'restrictionRules/R': 'rule', 'objects/SfUiDyn__c/recordTypes/T': 'recordType' };
+const accessPath = (key, ext) => `${D}${key}.${ext ?? ACCESS_FILE[key]}-meta.xml`;
+
+test('a changed profile, group, muting set, restriction rule or record type no check covers is UNCOVERED, red', { timeout: 30_000 }, async (t) => {
+  const p = project(t, [grants('g', { read: true })]);
+  const since = (key, ext) => run(['verify', '--org', 'o', '--checks', p.file, '--since', 'main'], { git: gitOf([accessPath(key, ext)]), api: org().api });
+  for (const key of Object.keys(ACCESS_FILE)) {
+    touch(p.dir, [accessPath(key)]);
+    const r = await since(key);
+    assert.deepEqual([r.code, r.out.includes(`UNCOVERED ${key}`), r.out.at(-1)], [1, true, 'changed 1, covered 0, uncovered 1, ran 0, passed 0, failed 0'], `${key}: ${r.out.join('\n')}`);
+  }
+  // Control: another file under an object stays a note.
+  const view = await since('objects/SfUiDyn__c/listViews/All', 'listView');
+  assert.deepEqual([view.code, view.out.includes('not checkable yet: objects/SfUiDyn__c/listViews/All')], [0, true], view.out.join('\n'));
+});
+
+test('a check covers a changed profile, group, restriction rule or record type only when it reads it', { timeout: 30_000 }, async (t) => {
+  const rule = (on) => `<RestrictionRule><targetEntity>${on}</targetEntity></RestrictionRule>`;
+  const inGroup = { persona: { profile: 'Sales (EU)', permissionSets: ['Grp'] } };
+  for (const [check, key, reads, text] of [
+    [grants('c', { read: true }, { ...inGroup, covers: ['profiles/sales %28EU%29'] }), 'profiles/sales %28EU%29', true],
+    [grants('c', { read: true }, { ...inGroup, covers: ['profiles/Sales'] }), 'profiles/Sales', false],
+    [grants('c', { read: true }, { ...inGroup, covers: ['permissionsetgroups/Grp'] }), 'permissionsetgroups/Grp', true],
+    [grants('c', { read: true }, { ...inGroup, covers: ['permissionsetgroups/Other'] }), 'permissionsetgroups/Other', false],
+    [ra('c', { read: true }, { covers: ['restrictionRules/R'] }), 'restrictionRules/R', true, rule('SfUiPrivate__c')],
+    [ra('c', { read: true }, { covers: ['restrictionRules/R'] }), 'restrictionRules/R', false, rule('Task')],
+    [vis('c', { recordType: 'T', covers: ['objects/SfUiDyn__c/recordTypes/T'] }), 'objects/SfUiDyn__c/recordTypes/T', true],
+    [vis('c', { recordType: 'T', covers: ['objects/SfUiDyn__c/recordTypes/U'] }), 'objects/SfUiDyn__c/recordTypes/U', false],
+    [vis('c', { recordType: 'T', covers: ['objects/Account/recordTypes/T'] }), 'objects/Account/recordTypes/T', false],
+    [vis('c', { covers: ['objects/SfUiDyn__c/recordTypes/T'] }), 'objects/SfUiDyn__c/recordTypes/T', false],
+  ]) {
+    const p = project(t, [check]);
+    const ext = { profiles: 'profile', permissionsetgroups: 'permissionsetgroup', restrictionRules: 'rule', objects: 'recordType' }[key.split('/')[0]];
+    put(p, `${key}.${ext}-meta.xml`, text ?? '<x/>');
+    const r = await run(['verify', '--plan', '--checks', p.file, '--since', 'main'], { git: gitOf([accessPath(key, ext)]) });
+    assert.ok(r.out.includes(`${key} ${reads ? 'c' : 'UNCOVERED'}`), `${key} ${reads}: ${r.out.join('\n')}`);
+    assert.equal(r.out.some((l) => l.startsWith(`NOTE c: covers ${key}, which it does not read`)), !reads, r.out.join('\n'));
+  }
+  // A deleted rule names no object any more: the check that covers it fails, as for any deleted item.
+  const gone = project(t, [ra('c', { read: true }, { covers: ['restrictionRules/R'] })]);
+  const r = await run(['verify', '--org', 'o', '--checks', gone.file, '--since', 'main'], { git: gitOf([accessPath('restrictionRules/R')]), api: org().api });
+  assert.ok(r.out.some((l) => l.startsWith('FAIL c restrictionRules/R deleted on the branch')), r.out.join('\n'));
+  const bad = (c) => verify.badChecks({ checks: [c] })[0];
+  assert.match(bad(grants('c', { read: true }, { covers: ['restrictionRules/R'] })), /a grants check cannot cover restrictionRules\/R/);
+  assert.match(bad(ra('c', { read: true }, { covers: ['profiles/P'] })), /a recordAccess check cannot cover profiles\/P/);
+  assert.match(bad(vis('c', { covers: ['objects/SfUiDyn__c/recordTypes'] })), /must end in the name of an item/);
+  const holds = ['permissionsets/S', 'permissionsetgroups/Grp', 'mutingpermissionsets/Mute', 'profiles/P'];
+  const flowAccess = { id: 'c', kind: 'flowAccess', persona: { profile: 'P' }, flow: 'F', expect: { run: true } };
+  for (const c of [grants('c', { read: true }), klass('c'), vis('c'), page('c', []), flowAccess]) for (const k of holds) assert.equal(bad({ ...c, covers: c.kind === 'flowAccess' ? ['flows/F', k] : [k] }), undefined, `${c.kind} ${k}`);
+  assert.equal(bad(page('c', ['objects/SfUiTyped__c/recordTypes/Beta_Type'])), undefined);
+});
+
+test('the org names a standard profile\'s file and an org group\'s muting set, so a check of that persona covers their change; --plan says it cannot know', { timeout: 30_000 }, async (t) => {
+  const covered = async (check, key, o, files = {}) => {
+    const p = project(t, [check]);
+    put(p, `${key}.${key.startsWith('profiles') ? 'profile' : 'mutingpermissionset'}-meta.xml`, '<x/>');
+    for (const [rel, text] of Object.entries(files)) put(p, rel, text);
+    const git = gitOf([accessPath(key, key.startsWith('profiles') ? 'profile' : 'mutingpermissionset')]);
+    const r = await run(['verify', '--org', 'o', '--checks', p.file, '--since', 'main'], { git, api: o.api });
+    const plan = await run(['verify', '--plan', '--checks', p.file, '--since', 'main'], { git });
+    return { yes: /^changed 1, covered 1, uncovered 0, /.test(r.out.at(-1)), no: /^changed 1, covered 0, uncovered 1, /.test(r.out.at(-1)), note: plan.out.find((l) => l.startsWith('NOTE c: covers')), out: r.out.join('\n') };
+  };
+  const byProfile = grants('c', { read: true }, { covers: ['profiles/Admin'] });
+  const admin = await covered(byProfile, 'profiles/Admin', org({ profileFullName: 'Admin' }));
+  assert.ok(admin.yes, admin.out);
+  assert.match(admin.note, /which it does not read, so it covers nothing \(--plan reads no org, so the file name of a standard profile is not known\)$/);
+  assert.equal((await covered(byProfile, 'profiles/Admin', org({ profileFullName: 'Standard' }))).no, true, 'control: another profile');
+  const muted = grants('c', { read: true }, { persona: { profile: 'Standard Platform User', permissionSets: ['Grp'] }, covers: ['mutingpermissionsets/Mute'] });
+  const viaOrg = await covered(muted, 'mutingpermissionsets/Mute', org({ groupSet: true, members: [['Grp', 'S'], ['Grp', null]] }));
+  assert.ok(viaOrg.yes, viaOrg.out);
+  assert.match(viaOrg.note, /so a muting set of a group the persona names is not known\)$/);
+  const viaFile = await covered(muted, 'mutingpermissionsets/Mute', org(), { 'permissionsetgroups/Grp.permissionsetgroup-meta.xml': GROUP_FILE(['S'], ['Mute']) });
+  assert.ok(viaFile.yes, viaFile.out);
+  assert.equal((await covered(muted, 'mutingpermissionsets/Mute', org({ groupSet: true, members: [['Grp', 'S'], ['Grp', null, 'Other']] }))).no, true, 'control: the group holds another muting set');
+});
+
+test('an answer from the org\'s copy of a changed profile, restriction rule or muting set says so; one from the branch file does not', { timeout: 30_000 }, async (t) => {
+  const OLD = (k) => `${k} changed, and this answer is from the org's copy, before the deploy`;
+  const line = (r) => r.out.find((l) => /^(PASS|FAIL|NEEDS BROWSER|ERROR) c /.test(l)) ?? r.out.join('\n');
+  // recordAccess: the rule's change is no sharing file, so nothing is compared (soap would fail the test).
+  const ruled = project(t, [ra('c', { read: true }, { covers: ['restrictionRules/R'] })]);
+  put(ruled, 'restrictionRules/R.rule-meta.xml', '<RestrictionRule><targetEntity>SfUiPrivate__c</targetEntity></RestrictionRule>');
+  const soap = async () => assert.fail('a restriction rule is not compared as sharing');
+  const rule = await run(['verify', '--org', 'x', '--checks', ruled.file, '--since', 'main'], { api: org({ access: [URA(true)] }).api, soap, git: gitOf([accessPath('restrictionRules/R')]) });
+  assert.match(line(rule), /^PASS c /, rule.out.join('\n'));
+  assert.ok(line(rule).includes(OLD('restrictionRules/R')), line(rule));
+  // Control: a page map's items are no change, so no line speaks of one.
+  const map = path.join(ruled.dir, 'map.json');
+  fs.writeFileSync(map, JSON.stringify(['restrictionRules/R']));
+  const mapped = await run(['verify', '--org', 'x', '--checks', ruled.file, '--items', map], { api: org({ access: [URA(true)] }).api });
+  assert.match(line(mapped), /^PASS c /, mapped.out.join('\n'));
+  assert.ok(!line(mapped).includes('before the deploy'), line(mapped));
+  // classAccess reads the muting set's branch file, and the profile's grants from the org.
+  const MUTE = 'mutingpermissionsets/Mute';
+  const p = project(t, [klass('c', { persona: { profile: 'P', permissionSets: ['Grp'] }, covers: ['profiles/P', MUTE] })]);
+  touch(p.dir, [accessPath('profiles/P'), accessPath(MUTE)]);
+  const o = org({ apexClass: CLS, groupSet: true, members: [['Grp', 'S'], ['Grp', null]], grantedBy: ['0PSm0', '0PSprofile'] });
+  const read = await run(['verify', '--org', 'x', '--checks', p.file, '--since', 'main'], { api: o.api, git: gitOf([accessPath('profiles/P'), accessPath(MUTE)]) });
+  assert.match(line(read), /^PASS c /, read.out.join('\n'));
+  assert.ok(line(read).includes(`; ${OLD('profiles/P')}`), line(read));
+  // runAs takes the group's carried sets, and the org's muting set.
+  const ranAs = selecting(t, { checks: [grants('c', { read: true }, { persona: { profile: 'P', permissionSets: ['Grp'] }, covers: [MUTE] })], answers: [OK_ENVELOPE, REPORT_OF(['c0_0'], {})] });
+  touch(ranAs.dir, [accessPath(MUTE)]);
+  const as = await run(['verify', '--org', 'x', '--checks', ranAs.file, '--since', 'main'], { api: o.api, sf: ranAs.sf, git: gitOf([accessPath(MUTE)]) });
+  assert.match(line(as), /^PASS c /, as.out.join('\n'));
+  assert.ok(line(as).includes(OLD(MUTE)), line(as));
+  // An ERROR is no answer, so it does not say where one came from.
+  const none = await run(['verify', '--org', 'x', '--checks', ranAs.file, '--since', 'main'], { api: o.api, git: gitOf([accessPath(MUTE)]) });
+  assert.match(line(none), /^ERROR c /, none.out.join('\n'));
+  assert.ok(!line(none).includes('before the deploy'), line(none));
+});
+
 test('a FlexiPage, a layout or a class key the check does not read covers nothing: --plan names it UNCOVERED', { timeout: 30_000 }, async (t) => {
   const fp = (n) => `flexipages/${n}`;
   const p = project(t, [vis('v', { covers: [fp('SfUi_Dyn_Gated_Page'), fp('Other_Page')] }),
@@ -5265,7 +5378,7 @@ test('flowAccess BAD_CHECK: flow, covers flows/<flow> and expect.run are require
   assert.match(bad(fa('a', { expect: {} })), /^a: expect.run must be true or false/);
   assert.match(bad(fa('a', { expect: { run: 'yes' } })), /^a: expect.run must be true or false/);
   assert.match(bad(fa('a', { covers: ['permissionsets/SfUi_Probe'] })), new RegExp(`^a: covers must include flows/${FA}`));
-  assert.match(bad(fa('a', { covers: [`flows/${FA}`, 'classes/C'] })), /^a: a flowAccess check cannot cover classes\/C; it covers flows, permissionsets, fields/);
+  assert.match(bad(fa('a', { covers: [`flows/${FA}`, 'classes/C'] })), /^a: a flowAccess check cannot cover classes\/C; it covers flows, permissionsets, permissionsetgroups, mutingpermissionsets, profiles, fields/);
   assert.match(bad(fa('a', { flow: 'ns__F', covers: ['flows/ns__F'] })), /^a: flow must be the API name without a namespace/);
   assert.match(bad(fa('a', { persona: { permissionSets: [] } })), /^a: no persona.profile/);
 });
