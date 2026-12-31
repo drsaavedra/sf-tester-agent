@@ -3592,6 +3592,14 @@ test('recordAccess: a yes under an active restriction rule on the object is NEED
   assert.match(notWanted.out[0], /^NEEDS BROWSER ra .*read true in UserRecordAccess/);
 });
 
+test('recordAccess: under a restriction rule the line names the UI API read for every verb, as the rule hides the whole record', { timeout: 30_000 }, async (t) => {
+  for (const [verb, action] of Object.entries({ edit: 'Edit', delete: 'Delete', transfer: 'Change Owner', share: 'Sharing' })) {
+    const yes = { HasReadAccess: true, HasEditAccess: true, HasDeleteAccess: true, HasTransferAccess: true, HasAllAccess: true };
+    const r = await gora(project(t, [ra('ra', { [verb]: true })]), org({ access: [yes], rules: [RRULE('SfUiPrivate__c')] }));
+    assert.ok(r.out[0].includes(`as user-005A@x, read /ui-api/records/a0T000000000000?layoutTypes=Full&modes=View with sf_api as=user after sf_login_as, and open the page only if that read cannot answer (403: no access at all; a record it shows answers read only); for ${verb}, open the record page after sf_login_as and look for its own ${action} action, which a layout can leave out, so a missing one alone is no answer (`), r.out[0]);
+  }
+});
+
 test('recordAccess: a yes for a user who holds a session-based set or group is NEEDS BROWSER naming it; a no of one the persona does not name stays a FAIL', { timeout: 30_000 }, async (t) => {
   const p = project(t, [ra('ra', { read: true })]);
   const o = org({ access: [URA(true)], sessions: ['SfUi_Sess'] });
@@ -3636,7 +3644,7 @@ test('recordAccess: the rule of a no reads no grant of the source, for each verb
     // The UI API read answers read alone, so any other verb names the page's own action.
     const action = { edit: 'Edit', delete: 'Delete', transfer: 'Change Owner', share: 'Sharing' }[verb];
     assert.equal(r.out[0].includes('/ui-api/records/'), !action, r.out[0]);
-    if (action) assert.ok(r.out[0].includes(`: as user-005A@x, for ${verb}, open the record page after sf_login_as and look for its own ${action} action; sf_login_as runs no`), r.out[0]);
+    if (action) assert.ok(r.out[0].includes(`: as user-005A@x, for ${verb}, open the record page after sf_login_as and look for its own ${action} action, which a layout can leave out, so a missing one alone is no answer; sf_login_as runs no`), r.out[0]);
     assert.ok(!o.asked.some((q) => /FROM ObjectPermissions|PermissionSetGroup\.Status/.test(q)), o.asked.join('\n'));
   }
 });
@@ -3645,7 +3653,7 @@ test('recordAccess: a session-based group has the name of the group in the line,
   const r = await gora(project(t, [raSess({ read: true, edit: true })]), sessOrg({ sessions: [['SfUi_Sess', 'Other_Set_Name']], access: [URA(true)] }));
   assert.match(r.out[0], /^NEEDS BROWSER ra .* holds SfUi_Sess, so read true may need that session; edit false in UserRecordAccess, which does not count the session-based SfUi_Sess until .*; session-based SfUi_Sess\) \(requirement/, r.out.join('\n'));
   assert.doesNotMatch(r.out[0], /Other_Set_Name/);
-  assert.match(r.out[0], /\(403: no access\); for edit, open the record page after sf_login_as and look for its own Edit action; /, 'both hints for both verbs');
+  assert.match(r.out[0], /\(403: no access\); for edit, open the record page after sf_login_as and look for its own Edit action, which a layout can leave out, so a missing one alone is no answer; /, 'both hints for both verbs');
 });
 
 test('recordAccess: the persona names a session-based set with the project namespace and case aside', { timeout: 30_000 }, async (t) => {

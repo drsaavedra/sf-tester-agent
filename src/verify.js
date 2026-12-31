@@ -2375,10 +2375,10 @@ async function recordAccessCheck(c, ctx) {
   const why = [open.verbs.length && `${open.verbs.join(', ')} true in UserRecordAccess, which ignores restriction rules`,
     wanted.length && `session-based source: valid only in the session that activates it: ${name} holds ${sources.join(', ')}, so ${wanted.join(', ')} true may need that session`,
     closed.length && `${closed.join(', ')} false in UserRecordAccess, which does not count the session-based ${named.join(', ')} until a session activates ${named.length > 1 ? 'them' : 'it'}`].filter(Boolean);
-  // The read answers read alone: a user who can see the record gets it with no edit.
+  // A restriction rule hides the whole record, so a 403 settles each verb; a user who can see the record gets it with no edit.
   const acts = hand.filter((v) => v !== 'read');
-  const look = [hand.includes('read') && `${asUser(`/ui-api/records/${found[0].Id}?layoutTypes=Full&modes=View`)} (403: no access)`,
-    acts.length && `for ${acts.join(', ')}, open the record page after sf_login_as and look for its own ${acts.map((v) => ACTION[v]).join(', ')} action`].filter(Boolean);
+  const look = [(hand.includes('read') || open.verbs.length) && `${asUser(`/ui-api/records/${found[0].Id}?layoutTypes=Full&modes=View`)} (403: no access${open.verbs.length && acts.length ? ' at all; a record it shows answers read only' : ''})`,
+    acts.length && `for ${acts.join(', ')}, open the record page after sf_login_as and look for its own ${acts.map((v) => ACTION[v]).join(', ')} action, which a layout can leave out, so a missing one alone is no answer`].filter(Boolean);
   if (!off.length && hand.length) return { check: c.id, name: base.name, detail, status: 'handoff', error: `${why.join('; ')}: as ${name}, ${look.join('; ')}${sources.length ? `; ${noFlow(sources)}` : ''}` };
   if (!off.length) return { ...base, status: 'pass' };
   return { ...base, status: 'fail', error: off.map((v) => `${v} is ${got[ACCESS[v]]}, the requirement says ${c.expect[v]}`).join('; ') };
