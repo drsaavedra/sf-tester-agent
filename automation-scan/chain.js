@@ -313,14 +313,16 @@ function chain(graph, { object, event, field, record }) {
   }
   let lastWriter = null;
   if (last) {
-    const mayNotRun = last.changeOnly || stale.has(head(last));
-    // A flow that may not run leaves the writer before it as the other candidate.
-    const tied = [...new Set((last.ambiguous != null ? writers.filter((w) => w.ambiguous === last.ambiguous) : mayNotRun ? known.slice(-2) : [last]).map(head))];
+    // A flow that may not run leaves the writers before it, with their ties, as candidates too, back to one that surely writes.
+    const mayNotRun = (e) => e.changeOnly || stale.has(head(e));
+    const ties = (e) => (e.ambiguous != null ? writers.filter((w) => w.ambiguous === e.ambiguous) : [e]);
+    const from = known.findLastIndex((e) => ties(e).some((w) => !mayNotRun(w) && (e === last || !w.possible)));
+    const tied = [...new Set(known.slice(Math.max(from, 0)).flatMap(ties).map(head))];
     // A writer with a callout on the write's path is itself unsure: if the callout fails it writes nothing. So is a possible one.
     const hiddenBy = [...new Set([...(last.afterCallout || last.possible ? [last.component] : []), ...(unsure(last) ? [last.guard] : []), ...later.filter((e) => e.component !== last.component).map((e) => e.component), ...blindSpots.filter((b) => b.afterLastWriter).map((b) => b.component)])];
-    const sure = tied.length === 1 && !mayNotRun && !hiddenBy.length;
+    const sure = tied.length === 1 && !mayNotRun(last) && !hiddenBy.length;
     lastWriter = {
-      component: sure ? last.component : null, candidates: tied.map((w) => w.component), stage: last.stage, at: last.at, via: last.via,
+      component: sure ? last.component : null, candidates: [...new Set(tied.map((w) => w.component))], stage: last.stage, at: last.at, via: last.via,
       confidence: sure ? last.confidence : 'ambiguous', ...(hiddenBy.length ? { hiddenBy } : {}),
     };
   }

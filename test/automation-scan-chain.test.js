@@ -1972,3 +1972,26 @@ test('a queued inner class runs its own job methods, not the @future calls of th
   assert.equal(run('System.enqueueJob(new H.W());', outer('later();'), 'after insert'), F, 'the inner class writes nothing');
   assert.equal(run('System.enqueueJob(new H.W());', outer('', 'later();'), 'after insert'), MAYBE, 'control: the inner class calls it');
 });
+
+test('the candidates go back from the last writer, through those that may not run, to the first that surely writes', () => {
+  const change = (name, order) => ({ ...flow(name, 'A__c', 'after', ['update'], order), entry: { formula: 'NOT(ISBLANK(One__c))', onChangeOnly: true } });
+  const ops = ['after update'];
+  const last = (nodes, edges = []) => {
+    const all = [flow('First', 'A__c', 'before', ['update']), trig('T', 'A__c', ops), ...nodes];
+    const g = { nodes: all, edges: [...edges, ...all.filter((n) => !edges.some((e) => e.from === n.id)).map((n) => writes(n.id, 'A__c.S__c', n.ops ? { ops } : {}))] };
+    const { component, candidates } = chain(g, { object: 'A__c', event: 'update', field: 'S__c' }).lastWriter;
+    return [component, candidates.sort()];
+  };
+  const T1 = 'ApexTrigger:T';
+  assert.deepEqual(last([]), [T1, [T1]], 'control: the trigger surely runs');
+  assert.deepEqual(last([change('B', 1)]), [null, [T1, 'Flow:B']]);
+  assert.deepEqual(last([change('B', 1), change('C', 2)]), [null, [T1, 'Flow:B', 'Flow:C']], 'two that may not run');
+  assert.deepEqual(last([change('B'), change('C')]), [null, [T1, 'Flow:B', 'Flow:C']], 'two that may not run, in no order');
+  assert.deepEqual(last([change('B', 1), change('C'), flow('D', 'A__c', 'after', ['update'])]), [null, ['Flow:C', 'Flow:D']], 'a tie with one that surely runs');
+  assert.deepEqual(last([change('B', 1), flow('D', 'A__c', 'after', ['update'], 2), change('E', 3)]), [null, ['Flow:D', 'Flow:E']], 'not past one that surely runs');
+  assert.deepEqual(last([change('B', 1)], [writes(T1, 'A__c.S__c', { ops, possible: true })]), [null, [T1, 'Flow:B', 'Flow:First']], 'through a possible write');
+  const around = [writes('Flow:B', 'A__c.S__c', { at: 1 }), dml('Flow:B', 'B__c', 'update', { at: 3 }), writes('Flow:B', 'A__c.S__c', { at: 5 })];
+  assert.deepEqual(last([change('B', 1)], around), [null, [T1, 'Flow:B']], 'a flow that writes before and after its own DML');
+  const twice = { nodes: [change('B', 1), trig('U', 'B__c', ops)], edges: [writes('Flow:B', 'A__c.S__c'), dml('Flow:B', 'B__c', 'update'), dml('ApexTrigger:U', 'A__c', 'update', { ops })] };
+  assert.deepEqual(chain(twice, { object: 'A__c', event: 'update', field: 'S__c' }).lastWriter.candidates, ['Flow:B'], 'each name once, though B writes in two saves');
+});
