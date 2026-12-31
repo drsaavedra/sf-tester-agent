@@ -2214,6 +2214,8 @@ async function runFlowAccess(checks, ctx) {
 
 // A recordAccess verb and its UserRecordAccess column; share is full access.
 const ACCESS = { read: 'HasReadAccess', edit: 'HasEditAccess', delete: 'HasDeleteAccess', transfer: 'HasTransferAccess', share: 'HasAllAccess' };
+// The record page's own action that shows each verb the UI API read does not answer.
+const ACTION = { edit: 'Edit', delete: 'Delete', transfer: 'Change Owner', share: 'Sharing' };
 const soqlValue = (v) => (typeof v === 'string' ? `'${sq(v)}'` : String(v));
 const nap = (ms) => new Promise((r) => { setTimeout(r, ms); });
 // An object's sharing model tags and their EntityDefinition columns, which hold the same values (measured on sfui-pool-1).
@@ -2357,7 +2359,11 @@ async function recordAccessCheck(c, ctx) {
   const why = [open.verbs.length && `${open.verbs.join(', ')} true in UserRecordAccess, which ignores restriction rules`,
     wanted.length && `session-based source: valid only in the session that activates it: ${name} holds ${sources.join(', ')}, so ${wanted.join(', ')} true may need that session`,
     closed.length && `${closed.join(', ')} false in UserRecordAccess, which does not count the session-based ${named.join(', ')} until a session activates ${named.length > 1 ? 'them' : 'it'}`].filter(Boolean);
-  if (!off.length && hand.length) return { check: c.id, name: base.name, detail, status: 'handoff', error: `${why.join('; ')}: as ${name}, ${asUser(`/ui-api/records/${found[0].Id}?layoutTypes=Full&modes=View`)} (403: no access)${sources.length ? `; ${noFlow(sources)}` : ''}` };
+  // The read answers read alone: a user who can see the record gets it with no edit.
+  const acts = hand.filter((v) => v !== 'read');
+  const look = [hand.includes('read') && `${asUser(`/ui-api/records/${found[0].Id}?layoutTypes=Full&modes=View`)} (403: no access)`,
+    acts.length && `for ${acts.join(', ')}, open the record page after sf_login_as and look for its own ${acts.map((v) => ACTION[v]).join(', ')} action`].filter(Boolean);
+  if (!off.length && hand.length) return { check: c.id, name: base.name, detail, status: 'handoff', error: `${why.join('; ')}: as ${name}, ${look.join('; ')}${sources.length ? `; ${noFlow(sources)}` : ''}` };
   if (!off.length) return { ...base, status: 'pass' };
   return { ...base, status: 'fail', error: off.map((v) => `${v} is ${got[ACCESS[v]]}, the requirement says ${c.expect[v]}`).join('; ') };
 }
