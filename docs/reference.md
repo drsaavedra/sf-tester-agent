@@ -525,9 +525,10 @@ keep such a check in a check file.
   and the answer stays. When the user cannot read the rules (Tooling 400 `INVALID_TYPE`), the detail says
   `restriction rules not read: can apply`, and a true answer is NEEDS BROWSER. A restriction rule does not change a
   false answer.
-  For a NEEDS BROWSER line about `read`, or about any verb that a restriction rule can remove, first read
-  `/ui-api/records/<id>?layoutTypes=Full&modes=View` with `sf_api` `as=user`. A 403 is no access, for each verb. A
-  record in the response answers `read` only. For the other verbs, open the record page as the user and look for its own
+  For a NEEDS BROWSER line about `read`, or when a restriction rule can remove `read` for this user, first read
+  `/ui-api/records/<id>?layoutTypes=Full&modes=View` with `sf_api` `as=user`. A 403 is no access, for each verb. When
+  the line names a session-based set or group, a 403 is not final: it is no access in that session only. A record in
+  the response answers `read` only. For the other verbs, open the record page as the user and look for its own
   action: Edit, Delete, Change Owner (`transfer`) or Sharing (`share`). A page layout can leave out an action that the
   user has, thus a missing action alone is not an answer.
   An expected true answer is also NEEDS BROWSER when the user holds a session-based permission set or group: it gives

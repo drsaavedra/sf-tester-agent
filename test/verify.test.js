@@ -3633,12 +3633,18 @@ test('recordAccess: a yes under an active restriction rule on the object is NEED
   assert.match(notWanted.out[0], /^NEEDS BROWSER ra .*read true in UserRecordAccess/);
 });
 
-test('recordAccess: under a restriction rule the line names the UI API read for every verb, as the rule hides the whole record', { timeout: 30_000 }, async (t) => {
+test('recordAccess: under a restriction rule the line names the UI API read for every verb, unless the user bypasses the rule for read', { timeout: 30_000 }, async (t) => {
   for (const [verb, action] of Object.entries({ edit: 'Edit', delete: 'Delete', transfer: 'Change Owner', share: 'Sharing' })) {
     const yes = { HasReadAccess: true, HasEditAccess: true, HasDeleteAccess: true, HasTransferAccess: true, HasAllAccess: true };
     const r = await gora(project(t, [ra('ra', { [verb]: true })]), org({ access: [yes], rules: [RRULE('SfUiPrivate__c')] }));
     assert.ok(r.out[0].includes(`as user-005A@x, read /ui-api/records/a0T000000000000?layoutTypes=Full&modes=View with sf_api as=user after sf_login_as, and open the page only if that read cannot answer (403: no access at all; a record it shows answers read only); for ${verb}, open the record page after sf_login_as and look for its own ${action} action, which a layout can leave out, so a missing one alone is no answer (`), r.out[0]);
   }
+  // A user with View All sees the record whatever the rule, so that read settles nothing: the page's own action alone.
+  const view = await gora(project(t, [ra('ra', { edit: true })]), org({ access: [URA(true, true)], rules: [RRULE('SfUiPrivate__c')], bypass: ['ViewAllRecords'] }));
+  assert.match(view.out[0], /^NEEDS BROWSER ra .*ignores restriction rules: as user-005A@x, for edit, open the record page after sf_login_as and look for its own Edit action/, view.out.join('\n'));
+  // With a session-based source beside the rule, a 403 may be the missing session.
+  const both = await gora(project(t, [ra('ra', { edit: true })]), org({ access: [URA(true, true)], rules: [RRULE('SfUiPrivate__c')], sessions: ['SfUi_Sess'] }));
+  assert.match(both.out[0], /\(403: no access in that session; a record it shows answers read only\); for edit, .*; sf_login_as runs no login flow, so its session may not activate SfUi_Sess: a no read there is not a FAIL \(/, both.out.join('\n'));
 });
 
 test('recordAccess: a yes for a user who holds a session-based set or group is NEEDS BROWSER naming it; a no of one the persona does not name stays a FAIL', { timeout: 30_000 }, async (t) => {
@@ -3646,7 +3652,7 @@ test('recordAccess: a yes for a user who holds a session-based set or group is N
   const o = org({ access: [URA(true)], sessions: ['SfUi_Sess'] });
   const r = await gora(p, o);
   assert.equal(r.code, 0, r.out.join('\n'));
-  assert.equal(r.out[0], 'NEEDS BROWSER ra SfUiPrivate__c a0T000000000000 session-based source: valid only in the session that activates it: user-005A@x holds SfUi_Sess, so read true may need that session: as user-005A@x, read /ui-api/records/a0T000000000000?layoutTypes=Full&modes=View with sf_api as=user after sf_login_as, and open the page only if that read cannot answer (403: no access); sf_login_as runs no login flow, so its session may not activate SfUi_Sess: a no read there is not a FAIL (read from UserRecordAccess for user-005A@x; no active restriction or scoping rule on SfUiPrivate__c; session-based SfUi_Sess) (requirement: req ra)');
+  assert.equal(r.out[0], 'NEEDS BROWSER ra SfUiPrivate__c a0T000000000000 session-based source: valid only in the session that activates it: user-005A@x holds SfUi_Sess, so read true may need that session: as user-005A@x, read /ui-api/records/a0T000000000000?layoutTypes=Full&modes=View with sf_api as=user after sf_login_as, and open the page only if that read cannot answer (403: no access in that session); sf_login_as runs no login flow, so its session may not activate SfUi_Sess: a no read there is not a FAIL (read from UserRecordAccess for user-005A@x; no active restriction or scoping rule on SfUiPrivate__c; session-based SfUi_Sess) (requirement: req ra)');
   assert.ok(o.asked.some((q) => q.includes("FROM PermissionSetAssignment WHERE AssigneeId = '005A' AND IsActive = true AND ")), o.asked.join('\n'));
   assert.match((await gora(p, org({ access: [URA(true)] }))).out[0], /^PASS ra /, 'control: no session-based source');
   const no = org({ access: [URA(false)], sessions: ['SfUi_Sess'] });
@@ -3665,7 +3671,7 @@ test('recordAccess: a no on an expected yes is NEEDS BROWSER when the persona na
   const p = project(t, [raSess({ read: true })]);
   const r = await gora(p, sessOrg());
   assert.equal(r.code, 0, r.out.join('\n'));
-  assert.equal(r.out[0], 'NEEDS BROWSER ra SfUiPrivate__c a0T000000000000 read false in UserRecordAccess, which does not count the session-based SfUi_Sess until a session activates it: as user-005A@x, read /ui-api/records/a0T000000000000?layoutTypes=Full&modes=View with sf_api as=user after sf_login_as, and open the page only if that read cannot answer (403: no access); sf_login_as runs no login flow, so its session may not activate SfUi_Sess: a no read there is not a FAIL (read from UserRecordAccess for user-005A@x; restriction rules not read, as no access asked is true; session-based SfUi_Sess) (requirement: req ra)');
+  assert.equal(r.out[0], 'NEEDS BROWSER ra SfUiPrivate__c a0T000000000000 read false in UserRecordAccess, which does not count the session-based SfUi_Sess until a session activates it: as user-005A@x, read /ui-api/records/a0T000000000000?layoutTypes=Full&modes=View with sf_api as=user after sf_login_as, and open the page only if that read cannot answer (403: no access in that session); sf_login_as runs no login flow, so its session may not activate SfUi_Sess: a no read there is not a FAIL (read from UserRecordAccess for user-005A@x; restriction rules not read, as no access asked is true; session-based SfUi_Sess) (requirement: req ra)');
   // Any other answer keeps its verdict.
   const no = await gora(project(t, [raSess({ read: false })]), sessOrg());
   assert.match(no.out[0], /^PASS ra /, 'an expected no that reads no');
@@ -3694,7 +3700,7 @@ test('recordAccess: a session-based group has the name of the group in the line,
   const r = await gora(project(t, [raSess({ read: true, edit: true })]), sessOrg({ sessions: [['SfUi_Sess', 'Other_Set_Name']], access: [URA(true)] }));
   assert.match(r.out[0], /^NEEDS BROWSER ra .* holds SfUi_Sess, so read true may need that session; edit false in UserRecordAccess, which does not count the session-based SfUi_Sess until .*; session-based SfUi_Sess\) \(requirement/, r.out.join('\n'));
   assert.doesNotMatch(r.out[0], /Other_Set_Name/);
-  assert.match(r.out[0], /\(403: no access\); for edit, open the record page after sf_login_as and look for its own Edit action, which a layout can leave out, so a missing one alone is no answer; /, 'both hints for both verbs');
+  assert.match(r.out[0], /\(403: no access in that session\); for edit, open the record page after sf_login_as and look for its own Edit action, which a layout can leave out, so a missing one alone is no answer; /, 'both hints for both verbs');
 });
 
 test('recordAccess: the persona names a session-based set with the project namespace and case aside', { timeout: 30_000 }, async (t) => {

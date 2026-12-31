@@ -2377,9 +2377,9 @@ async function recordAccessCheck(c, ctx) {
   const why = [open.verbs.length && `${open.verbs.join(', ')} true in UserRecordAccess, which ignores restriction rules`,
     wanted.length && `session-based source: valid only in the session that activates it: ${name} holds ${sources.join(', ')}, so ${wanted.join(', ')} true may need that session`,
     closed.length && `${closed.join(', ')} false in UserRecordAccess, which does not count the session-based ${named.join(', ')} until a session activates ${named.length > 1 ? 'them' : 'it'}`].filter(Boolean);
-  // A restriction rule hides the whole record, so a 403 settles each verb; a user who can see the record gets it with no edit.
+  // A rule that can remove read hides the whole record, so a 403 settles each verb, unless a session-based source may be what is missing.
   const acts = hand.filter((v) => v !== 'read');
-  const look = [(hand.includes('read') || open.verbs.length) && `${asUser(`/ui-api/records/${found[0].Id}?layoutTypes=Full&modes=View`)} (403: no access${open.verbs.length && acts.length ? ' at all; a record it shows answers read only' : ''})`,
+  const look = [(hand.includes('read') || open.hides) && `${asUser(`/ui-api/records/${found[0].Id}?layoutTypes=Full&modes=View`)} (403: no access${sources.length ? ' in that session' : open.hides && acts.length ? ' at all' : ''}${open.hides && acts.length ? '; a record it shows answers read only' : ''})`,
     acts.length && `for ${acts.join(', ')}, open the record page after sf_login_as and look for its own ${acts.map((v) => ACTION[v]).join(', ')} action, which a layout can leave out, so a missing one alone is no answer`].filter(Boolean);
   if (!off.length && hand.length) return { check: c.id, name: base.name, detail, status: 'handoff', error: `${why.join('; ')}: as ${name}, ${look.join('; ')}${sources.length ? `; ${noFlow(sources)}` : ''}` };
   if (!off.length) return { ...base, status: 'pass' };
@@ -2394,6 +2394,7 @@ const activeRules = (ctx) => (ctx.restrictionRules ??= toolingOf(ctx.s, ctx.api,
 }));
 // The verbs of yes a rule on the object can take away: none when no rule targets it or the user holds the bypass,
 // View All for read and Modify All for the rest, from the user's own sets and profile. No user-criteria evaluator.
+// hides: whether it can take read, and so the whole record, from this user.
 async function ruleOpen(c, ctx, { rest, sobject, user, yes }) {
   if (!yes.length) return { verbs: [], note: 'restriction rules not read, as no access asked is true' };
   const rules = await activeRules(ctx);
@@ -2412,7 +2413,7 @@ async function ruleOpen(c, ctx, { rest, sobject, user, yes }) {
   const modify = all('edit') || obj.some((r) => r.PermissionsModifyAllRecords);
   const view = modify || all('read') || obj.some((r) => r.PermissionsViewAllRecords);
   const verbs = yes.filter((v) => !(v === 'read' ? view : modify));
-  return { verbs, note: `${which}${verbs.length < yes.length ? `; the user bypasses it for ${yes.filter((v) => !verbs.includes(v)).join(', ')} (${modify ? 'Modify All' : 'View All'})` : ''}` };
+  return { verbs, hides: !view, note: `${which}${verbs.length < yes.length ? `; the user bypasses it for ${yes.filter((v) => !verbs.includes(v)).join(', ')} (${modify ? 'Modify All' : 'View All'})` : ''}` };
 }
 async function runRecordAccess(checks, ctx) {
   // A read the stop cut short is no answer: the run lists the check STOPPED.
