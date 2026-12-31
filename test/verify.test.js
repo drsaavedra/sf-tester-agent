@@ -6517,6 +6517,33 @@ test('flowAccess data: Modify All Data grants every object verb with no object r
   assert.equal(fls.out[1], `FAIL f ${FA} Get_Kind SfUiProbe__c.Kind__c cannot read SfUiProbe__c.Kind__c; the flow ends with an error (measured) [predicted] (requirement: req f)`, fls.out.join('\n'));
 });
 
+test('flowAccess data: access only a session-based set gives is NEEDS BROWSER naming the set; another source, a no and an expected no are unchanged', { timeout: 30_000 }, async (t) => {
+  // Two org sets, SfUi_Probe (0PSnamed) and the profile (0PSprofile); by default the profile enables the flow and only SfUi_Probe is session-based.
+  const lines = async (o, { body, run: want = true, set = null } = {}) => (await gofa(faProject(t, fa('f', { expect: { run: want } }), FA_FLOW({ body }), set),
+    faOrg({ sessionSets: ['SfUi_Probe'], grantedBy: ['0PSprofile'], objectGrants: ['Read', 'Edit'], ...o }))).out.filter((l) => !l.includes(' screens ') && /^(PASS|FAIL|ERROR|NEEDS)/.test(l)).slice(1);
+  const handed = (el, can) => `NEEDS BROWSER f ${FA} ${el} session-based source: valid only in the session that activates it: Standard Platform User + SfUi_Probe can ${can} only in a session that activates SfUi_Probe; sf_login_as runs no login flow, so its session may not activate SfUi_Probe: an error or a missing value at ${el} there is not a FAIL (requirement: req f)`;
+  const K = 'SfUiProbe__c.Kind__c', C = 'SfUiProbe__c.Count__c';
+  const NAMED = ['0PSnamed'], PROFILE = ['0PSprofile'];
+  assert.deepEqual(await lines({ grantIds: NAMED }), [handed('Get_Kind', `read SfUiProbe__c, read ${K}`), handed('Set_Count', `edit SfUiProbe__c, edit ${C}`)], 'object and fields');
+  assert.deepEqual(await lines({ grantIds: NAMED, sessionSets: [] }), [FA_DATA], 'control: the same set needing no activation');
+  assert.deepEqual(await lines({ grantIds: ['0PSnamed', '0PSprofile'] }), [FA_DATA], 'the profile gives it too: no session needed');
+  // One side only: the object from the set, then the fields.
+  assert.deepEqual(await lines({ grantIds: NAMED, fieldGrantIds: PROFILE }), [handed('Get_Kind', 'read SfUiProbe__c'), handed('Set_Count', 'edit SfUiProbe__c')], 'the object alone');
+  assert.deepEqual(await lines({ grantIds: PROFILE, fieldGrantIds: NAMED, objectGrants: ['Read', 'Edit'] }), [handed('Get_Kind', `read ${K}`), handed('Set_Count', `edit ${C}`)], 'the fields alone');
+  // A filter field is read too.
+  const filter = `<recordLookups><name>Find</name><filters><field>Kind__c</field></filters><object>SfUiProbe__c</object><queriedFields>Name</queriedFields></recordLookups>`;
+  assert.deepEqual(await lines({ grantIds: PROFILE, fieldGrantIds: NAMED }, { body: filter }), [handed('Find', `read ${K}`)], 'a filter field');
+  // View All Data or Modify All Data on the profile gives the object outside the session.
+  assert.deepEqual(await lines({ grantIds: NAMED, fieldGrantIds: PROFILE, allData: 'modify' }), [FA_DATA], 'Modify All Data on the profile');
+  // A no stays a FAIL, and an expected no gives no data line.
+  assert.deepEqual(await lines({ grantIds: [] }), [`FAIL f ${FA} Get_Kind cannot read SfUiProbe__c; the flow ends with an error (Help: flow_distribute_context) [predicted] (requirement: req f)`, `FAIL f ${FA} Set_Count cannot edit SfUiProbe__c; the flow ends with an error (Help: flow_distribute_context) [predicted] (requirement: req f)`], 'a no is unchanged');
+  assert.deepEqual(await lines({ grantIds: NAMED, fieldGrantIds: [] }, { body: FA_GET }), [`FAIL f ${FA} Get_Kind ${K} cannot read ${K}; the flow ends with an error (measured) [predicted] (requirement: req f)`, handed('Get_Kind', 'read SfUiProbe__c')], 'a field FAIL stays beside the object\'s hand-off');
+  assert.deepEqual(await lines({ grantIds: NAMED }, { run: false }), [], 'an expected no reads no data');
+  // A branch set file that needs activation answers as the org's does.
+  const file = FA_SET().replace('<PermissionSet>', '<PermissionSet><hasActivationRequired>true</hasActivationRequired>');
+  assert.deepEqual(await lines({ grantIds: [] }, { set: file }), [handed('Get_Kind', `read SfUiProbe__c, read ${K}`), handed('Set_Count', `edit SfUiProbe__c, edit ${C}`)], 'a branch set file');
+});
+
 test('flowAccess data: a group muting row takes a field\'s edit when it mutes editable, and its read only when it mutes readable and editable', { timeout: 30_000 }, async (t) => {
   const MUTE = (f, readable, editable) => `<MutingPermissionSet><fieldPermissions><editable>${editable}</editable><field>SfUiProbe__c.${f}</field><readable>${readable}</readable></fieldPermissions></MutingPermissionSet>`;
   const go = async (mute) => {

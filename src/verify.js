@@ -2227,10 +2227,15 @@ async function flowData(c, ctx, xml) {
     try {
       const o = await objectOf(object);
       if (!o.d && !branchDir(ctx.proj, `objects/${object}`)) throw new Error(`no object ${object} in the org or on the branch`);
-      if (!(await objectGrant(co, ctx, o.sobject, verb, o.memo)).ok) {
+      const grant = await objectGrant(co, ctx, o.sobject, verb, o.memo);
+      if (!grant.ok) {
         line('fail', `cannot ${verb} ${object}; the flow ends with an error (Help: flow_distribute_context)`);
         continue;
       }
+      // What only a session-based source gives this element, and those sources: objectGrant and fieldLevel name none when another source gives it.
+      const only = new Set(), sets = new Set();
+      const rests = ({ session = [] }, what) => session.forEach((n) => { only.add(what); sets.add(n); });
+      rests(grant, `${verb} ${object}`);
       const { outputs, queried, inputs, filters } = elementFields(b);
       const getFields = new Set(verb === 'read' ? outputs : []);
       if (verb === 'read') {
@@ -2239,6 +2244,7 @@ async function flowData(c, ctx, xml) {
           const r = await flowField(co, ctx, o, field, 'read');
           if (r.unread) line('handoff', r.unread, `${object}.${field}`);
           else if (!r.fls) line('fail', `cannot read ${object}.${field}; the flow ends with an error (measured)`, `${object}.${field}`);
+          rests(r, `read ${object}.${field}`);
         }
       } else if (verb !== 'delete') {
         const need = verb === 'create' ? 'createable' : 'updateable';
@@ -2246,13 +2252,17 @@ async function flowData(c, ctx, xml) {
           const r = await flowField(co, ctx, o, field, 'edit', need);
           if (r.unread) line('handoff', r.unread, `${object}.${field}`);
           else if (!r.fls) line('handoff', `cannot edit ${object}.${field}: ${r.locked ? `not permissionable, and the describe says the field is not ${need}` : 'not measured (Help: the field is inaccessible to the flow)'}`, `${object}.${field}`);
+          rests(r, `edit ${object}.${field}`);
         }
       }
       // Filter and sort fields are read too, unmeasured; a field the Get already reads has its own line.
       for (const field of new Set(filters)) {
         const r = getFields.has(field) ? { fls: true } : await flowField(co, ctx, o, field, 'read');
         if (!r.fls) line('handoff', r.unread ?? `filters or sorts on ${object}.${field} it cannot read: not measured`, `${object}.${field} filter`);
+        rests(r, `read ${object}.${field}`);
       }
+      // As grantResult: access that only a session gives is the page's, so no data PASS follows; a FAIL above stays.
+      if (sets.size) line('handoff', onlyInSession(c, `can ${[...only].join(', ')}`, [...sets], `an error or a missing value at ${el}`));
     } catch (e) { if (ctx.signal?.aborted) throw e; notUsage(e); line('error', e.message); }
   }
   ctx.signal?.throwIfAborted();

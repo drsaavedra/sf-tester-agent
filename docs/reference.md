@@ -632,6 +632,9 @@ keep such a check in a check file.
     - A filter or sort field that the persona cannot read is NEEDS BROWSER, once for each field. This is not measured.
     - An element whose object comes from a variable is NEEDS BROWSER. An object that is not in the org or on the
       branch is an ERROR that names it. A field that the org does not have, with no branch set row for it, is an ERROR.
+    - When only a session-based set or group gives the persona access that an element needs, the element is NEEDS
+      BROWSER. The line names the object, the fields, and the set or group. When a different source gives the same
+      access, there is no such line. A FAIL stays a FAIL.
     - When no element gives a line, one PASS line (`<flow> data`) says that each object and field is granted. It also
       says that a Get Records leaves out the records that the persona cannot see, restriction rules included. When the
       flow has no data element, the PASS line says that the check read no grant, and that subflows and actions are not
