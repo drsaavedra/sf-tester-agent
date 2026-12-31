@@ -1449,7 +1449,8 @@ Some codes have cases that their message in the table does not show:
   `exact` in each condition. A route is refused before its first step.
 - `TIMEOUT` from `sf_wait`: no text on the page agrees with `text`. The rules of the match are these:
   - The text matches whole words, in any letter case. "Active" is not found in "Inactive". The same rule applies with `gone`.
-  - Two inline elements with no space between them are one word, as the page draws them. "5 items" is not found in `<b>Total</b>5 items`.
+  - Two texts that the page draws with no gap between them are one word. "active" is not found in `In<b>active</b>`. A gap that only CSS makes
+    parts two words, and so does a new line or a button.
   - Japanese, Chinese, Thai, Lao, Khmer and Burmese put no space between words. In these scripts, a text is also found in a longer word.
     A Korean text must start at the start of a word, but a particle can follow it.
   - With `exact`, the text is the whole text of one element, in the letter case that you give. A component that draws more text round its own text does not match.

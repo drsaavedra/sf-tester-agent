@@ -949,9 +949,9 @@ async function typeNumber(box, value, { label, timeout, ...evidence } = {}) {
 // With any, for the first of several (a text, or a toast raised since the last action or page open), and says which.
 const WAIT_MS = 30_000;
 const TOAST_TYPES = ['success', 'error', 'warning', 'info']; // what a toast condition can name; a toast can have another, such as other
-const norm = (x) => (x || '').replace(/\s+/g, ' ').trim().toLowerCase(); // as getByText matches a text
+const norm = (x) => (x || '').replace(/\s+/g, ' ').trim().toLowerCase();
 // A page text as a wait matches it: any case, any white space, and a word edge on each side where the text has a letter or
-// digit, so "Active" is not in "Inactive". A soft hyphen or zero-width space is skipped, as getByText skips it with a string.
+// digit, so "Active" is not in "Inactive". A soft hyphen or zero-width space is skipped.
 const LETTER = '[\\p{L}\\p{N}\\p{M}]';
 const UNSEEN = '[\\u200b\\u00ad]*';
 // No space parts the words of these scripts, so their letters make no edge. The kana sound marks, as in ユーザー, belong to no script.
@@ -999,7 +999,7 @@ const collapsed = (r) => !!r && (!!r.hidden || (!r.checked && r.clipped));
 // stop ends it early with nothing: another page met the condition first.
 async function waitFor(scope, { text, gone = false, exact = false, any, timeout = WAIT_MS, stop = () => false } = {}) {
   const conds = conditions({ text, gone, exact, any });
-  const patterns = conds.map((c) => (c.text == null ? {} : { words: wordsOf(c.text, { whole: !!c.exact }), loose: wordsOf(c.text, { edges: false }), exact: c.exact }));
+  const patterns = conds.map((c) => (c.text == null ? {} : { words: wordsOf(c.text, { whole: !!c.exact }), find: new RegExp(wordsOf(c.text, { edges: !c.exact }), 'giu'), exact: c.exact }));
   const page = typeof scope.page === 'function' ? scope.page() : scope;
   // gone = no visible match left, not just the first. Polled 100 ms apart; a count mid-navigation reads 0, a closed page throws.
   // A text in the DOM but covered does not hold; covers keeps what covered it as of the last poll.
@@ -1019,35 +1019,30 @@ async function waitFor(scope, { text, gone = false, exact = false, any, timeout 
   };
   // The document a count ran in, read before and after it: a 0 read while a navigation swapped it is not a 0.
   const docOf = () => page.evaluate(() => (window.__sfUiDoc ??= Math.random())).catch(() => null);
-  // A text across block elements (a label and its value) is missed by getByText, which reads them run together, but
-  // innerText and the snapshot put a break there: mark the deepest elements whose innerText holds it (shadow roots too).
-  // ponytail: read on every zero-match poll; measured 2-5 ms median up to an 8k-node page, under the count before it. Throttle if a page costs more.
-  // One word too: in "Name<br>Ada" getByText reads "NameAda", where neither has an edge. innerText puts no break beside a
-  // button or a badge ("<button>Go</button>Saved"), so a text it holds only without its edges is read again box by box.
-  // exact: innerText leaves out what a component draws round its own text ("Not" before a slotted "Approved"), so the text
-  // as drawn must be no longer; compared in any case, since only innerText applies a CSS text-transform.
-  const across = async ({ words, loose, exact: whole }) => {
+  // The copies of a text: the deepest elements that draw it, marked in one read of the page as it is drawn. For exact, the text is all
+  // that the element draws. ponytail: read on every poll; measured 6 ms on a 7k-node page. Throttle if a page costs more.
+  const copies = async ({ find, words, exact: whole }) => {
     const m = `${(marks += 1)}`;
     const root = typeof scope.page === 'function' ? scope : scope.locator('body');
-    const n = await root.evaluateAll(composed((roots, [re, part, k, drawn]) => {
-      const markBy = (has, holds = has) => { // holds: worth a look inside, as what is round an exact text is not that text
-        const walk = (e) => {
-          const below = count([...e.children, ...(e.shadowRoot?.children || [])]);
-          if (below || !has(e)) return below;
-          e.setAttribute('data-sf-ui-across', k);
-          return 1;
-        };
-        const count = (all) => all.filter(holds).reduce((sum, e) => sum + walk(e), 0);
-        return count(roots);
-      };
-      const flat = (e) => e.innerText || '';
-      if (drawn) return markBy((e) => re.test(flat(e)) && drawn.test(textOf(e, true)), (e) => part.test(flat(e)));
-      return markBy((e) => re.test(flat(e))) || (roots.some((e) => part.test(flat(e))) ? markBy((e) => part.test(flat(e)) && re.test(textOf(e, true))) : 0);
-    }), [words, loose, m, whole && new RegExp(words.source, 'iu')]).catch((e) => { if (lost(e)) return 0; throw e; });
-    if (!n) return null;
-    // The mark can be on the scope itself, which locator() does not look at. innerText holds the options of a closed select: not visible.
-    const drawn = root.locator(`[data-sf-ui-across="${m}"]`).or(root.locator(`xpath=self::*[@data-sf-ui-across="${m}"]`)).locator('visible=true');
-    return [drawn, await drawn.count()];
+    const mark = composed((r, [re, all, k]) => {
+      const { text, at, nodes } = drawnOf(r);
+      for (const { index: from, 0: { length } } of text.matchAll(re)) {
+        const holds = (e) => e.nodeType === 1 && e.localName !== 'slot' && at.get(e)?.[0] <= from && at.get(e)[1] >= from + length;
+        let [e] = nodes.findLast(([, start]) => start <= from);
+        while (e && !holds(e)) e = parentOf(e);
+        e ||= r;
+        if (!all || all.test(text.slice(...at.get(e)))) e.setAttribute('data-sf-ui-text', k);
+      }
+    });
+    // Not evaluateAll, which looks for the scope in the page's own world, where synthetic shadow hides some elements.
+    for (let read = null; !read;) { // a scope that leaves between the count and the read is counted again
+      if (!(await root.count())) return [null, 0];
+      read = await root.evaluate(mark, [find, whole && words, m], { timeout: 1_000 }).then(() => 'read', (e) => { if (e.name === 'TimeoutError') return null; if (!lost(e) || /closed/i.test(e.message)) throw e; return 'lost'; });
+      if (read === 'lost') return [null, 0]; // a navigation took the page
+    }
+    // The mark can be on the scope itself, which locator() does not look at.
+    const shown = root.locator(`[data-sf-ui-text="${m}"]`).or(root.locator(`xpath=self::*[@data-sf-ui-text="${m}"]`)).locator('visible=true');
+    return [shown, await shown.count()];
   };
   const began = scope; // a gone is asked of the dialog the wait began in
   const found = new Map(); // text condition's index -> the text of the element that met it
@@ -1055,10 +1050,8 @@ async function waitFor(scope, { text, gone = false, exact = false, any, timeout 
     const { words } = patterns[index];
     if (c.toast != null) return toastsFor(page, c).length > 0;
     if (began.newer) scope = c.gone ? began : (await began.newer()) || began;
-    let shown = scope.getByText(words).locator('visible=true');
     const doc = c.gone && (await docOf());
-    let n = await shown.count();
-    if (!n) [shown, n] = (await across(patterns[index])) || [shown, 0];
+    const [shown, n] = await copies(patterns[index]);
     unread.delete(index);
     if (n === 0) { covers.delete(index); return !!c.gone && doc !== null && doc === (await docOf()); }
     if (c.gone) { // gone once every copy is collapsed, as shown reads them; a lost read or an 11th copy is still there

@@ -32,8 +32,9 @@ lib.session.start = async ({ alias }, opts = {}) => {
     const context = { exposeFunction: async (n, fn) => { raiseToast = fn; }, addInitScript: async () => {} };
     await lib.act.recordToasts(context);
     return { alias, browser: {}, tokenUserId: '005stubt', apiVersion: '60.0', accessToken: TOKEN, page: { toasts: true, on: () => {}, isClosed: () => false, url: () => frontdoor, context: () => context, ariaSnapshot: async () => 'page', evaluate: async () => ({ covered: [] }),
-      locator: () => ({ evaluateAll: async () => 0 }),
-      getByText: (words) => ({ locator: () => ({ count: async () => Number(words.test(process.env.STUB_TEXT || 'Done')), nth: () => ({ evaluate: async () => ({ checked: 1, covered: [] }) }) }) }) } };
+      // What sf_wait asks: one read that marks the copies of its text, then their count and the cover of each.
+      locator: () => { let n; const shown = { or: () => shown, locator: () => shown, count: async () => n, nth: () => ({ evaluate: async () => ({ checked: 1, covered: [] }) }) };
+        return { count: async () => 1, locator: () => shown, evaluate: async (_, [find, whole]) => { n = Number((process.env.STUB_TEXT || 'Done').search(whole || find) >= 0); } }; } } };
   }
   if (alias === 'launch') throw new lib.SfUiError('STUB_LAUNCH', 'stub', { headless: opts.headless }); // the launch options sf_start passed
   // persona: a persona's own alias, whose user lacks View All Data, as session.start reads it.

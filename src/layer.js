@@ -343,8 +343,7 @@ const read = composed(function read(el, { centre = false, hit = true, styles = [
       const drawnNow = () => inAny([...drawnTexts(el)].filter((x) => !undrawn.has(x.c)).map((x) => x.v));
       const hidden = want && hiddenTexts.length > 0 && inAny(hiddenTexts) != null && drawnNow() == null;
       // said: the element's text that holds want, as the page shows it, else (a shadow root's) as it is drawn; a button box's is its value, and no other box's.
-      const own = want && (el.localName === 'input' ? (/^(submit|button)$/.test(el.type) ? el.value : '') : el.innerText || '');
-      const said = want && (want.test(own) ? own : drawnNow());
+      const said = want && [drawnOf(el, undrawn).text].find((x) => want.test(x));
       return { covered: out, checked, drawn, stopped, clipped, ...(hidden && { hidden }), ...(said && { said }), ...(!el.isConnected && { detached: true }) }; // detached: removed before this read
     };
     const r = pass();

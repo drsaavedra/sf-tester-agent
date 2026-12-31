@@ -9,6 +9,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { session, act, modal, api, lwc, nav, AT } = require('..');
 const { auth, env, skip, record, probe, account, stamp, localPage, startSession } = require('./helpers');
+// A scope as a wait asks it: one read that marks the copies of a text, then their count and the cover of each.
+const copiesOf = ({ count, nth }) => { let find; const shown = { or: () => shown, locator: () => shown, count: () => count(find), nth }; return { count: async () => 1, evaluate: async (_, a) => { [find] = a; }, locator: () => shown }; };
 const windows = require('../src/window');
 
 test('act', { skip, timeout: 300_000 }, async (t) => {
@@ -1517,9 +1519,9 @@ test('waitFor any returns the first condition that holds, and toasts', { timeout
   // A scope whose count follows a script, so a swap's lone zero lands on a known poll: 1,0,1,0 never holds gone,
   // and 1,1,0,0 holds it with seen at the first zero.
   await t.test('gone holds only on two zero counts in a row, seen at the first', { timeout: 30_000 }, async () => {
-    const scripted = (counts, polls) => ({ page: () => ({ context: () => ({}), evaluate: async () => 1 }), ariaSnapshot: async () => '', evaluateAll: async () => 0,
-      getByText: () => ({ locator: () => ({ nth: () => ({ evaluate: async () => ({ covered: [], checked: 1 }) }), // a painted copy
-        count: async () => { polls.push(Date.now()); return counts[polls.length - 1] ?? counts.at(-1); } }) }) });
+    const scripted = (counts, polls) => ({ page: () => ({ context: () => ({}), evaluate: async () => 1 }), ariaSnapshot: async () => '',
+      ...copiesOf({ nth: () => ({ evaluate: async () => ({ covered: [], checked: 1 }) }), // a painted copy
+        count: async () => { polls.push(Date.now()); return counts[polls.length - 1] ?? counts.at(-1); } }) });
     const flicker = [];
     await assert.rejects(act.waitFor(scripted([1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1], flicker), { text: 'x', gone: true, timeout: 800 }), { code: 'TIMEOUT' });
     const polls = [];
@@ -1536,8 +1538,8 @@ test('waitFor any returns the first condition that holds, and toasts', { timeout
   // Per-text count scripts, one count per condition per poll. The first condition to hold wins, the lower index on the
   // same poll; a lower gone whose first zero is that poll gets one poll to confirm, and seen is never later than first held.
   await t.test('the first condition to hold wins, a gone confirmed a poll late keeps its tie, and waits stop one poll late', { timeout: 10_000 }, async () => {
-    const per = (scripts, calls = {}) => { const n = {}; return { page: () => ({ context: () => ({}), evaluate: async () => 1 }), ariaSnapshot: async () => '', evaluateAll: async () => 0,
-      getByText: (words, x = Object.keys(scripts).find((k) => words.test(k))) => ({ locator: () => ({ nth: () => ({ evaluate: async () => ({ covered: [], checked: 0 }) }), count: async () => { n[x] = (n[x] || 0) + 1; (calls[x] ||= []).push(Date.now()); const c = scripts[x]; return c[n[x] - 1] ?? c.at(-1); } }) }) }; };
+    const per = (scripts, calls = {}) => { const n = {}; return { page: () => ({ context: () => ({}), evaluate: async () => 1 }), ariaSnapshot: async () => '',
+      ...copiesOf({ nth: () => ({ evaluate: async () => ({ covered: [], checked: 0 }) }), count: async (find) => { const x = Object.keys(scripts).find((k) => k.search(find) >= 0); n[x] = (n[x] || 0) + 1; (calls[x] ||= []).push(Date.now()); const c = scripts[x]; return c[n[x] - 1] ?? c.at(-1); } }) }; };
     const pick = async (scripts, any, calls) => (await act.waitFor(per(scripts, calls), { any, timeout: 2_000 }));
     const [A, B, C, D, E] = [{ text: 'A', gone: true }, { text: 'B', gone: true }, { text: 'C' }, { text: 'D', gone: true }, { text: 'E' }];
     // a tie: A's first zero and C on poll 0, A confirms on poll 1, so A wins with seen at poll 0
@@ -1596,7 +1598,7 @@ test('waitFor any returns the first condition that holds, and toasts', { timeout
   // One match whose evaluate honours the timeout it is given; without one it answers painted after 3 s (a real stall is 30 s).
   await t.test('a match whose covered read is lost is skipped until the time is up, then shown; any other error surfaces', { timeout: 10_000 }, async () => {
     const vanishing = (fail) => ({ page: () => ({ context: () => ({}), evaluate: async () => 1 }), ariaSnapshot: async () => '',
-      getByText: () => ({ locator: () => ({ count: async () => 1, nth: () => ({ evaluate: (fn, arg, o) => (o?.timeout ? Promise.reject(fail) : new Promise((r) => setTimeout(r, 3_000, { covered: [], checked: 1 }))) }) }) }) });
+      ...copiesOf({ count: async () => 1, nth: () => ({ evaluate: (fn, arg, o) => (o?.timeout ? Promise.reject(fail) : new Promise((r) => setTimeout(r, 3_000, { covered: [], checked: 1 }))) }) }) });
     // A busy page, or a match gone since the count, loses every read: the text in the DOM is shown as on main, but only at the deadline.
     const t0 = Date.now();
     const e = await act.waitFor(vanishing(Object.assign(new Error('Timeout 250ms exceeded'), { name: 'TimeoutError' })), { text: 'x', timeout: 600 }).then((r) => r, (x) => x);
@@ -1611,27 +1613,27 @@ test('waitFor any returns the first condition that holds, and toasts', { timeout
     assert.equal((await act.waitFor(vanishing(nav), { text: 'x', timeout: 600 })).coverUnchecked, true);
     assert.equal((await act.waitFor(vanishing(new Error('locator.evaluate: Frame was detached')), { text: 'x', timeout: 600 })).coverUnchecked, true);
     // One copy collapsed, the other's read lost on every poll: the lost copy is unread, so shown with coverUnchecked.
-    const half = { page: () => ({ context: () => ({}), evaluate: async () => 1 }), ariaSnapshot: async () => '', getByText: () => ({ locator: () => ({ count: async () => 2,
+    const half = { page: () => ({ context: () => ({}), evaluate: async () => 1 }), ariaSnapshot: async () => '', ...copiesOf({ count: async () => 2,
       nth: (i) => ({ evaluate: (fn, arg, o) => (i ? new Promise((_, no) => setTimeout(no, o.timeout, Object.assign(new Error('Timeout'), { name: 'TimeoutError' })))
-        : Promise.resolve({ covered: [], checked: 0, clipped: true })) }) }) }) };
+        : Promise.resolve({ covered: [], checked: 0, clipped: true })) }) }) };
     assert.equal((await act.waitFor(half, { text: 'x', timeout: 300 }).then((r) => r, (x) => x))?.coverUnchecked, true);
     // Covered on the early polls, every read skipped on the last: the cover seen last still names the failure.
     let reads = 0;
-    const late = { page: () => ({ context: () => ({}), evaluate: async () => 1 }), ariaSnapshot: async () => '', getByText: () => ({ locator: () => ({ count: async () => 1,
-      nth: () => ({ evaluate: async () => { if ((reads += 1) > 2) throw Object.assign(new Error('Timeout 1000ms exceeded'), { name: 'TimeoutError' }); return { covered: [{ text: 'x', top: { tag: 'span', label: '' } }], checked: 1 }; } }) }) }) };
+    const late = { page: () => ({ context: () => ({}), evaluate: async () => 1 }), ariaSnapshot: async () => '', ...copiesOf({ count: async () => 1,
+      nth: () => ({ evaluate: async () => { if ((reads += 1) > 2) throw Object.assign(new Error('Timeout 1000ms exceeded'), { name: 'TimeoutError' }); return { covered: [{ text: 'x', top: { tag: 'span', label: '' } }], checked: 1 }; } }) }) };
     assert.equal((await act.waitFor(late, { text: 'x', timeout: 600 }).then(() => null, (x) => x))?.code, 'TEXT_COVERED');
     await assert.rejects(act.waitFor(vanishing(new Error('boom')), { text: 'x', timeout: 600 }), (x) => x.message === 'boom');
     await assert.rejects(act.waitFor(vanishing(new Error('canvas context lost')), { text: 'x', timeout: 600 }), (x) => x.message === 'canvas context lost'); // a page bug, not a navigation
     // Three slow matches on a short wait: each read gets the time left, not a full second, so the wait ends near its timeout.
-    const slow = { page: () => ({ context: () => ({}), evaluate: async () => 1 }), ariaSnapshot: async () => '', getByText: () => ({ locator: () => ({ count: async () => 3,
-      nth: () => ({ evaluate: (fn, arg, o) => new Promise((_, no) => setTimeout(no, o.timeout, Object.assign(new Error('Timeout'), { name: 'TimeoutError' }))) }) }) }) };
+    const slow = { page: () => ({ context: () => ({}), evaluate: async () => 1 }), ariaSnapshot: async () => '', ...copiesOf({ count: async () => 3,
+      nth: () => ({ evaluate: (fn, arg, o) => new Promise((_, no) => setTimeout(no, o.timeout, Object.assign(new Error('Timeout'), { name: 'TimeoutError' }))) }) }) };
     const t1 = Date.now();
     assert.equal((await act.waitFor(slow, { text: 'x', timeout: 300 })).coverUnchecked, true);
     assert.ok(Date.now() - t1 < 2_000, `took ${Date.now() - t1} ms`);
     // timeoutMs 0 checks once: a lost read is shown at once, not a TIMEOUT for a text the DOM has.
     assert.equal((await act.waitFor(vanishing(Object.assign(new Error('Timeout'), { name: 'TimeoutError' })), { text: 'x', timeout: 0 })).coverUnchecked, true);
     // A read that has found its match but runs on in the page: Playwright's timeout no longer applies, the time left does.
-    const stuck = { page: () => ({ context: () => ({}), evaluate: async () => 1 }), ariaSnapshot: async () => '', getByText: () => ({ locator: () => ({ count: async () => 1, nth: () => ({ evaluate: () => new Promise(() => {}) }) }) }) };
+    const stuck = { page: () => ({ context: () => ({}), evaluate: async () => 1 }), ariaSnapshot: async () => '', ...copiesOf({ count: async () => 1, nth: () => ({ evaluate: () => new Promise(() => {}) }) }) };
     const t2 = Date.now();
     const out = await Promise.race([act.waitFor(stuck, { text: 'x', timeout: 300 }).then((r) => r, (x) => x), new Promise((r) => { setTimeout(r, 4_000, 'still reading').unref(); })]);
     assert.equal(out?.coverUnchecked, true, String(out));
@@ -2789,6 +2791,29 @@ test('waitFor matches a page text on word edges, any case, no org', { timeout: 3
     assert.equal(await read('<x-t><div>Tags</div><div>Alpha</div></x-t>', 'Tags Alpha', page.locator('x-t')), 'Tags Alpha', 'the scope itself is the element');
     assert.equal(await read('<main><select><option>One<option>Closed</select></main>', 'Closed'), 'TIMEOUT', 'an option of a closed list is not shown');
   });
+  await t.test('two texts beside each other are one word when the page draws them so', async () => {
+    for (const [html, text] of [['<span>In</span><span>active</span>', 'active'], ['In<b>active</b>', 'active'], ['<b>Active</b>ly', 'Active'], ['In<mark style="padding:.1875em">active</mark>', 'active'], ['In<i>\u200b</i><b>active</b>', 'active'], ['In<i style="font-size:0">x</i><b>active</b>', 'active'], ['5<sup>2</sup>', '5'], ['Name<br>Ada', 'NameAda']]) {
+      assert.equal(await read(`<main><p>${html}</p></main>`, text), 'TIMEOUT', `"${text}" in ${html}`);
+      assert.equal((await look({ text, gone: true })).neverSeen, true, `gone "${text}" in ${html}`);
+    }
+    for (const [html, text, found] of [['<span style="margin-right:8px">3</span>Loading', 'Loading', '3 Loading'], ['<b style="margin-right:12px">Total</b>5 items', '5 items', 'Total 5 items'], ['3<span style="padding-left:6px">Loading</span>', '3 Loading', '3 Loading'], ['<i style="font-size:0">In</i>active', 'active', 'active'],
+      ['<span>In</span><b>active</b>', 'inactive', 'Inactive'], ['<style>.c::before{content:": "}</style>Stage<span class="c">Working</span>', 'Working', 'Working'], ['<span dir="rtl">\u05d0\u05d1<b style="margin-right:9px">\u05d2\u05d3</b></span>', '\u05d2\u05d3', '\u05d2\u05d3']]) {
+      assert.equal(await read(`<main><p>${html}</p></main>`, text), found, `"${text}" in ${html}`);
+      assert.equal(await look({ text, gone: true }), 'TIMEOUT', `gone "${text}" in ${html}`);
+    }
+    // A tag that an exact text fills is still an element of its own.
+    await page.setContent('<main><p>In<b>active</b></p></main>');
+    assert.equal((await look({ text: 'active', exact: true })).found, 'active');
+  });
+  await t.test('a copy that no user sees does not hide one that shows beside a button', async () => {
+    const [shut, over] = ['<div style="height:0;overflow:hidden"><p>Saving</p></div>', '<p style="position:relative">Saving<span style="position:absolute;inset:0;background:#fff"></span></p>'];
+    for (const first of [shut, over]) {
+      await page.setContent(`<main>${first}<div><button>X</button>Saving</div></main>`);
+      assert.equal((await look({ text: 'Saving', timeout: 1_000 })).found, 'X Saving');
+      assert.equal(await look({ text: 'Saving', gone: true, timeout: 300 }), 'TIMEOUT');
+    }
+    assert.equal(await read(`<main>${over}</main>`, 'Saving'), 'TEXT_COVERED', 'control');
+  });
   await t.test('a hidden text is not taken as shown for a longer word the component draws', async () => {
     const show = async (inside) => { await page.setContent('<x-f>Active </x-f>'); await page.evaluate((h) => { document.querySelector('x-f').attachShadow({ mode: 'open' }).innerHTML = `<h2>${h}</h2><div style="visibility:hidden"><slot></slot></div>`; }, inside); return look({ text: 'Active' }); };
     assert.equal(await show('Inactive'), 'TIMEOUT');
@@ -2978,8 +3003,8 @@ test('waitFor takes text at opacity 0, or beside hidden text, as shown, no org',
 test('a gone wait does not count a lost read as seeing the text, no org', { timeout: 30_000 }, async () => {
   let reads = 0;
   const lost = () => new Promise((_, no) => setTimeout(no, 20, Object.assign(new Error('Timeout'), { name: 'TimeoutError' })));
-  const scope = { page: () => ({ context: () => ({}), evaluate: async () => 1 }), ariaSnapshot: async () => '', getByText: () => ({ locator: () => ({ count: async () => 1,
-    nth: () => ({ evaluate: () => (reads++ === 0 ? lost() : Promise.resolve({ covered: [], checked: 0, clipped: true })) }) }) }) };
+  const scope = { page: () => ({ context: () => ({}), evaluate: async () => 1 }), ariaSnapshot: async () => '', ...copiesOf({ count: async () => 1,
+    nth: () => ({ evaluate: () => (reads++ === 0 ? lost() : Promise.resolve({ covered: [], checked: 0, clipped: true })) }) }) };
   const r = await act.waitFor(scope, { text: 'x', gone: true, timeout: 1_500 });
   assert.ok(reads > 1, `reads ${reads}`); // control: the first read was lost and later ones returned
   assert.equal(r.neverSeen, true);
@@ -2988,8 +3013,8 @@ test('a gone wait does not count a lost read as seeing the text, no org', { time
 // No org: a copy removed between the count and its read comes back detached, so it is no sighting either.
 test('a gone wait does not count a copy removed mid-read as seeing the text, no org', { timeout: 30_000 }, async () => {
   let reads = 0;
-  const scope = (detached) => ({ page: () => ({ context: () => ({}), evaluate: async () => 1 }), ariaSnapshot: async () => '', getByText: () => ({ locator: () => ({ count: async () => 1,
-    nth: () => ({ evaluate: async () => (reads++ === 0 ? { covered: [], checked: 0, drawn: false, clipped: false, detached } : { covered: [], checked: 0, drawn: true, clipped: true }) }) }) }) });
+  const scope = (detached) => ({ page: () => ({ context: () => ({}), evaluate: async () => 1 }), ariaSnapshot: async () => '', ...copiesOf({ count: async () => 1,
+    nth: () => ({ evaluate: async () => (reads++ === 0 ? { covered: [], checked: 0, drawn: false, clipped: false, detached } : { covered: [], checked: 0, drawn: true, clipped: true }) }) }) });
   const r = await act.waitFor(scope(true), { text: 'x', gone: true, timeout: 1_500 });
   assert.ok(reads > 1, `reads ${reads}`); // control: the removed copy was read first, collapsed ones after
   assert.equal(r.neverSeen, true);
@@ -3000,8 +3025,8 @@ test('a gone wait does not count a copy removed mid-read as seeing the text, no 
 // No org: the mirror for a plain wait: a copy removed before its read is a lost read, not the text shown and clear.
 test('a wait does not take a copy removed mid-read as shown, no org', { timeout: 30_000 }, async () => {
   let reads = 0;
-  const scope = { page: () => ({ context: () => ({}), evaluate: async () => 1 }), ariaSnapshot: async () => '', getByText: () => ({ locator: () => ({ count: async () => 1,
-    nth: () => ({ evaluate: async () => { reads++; return { covered: [], checked: 0, clipped: false, detached: true }; } }) }) }) };
+  const scope = { page: () => ({ context: () => ({}), evaluate: async () => 1 }), ariaSnapshot: async () => '', ...copiesOf({ count: async () => 1,
+    nth: () => ({ evaluate: async () => { reads++; return { covered: [], checked: 0, clipped: false, detached: true }; } }) }) };
   const r = await act.waitFor(scope, { text: 'x', timeout: 600 });
   assert.ok(reads > 1, `reads ${reads}`); // control: polled to the deadline, not passed on the first read
   assert.equal(r.coverUnchecked, true, 'still in the DOM by the count, never read: the pass says so');
