@@ -1005,9 +1005,10 @@ in the repo, tracked or new, a project in a subfolder too, and takes each one's 
   smoke slice, as `(metadata)` and `(project)` (the fixture's own project files under `test/fixture/` print with no
   tag). Paths match in any case, and a package directory of `.` holds every
   file under its project's folder, which for the top `sfdx-project.json` is the whole repo.
-- The smoke slice is the first route of each container without `sideEffects`, about 36. Changes to `src/`,
-  `package.json`, `.github/workflows`, a permission set or profile, an app (every route runs in one), the fixture
-  project outside `force-app`, or a fixture or package file no route names select it.
+- The smoke slice is the first route of each container without `sideEffects`, about 36. Changes to `src/`, the
+  code of `automation-scan/` (`src/` uses it), `package.json`, `.github/workflows`, a permission set or profile, an app
+  (every route runs in one), the fixture project outside `force-app`, or a fixture or package file no route names
+  select it.
 - A tool's own file under `src/` (`list.js`, `form.js`, `nav.js`; the `TOOLS` map in `src/select.js`) also selects the
   routes with a step that file is for, under `tools`: a step of its tool, or any step aimed at a component
   (`lwcApiName`, for `lwc.js`), a modal (`inModal`, for `modal.js`) or an iframe (`frame`, for `layer.js`). A route that reaches

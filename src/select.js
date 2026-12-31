@@ -144,7 +144,8 @@ function select(files, before, after, labels = {}, packages = []) {
       if (!shape) alsoSmoke();
       if (!fixture.from.includes(n)) fixture.from.push(n);
     } else if ((f.startsWith('src/') && f !== 'src/combinations.json') || f === 'package.json' || f === 'package-lock.json'
-      || f.startsWith('.github/workflows/') || f.startsWith('test/fixture/')) {
+      || /^automation-scan\/.*\.(js|json)$/.test(f) || f.startsWith('.github/workflows/') || f.startsWith('test/fixture/')) {
+      // src/ requires the scan's code, so a change there reaches what a change of src/ does.
       // The CI steps and the fixture project (sfdx-project.json, config) run before any route.
       wide.from.push(f);
       if (TOOLS[f]) { TOOLS[f].forEach((t) => stepping.add(t)); tools.from.push(f); }
