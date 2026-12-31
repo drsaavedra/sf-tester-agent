@@ -30,10 +30,19 @@ const SHARED = `
   const shuts = (n, child) => n?.localName === 'details' && !n.open && child !== below(n).find((c) => c.localName === 'summary');
   const turned = (t, css) => !css.writingMode.startsWith('horizontal')
     || chain(t).some((n) => n.nodeType === 1 && (getComputedStyle(n).rotate !== 'none' || /^matrix\\([^,]+, (?!0,)/.test(getComputedStyle(n).transform)));
+  // The text a user reads in a box (an input or a textarea), null for any other element. Never a password's: it is marked here too, as
+  // act.js does at a press, so one that the page then switches to show is still one. Nor a text that CSS draws as dots.
+  const boxText = (n, css = getComputedStyle(n)) => {
+    if (!n.matches('textarea, input')) return null;
+    if (n.type === 'password') n.setAttribute('data-sf-ui-password', '');
+    return /^(textarea|text|search|tel|url|email|number)$/.test(n.type) && !n.hasAttribute('data-sf-ui-password')
+      && /^(none)?$/.test(css.webkitTextSecurity ?? '') && css.visibility === 'visible' ? n.value : null;
+  };
   // The text under root as the page draws it, on a new line after a box of its own, a line end or a gap (parted).
-  // at: the part of it that each element draws. nodes: each text node with its start. skip: text nodes to leave out. bare: with the ones that have no box.
+  // at: the part of it that each element draws, then its part of boxes, the boxes with what each holds: a box's text is in no line
+  // of the page. nodes: each text node with its start. skip: text nodes to leave out. bare: with the ones that have no box.
   const drawnOf = (root, skip, bare) => {
-    const [at, nodes, edges] = [new Map(), [], []]; // edges: the inline boxes that open or close after the last text
+    const [at, nodes, edges, boxes] = [new Map(), [], [], []]; // edges: the inline boxes that open or close after the last text
     let [text, tail, last, apart] = ['', ' ', null, false]; // tail: what the text ends in, drawn by last
     const rects = (t) => { const r = document.createRange(); r.selectNodeContents(t); return [...r.getClientRects()].filter((q) => q.width > 1 && q.height > 1); };
     // A gap between two texts: a margin of 1 px, over a fifth of an em of anything else (a highlight has a small padding), or one moved
@@ -78,14 +87,18 @@ const SHARED = `
       apart ||= line;
       edges.push([n, own, 'start']);
       if (n.localName === 'input' && /^(submit|button)$/.test(n.type)) add(n, n.value, own);
+      const boxed = boxes.length;
+      const holds = boxText(n, own);
+      if (holds) boxes.push([n, holds]);
       const slotted = n.localName === 'slot' ? n.assignedNodes() : [];
-      for (const c of slotted.length ? slotted : below(n)) if (!shuts(n, c)) walk(c, own);
+      const stale = n.localName === 'textarea' && n.value !== n.defaultValue; // its text node is what it held first
+      for (const c of stale ? [] : slotted.length ? slotted : below(n)) if (!shuts(n, c)) walk(c, own);
       apart ||= line;
       edges.push([n, own, 'end']);
-      at.set(n, [from, text.length]);
+      at.set(n, [from, text.length, boxed, boxes.length]);
     };
     walk(root);
-    return { text, at, nodes };
+    return { text, at, nodes, boxes };
   };
   // The text through shadow roots, slots and SVG. drawn: only what shows, with a box of its own (a badge, a cell) on its own
   // line; without it all text, to find what is worth the style reads.

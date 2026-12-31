@@ -2935,7 +2935,122 @@ test('waitFor with exact matches the whole text of an element, in the case given
   });
 });
 
-// No org: found tells "Not Approved" from "Approved"; it is short, and never what a box holds.
+// No org: a text that only a box holds shows to a user, so a wait finds it, and a gone waits until no box holds it. Not a password's.
+test('waitFor reads what an input or a textarea holds, never a password, no org', { timeout: 120_000 }, async (t) => {
+  const page = await localPage(t);
+  const body = page.locator('body');
+  const look = (opts, at = body) => act.waitFor(at, { timeout: 0, ...opts }).then((r) => r, (x) => x?.code ?? String(x));
+  const open = async (html, before) => { await page.setContent(`<main>${html}</main>`); if (before) await page.evaluate(before); };
+  const both = async (html, before, text = 'Acme Corp') => { await open(html, before); const r = await look({ text }); return [r.found ?? r, r.inBox, await look({ text, gone: true })]; };
+  const type = (value) => `document.querySelector('input, textarea').value = ${JSON.stringify(value)}`;
+  for (const [what, html, before] of [
+    ['a disabled input, as a lookup after a save', '<input disabled>', type('Acme Corp')],
+    ['a read-only one', '<input readonly value="Acme Corp">'],
+    ...['search', 'tel', 'url', 'email'].map((x) => [`type ${x}`, `<input type="${x}" value="Acme Corp">`]),
+    ['a textarea', '<textarea></textarea>', type('Acme Corp')],
+    ['a textarea with a text of its own', '<textarea>Acme Corp</textarea>'],
+    ['in a shadow root', '<x-f></x-f>', () => { document.querySelector('x-f').attachShadow({ mode: 'open' }).innerHTML = '<input value="Acme Corp">'; }],
+    ['below the fold', '<div style="height:4000px"></div><input value="Acme Corp">'],
+    ['right of its scroller', '<div style="width:200px;overflow:auto"><div style="width:3000px"><input style="margin-left:2000px" value="Acme Corp"></div></div>'],
+    ['at opacity 0, as any text', '<input style="opacity:0" value="Acme Corp">'],
+  ]) await t.test(what, async () => assert.deepEqual(await both(html, before), ['Acme Corp', true, 'TIMEOUT']));
+  for (const [what, html, before] of [
+    ['a password', '<input type="password" value="Acme Corp">'],
+    ['a password whose dots the page takes off', '<input type="password" style="-webkit-text-security:none" value="Acme Corp">'],
+    ['a password that a press switched to show', '<input data-sf-ui-password value="Acme Corp">'],
+    ['a text that CSS draws as dots', '<input style="-webkit-text-security:disc" value="Acme Corp">'],
+    ['a type that draws no text', '<input type="hidden" value="Acme Corp"><input type="checkbox" value="Acme Corp"><input type="radio" value="Acme Corp">'],
+    ['a placeholder', '<input placeholder="Acme Corp">'],
+    ['no display', '<input style="display:none" value="Acme Corp">'],
+    ['visibility hidden', '<input style="visibility:hidden" value="Acme Corp">'],
+    ['a collapsed box', '<div style="height:0;overflow:hidden"><input value="Acme Corp"></div>'],
+    ['left of the page', '<input style="position:absolute;left:-9999px" value="Acme Corp">'],
+    ['a 1x1 assistive box', '<span style="position:absolute;width:1px;height:1px;overflow:hidden"><input value="Acme Corp"></span>'],
+    ['a closed details', '<details><summary>More</summary><input value="Acme Corp"></details>'],
+    ['the first text of a textarea that holds another now', '<textarea>Acme Corp</textarea>', type('Other')],
+  ]) await t.test(`not ${what}`, async () => { const [shown, , gone] = await both(html, before); assert.deepEqual([shown, gone.cutShort], ['TIMEOUT', true]); });
+  await t.test('word edges and exact are those of a page text', async () => {
+    await open('<input value="Not Active"><input type="number" value="12.5"><textarea>two\nlines</textarea>');
+    const found = async (text, exact) => { const r = await look({ text, ...(exact && { exact }) }); return r.found ?? r; };
+    assert.deepEqual([await found('active'), await found('Act'), await found('Active', true), await found('not active', true), await found('Not Active', true)], ['Not Active', 'TIMEOUT', 'TIMEOUT', 'TIMEOUT', 'Not Active']);
+    assert.deepEqual([await found('12.5'), await found('12'), await found('two lines', true), await found('two', true)], ['12.5', 'TIMEOUT', 'two lines', 'TIMEOUT']);
+  });
+  await t.test('a box joins no text beside it, nor parts one', async () => {
+    await open('<label>Name <input value="Acme"></label><p>Pay <input value="5" size="2"> EUR</p>');
+    assert.deepEqual([await look({ text: 'Name Acme' }), (await look({ text: 'Acme' })).inBox], ['TIMEOUT', true]);
+  });
+  await t.test('a label with the first text of a textarea that holds another now is not shown', async () => {
+    await open('<label>Note <textarea>Acme Corp</textarea></label>');
+    assert.equal((await look({ text: 'Note Acme Corp' })).inBox, undefined, 'control: while it holds it');
+    await page.evaluate(type('Other'));
+    assert.equal(await look({ text: 'Note Acme Corp' }), 'TIMEOUT');
+  });
+  await t.test('a covered box is covered', async () => {
+    await open('<div style="position:relative;width:200px"><input value="Acme Corp"><div class="lid" style="position:absolute;inset:0;background:#fff"></div></div>');
+    assert.equal(await look({ text: 'Acme Corp', timeout: 300 }), 'TEXT_COVERED');
+    assert.equal(await look({ text: 'Acme Corp', gone: true }), 'TIMEOUT', 'covered is not gone');
+  });
+  await t.test('a page text wins over a box before it, so inBox says that only a box shows it', async () => {
+    await open('<input value="Acme Corp"><p>Acme Corp Ltd</p>');
+    const r = await look({ text: 'Acme Corp' });
+    assert.deepEqual([r.found, r.inBox], ['Acme Corp Ltd', undefined]);
+    await open('<input value="Acme Corp"><p style="height:0;overflow:hidden">Acme Corp Ltd</p>');
+    const any = await look({ any: [{ text: 'Nowhere' }, { text: 'Acme Corp' }] });
+    assert.deepEqual([any.matched, any.found, any.inBox], [{ index: 1, text: 'Acme Corp' }, 'Acme Corp', true]);
+  });
+  await t.test('with stays, inBox is of the last look', async () => {
+    await open('<input value="Acme Corp"><p></p>', () => { setTimeout(() => { document.querySelector('p').textContent = 'Acme Corp Ltd'; }, 1_000); });
+    const r = await look({ text: 'Acme Corp', stays: true });
+    assert.deepEqual([r.found, r.inBox], ['Acme Corp Ltd', undefined]);
+  });
+  await t.test('a gone waits until the box holds it no more, and a value that comes late fails it', async () => {
+    const wait = async (was, then, ms) => {
+      await open(`<input value="${was}">`);
+      await page.evaluate(([v, after]) => { setTimeout(() => { document.querySelector('input').value = v; }, after); }, [then, ms]);
+      const from = Date.now();
+      const r = await look({ text: 'Acme Corp', gone: true, timeout: 4_000 });
+      return [r.neverSeen ?? r.code ?? r, Date.now() - from];
+    };
+    const [left, ms] = await wait('Acme Corp', '', 1_000);
+    assert.ok(typeof left === 'object' && ms >= 900 && ms < 2_900, `${JSON.stringify(left)} after ${ms} ms`);
+    assert.equal((await wait('', 'Acme Corp', 1_000))[0], 'TIMEOUT');
+  });
+  await t.test('a read of a box that holds another text by then is none of it', async () => {
+    await open('<input value="Other">');
+    const r = await page.locator('input').evaluate(require('../src/layer').read, { covered: true, want: /Acme/ });
+    assert.deepEqual([r.hidden, r.said], [true, undefined]);
+  });
+});
+
+// No org: what a box held is read before an action as the page's text is, so a gone of it knows that it was there. Not a password's.
+test('waitFor gone knows a text that a box held before the action, never a password, no org', { timeout: 60_000 }, async (t) => {
+  const page = await localPage(t);
+  const html = `<c-card><input value="Acme Corp"><textarea></textarea><input type="password" value="hunter2"></c-card>
+    <input id="side" value="Beside it"><button onclick="document.querySelector('c-card').textContent = 'Saved'; document.getElementById('side').remove()">Save</button>`;
+  const gone = async (text, more) => { const r = await act.waitFor(page.locator('c-card'), { text, gone: true, timeout: 0, ...more }); return [r.cutShort, r.neverSeen]; };
+  await page.setContent(html);
+  await page.evaluate(() => { document.querySelector('textarea').value = 'two\nlines'; });
+  await act.click(page, { name: 'Save' });
+  for (const [text, more] of [['Acme Corp'], ['Acme Corp', { exact: true }], ['two lines', { exact: true }]]) assert.deepEqual(await gone(text, more), [undefined, undefined], text);
+  assert.deepEqual(await gone('hunter2'), [true, true]);
+  assert.deepEqual(await gone('two', { exact: true }), [true, true], 'exact is all that the box held');
+  assert.deepEqual(await gone('Beside it'), [true, undefined], 'read, but it did not leave the part');
+  // A box outside the part that the wait reads shows the text too.
+  const fresh = await localPage(t, page.context().browser());
+  const shut = (value) => `<div style="height:0;overflow:hidden"><input value="${value}"></div>`;
+  for (const [card, beside, text, never, more] of [
+    ['', '<input value="Side words">', 'Side words'],
+    ['', '<input value="Side words">', 'Side wrods', true],
+    ['', '<input style="visibility:hidden" value="Hidden words">', 'Hidden words', true],
+    [shut('Twice Twice'), '', 'Twice', true],
+    ['<input value="Not Active">', '<p>Active</p>', 'Active', undefined, { exact: true }],
+  ]) {
+    await fresh.setContent(`<c-card>Card${card}</c-card>${beside}`);
+    assert.equal((await act.waitFor(fresh.locator('c-card'), { text, gone: true, timeout: 0, ...more })).neverSeen, never, `${text} beside ${beside}`);
+  }
+});
+
+// No org: found tells "Not Approved" from "Approved"; it is short, and never what a password box holds.
 test('waitFor says the text of the element that matched, cut short, never a password, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   const body = page.locator('body');

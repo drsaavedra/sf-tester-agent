@@ -250,7 +250,7 @@ function map(tool, args, out, err) {
     // A re-aimed wait is one check, so of its aim only lwcNth is in the key; what it could not see rides outside it.
     // ponytail: the same text in two components can let a pass in one hide a fail in the other; key by the resolved scope if that matters.
     const reason = untyped ? 'met by an error toast, and the condition names no type' : got.cutShort && 'timeoutMs ended the 3 s look for a text that was not there';
-    return make('rendered', args.any || cond, actual, args.lwcNth && { lwcNth: args.lwcNth }, { ...pick(got, ['neverSeen', 'neverSeenSince', 'coverUnchecked']), ...(reason && { weak: true, reason }) });
+    return make('rendered', args.any || cond, actual, args.lwcNth && { lwcNth: args.lwcNth }, { ...pick(got, ['neverSeen', 'neverSeenSince', 'coverUnchecked', 'inBox']), ...(reason && { weak: true, reason }) });
   }
   if (tool === 'sf_list') {
     // The action and its aim are the target; the result, or the evidence of the signal that never came, is actual.

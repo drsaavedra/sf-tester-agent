@@ -71,7 +71,7 @@ test('a wait with stays is a check of its own, and a text that left fails it wit
 });
 
 // A pass that no poll saw, or whose cover went unread, says so on its record; the verdict does not read it yet.
-test('a wait\'s check keeps neverSeen, neverSeenSince and coverUnchecked, also inside any, and they change no verdict', () => {
+test('a wait\'s check keeps neverSeen, neverSeenSince, coverUnchecked and inBox, also inside any, and they change no verdict', () => {
   const gone = { text: 'Busy', gone: true };
   const any = [{ toast: 'Saved' }, gone, { text: 'Done' }];
   for (const [flag, args, out] of [
@@ -81,6 +81,8 @@ test('a wait\'s check keeps neverSeen, neverSeenSince and coverUnchecked, also i
     ['neverSeenSince', { any }, { matched: { index: 1, ...gone } }],
     ['coverUnchecked', { text: 'Done' }, { found: 'Done' }],
     ['coverUnchecked', { any }, { matched: { index: 2, text: 'Done' }, found: 'Done' }],
+    ['inBox', { text: 'Done' }, { found: 'Done' }],
+    ['inBox', { any }, { matched: { index: 2, text: 'Done' }, found: 'Done' }],
   ]) {
     const plain = checks.map('sf_wait', args, out);
     const told = checks.map('sf_wait', args, { ...out, [flag]: true });
