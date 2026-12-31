@@ -445,6 +445,15 @@ test('a pass on one FlexiPage does not replace a fail on another that shares the
   assert.equal(checks.finish(led, 'Two pages', 'PASS').verdict, 'FAIL');
 });
 
+test('a pass on one copy of a component does not replace a fail on another', () => {
+  const led = checks.ledger(new Map(), 'a');
+  checks.begin(led, 'Two copies');
+  const args = (lwcNth) => ({ recordId: '001', lwcApiName: 'card', lwcNth, expect: { path: 'onTop', value: true } });
+  led.checks.push(checks.map('sf_on_top', args(1), null, fail('MEASURE_MISMATCH', { actual: false })));
+  led.checks.push(checks.map('sf_on_top', args(2), { onTop: true }));
+  assert.equal(checks.finish(led, 'Two copies', 'PASS').verdict, 'FAIL');
+});
+
 test('tolerance is for px: a visible share and a null compare exactly, and the message says so', () => {
   const miss = (out, e) => { try { checks.expectReading(out, e); } catch (err) { return err; } };
   assert.equal(miss({ elements: [{ visible: 0.97 }] }, { path: 'elements.0.visible', value: 1, tolerance: 5 })?.code, 'MEASURE_MISMATCH');

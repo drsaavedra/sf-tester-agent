@@ -200,7 +200,7 @@ function expectReading(out, { path, value, tolerance = 0 }) {
   return out;
 }
 
-const AIM = ['selector', 'name', 'role', 'text', 'row', 'column', 'nth', 'recordId', 'lwcApiName', 'inModal', 'frame', 'flexiPageApiName'];
+const AIM = ['selector', 'name', 'role', 'text', 'row', 'column', 'nth', 'recordId', 'lwcApiName', 'lwcNth', 'inModal', 'frame', 'flexiPageApiName'];
 const pick = (args, keys) => Object.fromEntries(keys.filter((k) => args[k] !== undefined).map((k) => [k, args[k]]));
 // The record a call makes, or null: a tool that does not check, or an error that is not a check outcome.
 function map(tool, args, out, err) {

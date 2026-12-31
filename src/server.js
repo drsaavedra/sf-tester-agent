@@ -1232,22 +1232,24 @@ tool('sf_cancel', 'Cancel the open edit form; NO_FORM when none is open; FORM_CO
   state.form = null;
 });
 
-tool('sf_lwc_read', 'Find a custom component on a record page from FlexiPage metadata (opening its tabs), or rendered inside another component there, and return its accessibility snapshot and foundBy. A component placed twice is the copy that shows (none showing, the first); AMBIGUOUS, with each place and its visibilityRule, when both show. An Aura component renders no host to scope by its name: BAD_ARGS within about 2 s (reason auraComponent), so aim at it by role and name on the page; when that check fails, NOT_ON_PAGE carries auraCheckFailed.',
-  { recordId: z.string(), lwcApiName: z.string(), flexiPageApiName: z.string().optional() },
+const lwcNth = z.number().int().min(1).optional().describe('1-based, in page order: which copy of the component, when more than one shows');
+tool('sf_lwc_read', 'Find a custom component on a record page from FlexiPage metadata (opening its tabs), or rendered inside another component there, and return its accessibility snapshot and foundBy. A component placed twice is the copy that shows (none showing, the first). One that shows more than once is AMBIGUOUS, with each copy or place: give lwcNth. An Aura component renders no host to scope by its name: BAD_ARGS within about 2 s (reason auraComponent), so aim at it by role and name on the page; when that check fails, NOT_ON_PAGE carries auraCheckFailed.',
+  { recordId: z.string(), lwcApiName: z.string(), lwcNth, flexiPageApiName: z.string().optional() },
   async (at) => ({ snapshot: await snapshot(await scopeOf(need(), at)) }));
 
 // Where a click or an upload looks: a component on a record page, the newest modal, or the whole page.
 const where = {
   recordId: z.string().optional().describe('the record page to act on, opened unless it shows; with lwcApiName, the component on it'),
-  lwcApiName: z.string().optional(), flexiPageApiName: z.string().optional(), inModal: z.boolean().optional(),
+  lwcApiName: z.string().optional(), lwcNth, flexiPageApiName: z.string().optional(), inModal: z.boolean().optional(),
   frame: z.string().optional().describe('CSS selector of the one visible iframe to work inside, e.g. iframe[title="Report Viewer"] or iframe[name^=vfFrameId]'),
 };
 // timeout: how long a dialog has to open, a wait's own.
-const scopeOf = async (s, { recordId, lwcApiName, flexiPageApiName, inModal, frame }, timeout) => {
+const scopeOf = async (s, { recordId, lwcApiName, lwcNth: nth, flexiPageApiName, inModal, frame }, timeout) => {
+  if (nth && !lwcApiName) throw new lib.SfUiError('BAD_ARGS', 'lwcNth is a copy of a component: give lwcApiName with it, or nth for an element', { lwcNth: nth });
   let scope = s.page;
   if (inModal) scope = await lib.modal.find(s, { timeout, inModal });
   else if (lwcApiName) {
-    const { host, foundBy } = await lib.lwc.locate(s, recordId, lwcApiName, { flexiPageApiName });
+    const { host, foundBy } = await lib.lwc.locate(s, recordId, lwcApiName, { flexiPageApiName, nth });
     state.foundBy = foundBy;
     scope = host;
   } else if (recordId) {
@@ -1320,15 +1322,15 @@ tool('sf_hover', 'Put the mouse over an element aimed as sf_click aims (role and
 tool('sf_drag', 'Drag an element, aimed as sf_click aims, with the mouse: to another element (to), or by an offset in px (by: a column divider, aimed as the slider "<column> column width"). Returns facts to judge, not a verdict: dropped (false: the page took no drop, but the order changed), moved (px; with to, as seen from the target, so a message that opens between them counts too), resized, order, url, and what the source\'s place, the target\'s place and elsewhere lost and gained (texts, values, [images]): a page can refuse a drop in words. It reads the page, not the server: check a saved value with sf_assert_field. DRAG_NO_EFFECT: nothing came of it at either end; saw has text that changed. DRAG_BLOCKED: an end is covered, disabled or off the page, and nothing was dragged. DRAG_STOPPED: the mouse was pressed, then the target left or another page opened: read the page before a retry. To move a Kanban card, sf_list move also confirms the save.',
   {
     name: z.string().optional(), role: z.string().optional(), text: z.string().optional(), ...aim, ...where,
-    to: z.object(Object.fromEntries(['name', 'role', 'text', 'row', 'column', 'lwcApiName', 'flexiPageApiName', 'frame'].map((k) => [k, z.string().optional()]).concat([['nth', aim.nth.describe('')], ['inModal', z.boolean().optional()]]))).strict().optional()
+    to: z.object(Object.fromEntries(['name', 'role', 'text', 'row', 'column', 'lwcApiName', 'flexiPageApiName', 'frame'].map((k) => [k, z.string().optional()]).concat([['nth', aim.nth.describe('')], ['lwcNth', lwcNth.describe('')], ['inModal', z.boolean().optional()]]))).strict().optional()
       .describe('the element to drop on, aimed with the same keys; looked for where the source is unless it names a place of its own'),
     by: z.object({ x: z.number().optional(), y: z.number().optional() }).strict().optional().describe('px right (x) and down (y)'),
   },
   async ({ name, role, text, row, column, nth, to, by, ...at }) => {
     lib.drag.check({ to, by });
     const scope = await scopeOf(need(), at);
-    const { lwcApiName, flexiPageApiName, inModal, frame, ...target } = to || {};
-    const toScope = lwcApiName || inModal || frame ? await scopeOf(need(), { recordId: at.recordId, lwcApiName, flexiPageApiName, inModal, frame }) : scope;
+    const { lwcApiName, lwcNth: copy, flexiPageApiName, inModal, frame, ...target } = to || {};
+    const toScope = lwcApiName || inModal || frame ? await scopeOf(need(), { recordId: at.recordId, lwcApiName, lwcNth: copy, flexiPageApiName, inModal, frame }) : scope;
     if (formHere()) state.form.touched = true; // as a click
     return lib.drag.drag(scope, { source: { name, role, text, row, column, nth }, to: to && target, toScope, by });
   });
@@ -1371,7 +1373,7 @@ tool('sf_wait','Wait until text shows (or, with gone, leaves) in a component, th
     const end = Date.now() + (timeoutMs ?? lib.act.WAIT_MS);
     const wait = (scope, more) => lib.act.waitFor(scope, { text, gone, exact, any, timeout: timeoutMs, ...more });
     // In a window that opens meanwhile every text of this page is gone, so a wait for that stays here.
-    if (at.recordId || at.lwcApiName || at.inModal || at.frame || gone || any?.some((c) => c.gone)) {
+    if (at.recordId || at.lwcApiName || at.lwcNth || at.inModal || at.frame || gone || any?.some((c) => c.gone)) {
       const scope = await scopeOf(s, at, timeoutMs);
       return wait(scope, at.inModal && { timeout: Math.max(0, end - Date.now()) });
     }

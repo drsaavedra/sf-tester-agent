@@ -88,7 +88,8 @@ const slowFound = deferred();
 const fastRead = deferred();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const none = async () => ({ covered: [] }); // a covered pass that ran and found nothing
-lib.lwc.locate = async (s, recordId, lwcApiName) => {
+lib.lwc.locate = async (s, recordId, lwcApiName, { nth } = {}) => {
+  if (lwcApiName === 'copy') return { host: { locator() { return this; }, ariaSnapshot: async () => 'copy', evaluate: none }, foundBy: { via: 'copy', nth } }; // which copy the tool passed on
   if (lwcApiName === 'long') return { host: { locator() { return this; }, ariaSnapshot: async () => 'x'.repeat(7000), evaluate: none }, foundBy: { via: 'long' } };
   if (lwcApiName === 'deep') return { host: { locator() { return this; }, ariaSnapshot: async () => '- region "A":\n  - group:\n    - text: x', evaluate: none }, foundBy: { via: 'deep' } };
   if (lwcApiName === 'late') { await sleep(1500); return { host: { locator() { return this; }, ariaSnapshot: async () => 'late', evaluate: none }, foundBy: { via: 'late' } }; }

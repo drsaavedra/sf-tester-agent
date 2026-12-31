@@ -6,19 +6,21 @@ const { SfUiError } = require('./errors');
 const nav = require('./nav');
 const discover = require('./discover');
 const api = require('./api');
-const { requireEnglish } = require('./session');
+const { requireEnglish, settledCount } = require('./session');
+const { composed } = require('./composed');
 const windows = require('./window');
 const { floored } = require('./wait');
 
 // The live host and how it was found: placed on the FlexiPage, or rendered inside another component (foundBy).
-async function locate(s, recordId, lwcApiName, { flexiPageApiName, timeout = 30_000 } = {}) {
+// nth (1-based, page order) says which copy, when the component shows more than once.
+async function locate(s, recordId, lwcApiName, { flexiPageApiName, nth, timeout = 30_000 } = {}) {
   // Not an id ('.'), it would match any record URL in showsRecord and skip the open.
   if (!nav.isId(recordId)) throw new SfUiError('BAD_ARGS', `${lwcApiName} needs the recordId of the page it is on${recordId ? `; ${recordId} is not a record id` : ''}`, { lwcApiName, recordId });
   await onRecord(s, recordId);
   const page = flexiPageApiName || (await discover.renderedPage(s));
   if (!page) throw new SfUiError('NOT_ON_PAGE', `no FlexiPage was detected on ${s.page.url()}, so ${lwcApiName} cannot be placed`, { reason: 'noFlexiPage', url: s.page.url(), lwcApiName });
-  const place = await discover.lwcOnPage(s, page, lwcApiName);
-  if (!place) return nested(s, page, lwcApiName, { timeout: Math.min(timeout, 10_000) }); // a mistyped name fails in 10 s
+  const place = await discover.lwcOnPage(s, page, lwcApiName, { nth });
+  if (!place) return nested(s, page, lwcApiName, { nth, timeout: Math.min(timeout, 10_000) }); // a mistyped name fails in 10 s
   await openTabs(s, place, { timeout });
   const host = s.page.locator(place.tag).locator('visible=true').first();
   const end = Date.now() + timeout; // one budget for both waits and the Tooling call between them
@@ -35,7 +37,27 @@ async function locate(s, recordId, lwcApiName, { flexiPageApiName, timeout = 30_
     if (standard) throw new SfUiError('NOT_ON_PAGE', `${lwcApiName} is on ${page} but shows no element ${place.tag}: a standard component often draws none, so aim at what it shows without lwcApiName, or read sf_page_snapshot${ruleHint(place.visibilityRule)}`, { ...why('noHost', place.visibilityRule), page, place });
     throw new SfUiError('NOT_ON_PAGE', `${lwcApiName} is on ${page} but did not render${ruleHint(place.visibilityRule)}`, { ...why('notRendered', place.visibilityRule), page, place, ...(aura instanceof Error && { auraCheckFailed: aura.message }) });
   });
-  return { host, foundBy: { via: 'flexiPage', page, tabs: place.tabs } };
+  return { host: await copyOf(s, place.tag, lwcApiName, { page, nth, end }), foundBy: { via: 'flexiPage', page, tabs: place.tabs, ...(nth && { nth }) } };
+}
+
+// Each host's tag and the components it sits in; with text, the start of what it shows too.
+const whereabouts = composed((els, text) => els.map((el) => {
+  const inside = [];
+  for (let r = el.getRootNode(); r.host && inside.length < 3; r = r.host.getRootNode()) inside.push(r.host.localName);
+  return { tag: el.localName, inside, ...(text && { text: textOf(el, true).replace(/\s+/g, ' ').trim().slice(0, 80) }) };
+}));
+
+// The one copy that shows, or the nth: two or more with no nth are AMBIGUOUS, since the first would be a guess.
+async function copyOf(s, tags, lwcApiName, { page, nth, end }) {
+  const all = s.page.locator(tags).locator('visible=true');
+  // A copy can paint after the first, so the one asked for is waited for, 5 s at most.
+  if (nth) await all.nth(nth - 1).waitFor({ timeout: Math.min(floored(end), 5_000) }).catch((e) => { if (e.name !== 'TimeoutError') throw e; });
+  const count = nth ? await all.count() : await settledCount(s.page, all);
+  if (nth ? count >= nth : count < 2) return all.nth((nth || 1) - 1);
+  const copies = (await all.evaluateAll(whereabouts, true)).slice(0, 10);
+  const some = `${lwcApiName} shows ${count} time${count === 1 ? '' : 's'} on ${page}`;
+  if (nth) throw new SfUiError('NOT_FOUND', `${some}, so no number ${nth}; a copy on a closed tab is not counted`, { lwcApiName, page, count, lwcNth: nth, copies });
+  throw new SfUiError('AMBIGUOUS', `${some}: say which with lwcNth (1-based, in the order of copies), or inModal for the one in a dialog`, { lwcApiName, page, count, copies });
 }
 
 // An Aura bundle renders no tag of its name (and no class without CSS of its own), so a wait for its host never ends.
@@ -66,22 +88,24 @@ const tagPattern = (lwcApiName) => `^(?!${PLATFORM}-)[a-z0-9_]+-${discover.escRe
 
 // A component rendered by another component is not on the FlexiPage: walk the shadow roots for a showing host
 // of any namespace. ponytail: tabs are not opened for it; open its parent first (sf_lwc_read) if it sits in one.
-async function nested(s, page, lwcApiName, { timeout }) {
-  const found = await s.page.waitForFunction((pattern) => {
-    const hosts = (n) => { const out = []; for (let r = n.getRootNode(); r.host && out.length < 3; r = r.host.getRootNode()) out.push(r.host.localName); return out; };
+async function nested(s, page, lwcApiName, { nth, timeout }) {
+  const end = Date.now() + timeout;
+  const tags = await s.page.waitForFunction((pattern) => {
     const match = new RegExp(pattern);
+    const out = new Set(); // two namespaces can each have a component of the name
     const walk = (root) => {
       for (const el of root.querySelectorAll('*')) {
-        if (match.test(el.localName) && el.getClientRects().length) return { tag: el.localName, inside: hosts(el) };
-        const hit = el.shadowRoot && walk(el.shadowRoot);
-        if (hit) return hit;
+        if (match.test(el.localName) && el.getClientRects().length) out.add(el.localName);
+        if (el.shadowRoot) walk(el.shadowRoot);
       }
-      return null;
     };
-    return walk(document);
+    walk(document);
+    return out.size && [...out];
   }, tagPattern(lwcApiName), { timeout, polling: 500 }).then((h) => h.jsonValue(), () => null);
-  if (!found) throw new SfUiError('NOT_ON_PAGE', `${lwcApiName} is not placed on ${page} and no component showing now renders it; a parent on a closed tab is not searched, so open the parent first (sf_lwc_read it)`, { reason: 'notOnFlexiPage', page, lwcApiName });
-  return { host: s.page.locator(found.tag).locator('visible=true').first(), foundBy: { via: 'shadowRoots', page, ...found } };
+  if (!tags) throw new SfUiError('NOT_ON_PAGE', `${lwcApiName} is not placed on ${page} and no component showing now renders it; a parent on a closed tab is not searched, so open the parent first (sf_lwc_read it)`, { reason: 'notOnFlexiPage', page, lwcApiName });
+  const host = await copyOf(s, tags.join(', '), lwcApiName, { page, nth, end });
+  const [copy] = await host.evaluateAll(whereabouts);
+  return { host, foundBy: { via: 'shadowRoots', page, tag: tags[0], ...copy, ...(nth && { nth }) } };
 }
 
 // A FlexiPage visibility rule as Tooling metadata gives it ({ criteria, booleanFilter }), in one readable line;
