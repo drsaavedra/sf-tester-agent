@@ -50,9 +50,15 @@ const whereabouts = composed((els, text) => els.map((el) => {
 // The one copy that shows, or the nth: two or more with no nth are AMBIGUOUS, since the first would be a guess.
 async function copyOf(s, tags, lwcApiName, { page, nth, end }) {
   const all = s.page.locator(tags).locator('visible=true');
-  // A copy can paint after the first, so the one asked for is waited for, 5 s at most.
-  if (nth) await all.nth(nth - 1).waitFor({ timeout: Math.min(floored(end), 5_000) }).catch((e) => { if (e.name !== 'TimeoutError') throw e; });
-  const count = nth ? await all.count() : await settledCount(s.page, all);
+  // A number means more than one copy, and an earlier one can paint last: the one asked for, and a second, are waited for,
+  // 5 s at most, then the count must hold for 1 s.
+  const came = nth && await all.nth(Math.max(nth, 2) - 1).waitFor({ timeout: Math.min(floored(end), 5_000) }).then(() => true, (e) => { if (e.name !== 'TimeoutError') throw e; });
+  let count = nth ? await all.count() : await settledCount(s.page, all);
+  for (let was; came && count !== was && Date.now() < end;) {
+    was = count;
+    await s.page.waitForTimeout(1_000);
+    count = await all.count();
+  }
   if (nth ? count >= nth : count < 2) return all.nth((nth || 1) - 1);
   const copies = (await all.evaluateAll(whereabouts, true)).slice(0, 10);
   const some = `${lwcApiName} shows ${count} time${count === 1 ? '' : 's'} on ${page}`;

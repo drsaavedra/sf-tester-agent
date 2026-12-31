@@ -105,3 +105,17 @@ test('lwc nested: a second copy that goes at once is no tie, and a late lwcNth i
   await page.evaluate(() => setTimeout(() => document.body.insertAdjacentHTML('beforeend', '<acme-card>late</acme-card>'), 700));
   assert.equal(await (await lwc.nested({ page }, 'Some_Page', 'card', { nth: 2, timeout: 3_000 })).host.textContent(), 'late');
 });
+
+test('lwc nested: lwcNth picks a copy once the count holds, not the first to paint', { timeout: 60_000 }, async (t) => {
+  const page = await localPage(t);
+  const nested = (nth) => lwc.nested({ page }, 'Some_Page', 'card', { nth, timeout: 10_000 });
+  const before = (text, ms) => page.evaluate(([html, wait]) => setTimeout(() => document.body.insertAdjacentHTML('afterbegin', html), wait), [`<acme-card>${text}</acme-card>`, ms]);
+  await page.setContent('<acme-card>second</acme-card>');
+  await before('first', 1_500);
+  assert.equal(await (await nested(1)).host.textContent(), 'first', 'the first in the page paints last');
+  await page.setContent('<acme-card>second</acme-card><acme-card>third</acme-card>');
+  await before('first', 600);
+  assert.equal(await (await nested(2)).host.textContent(), 'second', 'two show, and one before them paints late');
+  await page.setContent('<acme-card>only</acme-card>'); // control
+  assert.equal(await (await nested(1)).host.textContent(), 'only');
+});

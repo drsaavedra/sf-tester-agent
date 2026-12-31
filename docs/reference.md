@@ -1468,6 +1468,7 @@ Some codes have cases that their message in the table does not show:
 - `AMBIGUOUS` for a component (`lwcApiName`): more than one copy shows. `copies` gives the text of each copy and the components that it is in. When the page
   has the component in two places, `places` gives them. Give `lwcNth`, the number of the copy in page order, from 1. `nth` counts the elements in the component, not
   the components. An `lwcNth` with no `lwcApiName` is `BAD_ARGS`. An `lwcNth` larger than the number of copies that show is `NOT_FOUND`.
+  With `lwcNth`, the tool waits a maximum of 5 s for that copy and for a second one, and then until the count of the copies stays the same for 1 s.
 - `AMBIGUOUS` from `sf_assert_field`: more than one field on the page has the label, for example in the panel of a related record. The tool reads the one that
   the page names as this field. When more than one field has that name and they show the same value, it reads that value. If no field has that name, or
   the values are different, the tool gives this error, with `count` and `copies`, and records no check.
