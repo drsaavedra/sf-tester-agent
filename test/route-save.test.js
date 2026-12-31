@@ -328,6 +328,24 @@ test('a wait for the first of several is saved as the one condition that held, w
   assert.equal((await replayOn({ type: 'error', title: 'Not saved' })).evidence?.code, 'TIMEOUT', 'the same text in an error toast');
 });
 
+test('a saved route keeps exact on a wait, alone or inside any, so a longer text fails its replay', { timeout: 30_000 }, async (t) => {
+  const { call, saved } = await serve(t, { org: 'toasts' });
+  for (const [title, args] of [['Alone', { text: 'Done', exact: true }], ['Inside any', { any: [{ text: 'Done', exact: true }] }]]) {
+    const end = await run(call, title, 'PASS', [open, ['sf_wait', { ...args, timeoutMs: 300 }]]);
+    assert.equal(end.body.route.saved, true, JSON.stringify(end.body));
+    assert.deepEqual(end.body.checks[0].expected, args.any ?? args, 'the check says that the wait was exact');
+    const { route } = saved().at(-1);
+    assert.deepEqual(route.at(-1), { tool: 'sf_wait', args: { ...args, timeoutMs: 300 } });
+    const replayOn = async (text) => (await (await serve(t, { org: 'toasts', env: { STUB_TEXT: text } })).call('sf_run_route', { steps: route })).body;
+    assert.equal((await replayOn('Done')).evidence, undefined, 'control: the page that says it');
+    assert.equal((await replayOn('Not Done')).evidence?.code, 'TIMEOUT', title);
+  }
+  for (const args of [{ any: [{ toast: 'Saved', exact: true }] }, { any: [{ text: 'Done' }], exact: true }]) {
+    const r = await call('sf_run_route', { steps: [opened, { tool: 'sf_wait', args }] });
+    assert.deepEqual([r.body.code, r.body.evidence?.step], ['BAD_ARGS', 1], JSON.stringify(r.body));
+  }
+});
+
 test('a toast whose type no condition can name is saved with no type', { timeout: 30_000 }, async (t) => {
   const { call, saved } = await serve(t, { org: 'toasts', env: { STUB_LATE: JSON.stringify({ type: 'other' }) } });
   const end = await run(call, 'Plain toast', 'PASS', [open, ['sf_press', { key: 'Late' }], ['sf_wait', { any: [{ toast: 'Saved' }], timeoutMs: 1_500 }]]);

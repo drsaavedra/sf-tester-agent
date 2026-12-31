@@ -349,14 +349,15 @@ const standard = () => `^${require('./lwc').PLATFORM}-`; // the tags of the comp
 // One entry a frame: { frame, body, dialog, and each component's tag }.
 const saidIn = (page) => Promise.all((page.frames?.() ?? []).map(async (frame) => ({ frame, ...await inTime(frame.evaluate(shownText, standard()).catch(() => ({})), 2_000, {}) })));
 // Whether the last action, or what came since, took a copy of the text off the part that the wait reads.
-async function wentSince(page, text, scope) {
+async function wentSince(page, { text, exact }, scope) {
   // A part drawn anew is still that part, so it is known by its kind. One that left took its text along: the whole page tells.
   if (!texts.has(page)) return false;
   const el = scope === page || scope.mark ? null : await scope.elementHandle({ timeout: 250 }).catch(() => null);
   const kind = scope.mark ? 'dialog' : await el?.evaluate((n) => (n.matches('dialog, [role=dialog], [role=alertdialog]') ? 'dialog' : /^body$|-/.test(n.localName) && n.localName)).catch(() => null);
   const part = kind && !new RegExp(standard()).test(kind) && kind; // a standard component has no entry: the whole page tells
   const frame = part === 'body' && await el.ownerFrame();
-  const copies = (said) => norm(said.filter((x) => !frame || x.frame === frame).map((x) => x[part || 'body'] ?? '').join('\n')).split(wordsOf(text)).length;
+  const say = (said) => said.filter((x) => !frame || x.frame === frame).map((x) => x[part || 'body'] ?? '').join('\n');
+  const copies = (said) => (exact ? say(said).split(wordsOf(text, { whole: 'line' })) : norm(say(said)).split(wordsOf(text))).length;
   const [before, now] = await Promise.all([texts.get(page) ?? [], saidIn(page)]);
   return copies(before) > copies(now);
 }
@@ -958,11 +959,14 @@ const UNSEEN = '[\\u200b\\u00ad]*';
 const UNSPACED = ['Han', 'Hiragana', 'Katakana', 'Thai', 'Lao', 'Khmer', 'Myanmar'].map((x) => `\\p{sc=${x}}`).join('') + '\\u3099\\u309a\\u30fc\\uff70\\uff9e\\uff9f';
 const BEFORE = `(?![${UNSPACED}])${LETTER}`;
 const AFTER = `(?![${UNSPACED}\\p{sc=Hangul}])${LETTER}`;
-function wordsOf(text, { edges = true } = {}) {
+// whole: the text of an element from end to end, in the case given. 'line' finds it in a page's innerText: a line, or a cell of one.
+const GAP = '[\\s\\u200b\\u00ad]*';
+function wordsOf(text, { edges = true, whole = false } = {}) {
   const chars = [...`${text}`.replace(/[\u200b\u00ad]/g, '').replace(/\s+/g, ' ').trim()];
   const is = (kind, ch) => new RegExp(kind, 'u').test(ch);
   // Any other character goes in by its code: Playwright puts the pattern in a selector, where a quote or >> has a meaning.
   const body = chars.map((ch) => (ch === ' ' ? `(?:${UNSEEN}\\s)+` : is(LETTER, ch) ? ch : `\\u{${ch.codePointAt(0).toString(16)}}`)).join(UNSEEN);
+  if (whole) return new RegExp(whole === 'line' ? `(?<![^\\n\\t])${GAP}${body}${GAP}(?![^\\n\\t])` : `^${GAP}${body}${GAP}$`, 'u');
   return new RegExp(`${edges && is(BEFORE, chars[0]) ? `(?<!${BEFORE}${UNSEEN})` : ''}${body}${edges && is(AFTER, chars.at(-1)) ? `(?!${UNSEEN}${AFTER})` : ''}`, 'iu');
 }
 // The text of the element that matched, one line of FOUND_MAX characters at most round the match. A cut starts at a space
@@ -977,12 +981,13 @@ function foundIn(said, re) {
   return `${from ? '…' : ''}${text.slice(from, from + FOUND_MAX)}${from + FOUND_MAX < text.length ? '…' : ''}`;
 }
 // The conditions a wait names, checked; a route checks them before its first step too.
-function conditions({ text, gone = false, any }) {
-  const conds = any || [{ text, gone }];
-  if ((any && (text != null || gone)) || !conds.length || conds.some((c) => (c.text == null) === (c.toast == null))) {
-    throw new SfUiError('BAD_ARGS', 'give text or any (gone goes inside each any condition), and each condition a text or a toast, not both', { text, gone, any });
+function conditions({ text, gone = false, exact = false, any }) {
+  const conds = any || [{ text, gone, exact }];
+  if ((any && (text != null || gone || exact)) || !conds.length || conds.some((c) => (c.text == null) === (c.toast == null))) {
+    throw new SfUiError('BAD_ARGS', 'give text or any (gone and exact go inside each any condition), and each condition a text or a toast, not both', { text, gone, exact, any });
   }
   if (conds.some((c) => c.toast != null && c.gone)) throw new SfUiError('BAD_ARGS', 'gone is for text, not a toast', { any });
+  if (conds.some((c) => c.toast != null && c.exact)) throw new SfUiError('BAD_ARGS', 'exact is for text, not a toast', { any });
   if (conds.some((c) => c.toast == null && c.type)) throw new SfUiError('BAD_ARGS', 'type is for a toast, not text', { any });
   if (conds.some((c) => !norm(c.text ?? c.toast))) throw new SfUiError('BAD_ARGS', 'an empty text or toast matches everything: give the words to wait for', { text, any });
   return conds;
@@ -990,9 +995,9 @@ function conditions({ text, gone = false, any }) {
 // The toasts raised since the last action or page open that hold a condition.
 const toastsFor = (page, c) => raised(page).filter((t) => (!c.type || norm(t.type) === c.type) && [t.title, t.message].some((x) => norm(x).includes(norm(c.toast))));
 // stop ends it early with nothing: another page met the condition first.
-async function waitFor(scope, { text, gone = false, any, timeout = WAIT_MS, stop = () => false } = {}) {
-  const conds = conditions({ text, gone, any });
-  const patterns = conds.map((c) => (c.text == null ? {} : { words: wordsOf(c.text), loose: wordsOf(c.text, { edges: false }) }));
+async function waitFor(scope, { text, gone = false, exact = false, any, timeout = WAIT_MS, stop = () => false } = {}) {
+  const conds = conditions({ text, gone, exact, any });
+  const patterns = conds.map((c) => (c.text == null ? {} : { words: wordsOf(c.text, { whole: !!c.exact }), loose: wordsOf(c.text, { edges: false }), exact: c.exact }));
   const page = typeof scope.page === 'function' ? scope.page() : scope;
   // gone = no visible match left, not just the first. Polled 100 ms apart; a count mid-navigation reads 0, a closed page throws.
   // A text in the DOM but covered does not hold; covers keeps what covered it as of the last poll.
@@ -1018,22 +1023,26 @@ async function waitFor(scope, { text, gone = false, any, timeout = WAIT_MS, stop
   // ponytail: read on every zero-match poll; measured 2-5 ms median up to an 8k-node page, under the count before it. Throttle if a page costs more.
   // One word too: in "Name<br>Ada" getByText reads "NameAda", where neither has an edge. innerText puts no break beside a
   // button or a badge ("<button>Go</button>Saved"), so a text it holds only without its edges is read again box by box.
-  const across = async ({ words, loose }) => {
+  // exact: innerText leaves out what a component draws round its own text ("Not" before a slotted "Approved"), so the text
+  // as drawn must be no longer; compared in any case, since only innerText applies a CSS text-transform.
+  const across = async ({ words, loose, exact: whole }) => {
     const m = `${(marks += 1)}`;
     const root = typeof scope.page === 'function' ? scope : scope.locator('body');
-    const n = await root.evaluateAll(composed((roots, [re, part, k]) => {
-      const markBy = (has) => {
-        let count = 0;
+    const n = await root.evaluateAll(composed((roots, [re, part, k, drawn]) => {
+      const markBy = (has, holds = has) => { // holds: worth a look inside, as what is round an exact text is not that text
         const walk = (e) => {
-          const inner = [...e.children, ...(e.shadowRoot?.children || [])].filter(has);
-          if (inner.length) inner.forEach(walk); else { e.setAttribute('data-sf-ui-across', k); count++; }
+          const below = count([...e.children, ...(e.shadowRoot?.children || [])]);
+          if (below || !has(e)) return below;
+          e.setAttribute('data-sf-ui-across', k);
+          return 1;
         };
-        roots.filter(has).forEach(walk);
-        return count;
+        const count = (all) => all.filter(holds).reduce((sum, e) => sum + walk(e), 0);
+        return count(roots);
       };
       const flat = (e) => e.innerText || '';
+      if (drawn) return markBy((e) => re.test(flat(e)) && drawn.test(textOf(e, true)), (e) => part.test(flat(e)));
       return markBy((e) => re.test(flat(e))) || (roots.some((e) => part.test(flat(e))) ? markBy((e) => part.test(flat(e)) && re.test(textOf(e, true))) : 0);
-    }), [words, loose, m]).catch((e) => { if (lost(e)) return 0; throw e; });
+    }), [words, loose, m, whole && new RegExp(words.source, 'iu')]).catch((e) => { if (lost(e)) return 0; throw e; });
     if (!n) return null;
     // The mark can be on the scope itself, which locator() does not look at. innerText holds the options of a closed select: not visible.
     const drawn = root.locator(`[data-sf-ui-across="${m}"]`).or(root.locator(`xpath=self::*[@data-sf-ui-across="${m}"]`)).locator('visible=true');
@@ -1082,7 +1091,7 @@ async function waitFor(scope, { text, gone = false, any, timeout = WAIT_MS, stop
   const first = new Map(); // gone condition's index -> { seen, poll } of its first zero
   // The type of the toast that met the condition: error only when no other toast met it.
   const typeOf = (c) => { const types = c.toast == null ? [] : toastsFor(page, c).map((t) => norm(t.type)); return types.find((x) => x !== 'error') ?? types[0]; };
-  const done = async (h) => ({ ...(any ? { matched: { index: h.index, ...h.c, ...(typeOf(h.c) && { type: typeOf(h.c) }) }, toasts: raised(page) } : {}), ...(found.has(h.index) && { found: found.get(h.index) }), ...(h.c.gone && !seenOnce.has(h.index) && !(await wentSince(page, h.c.text, began)) && { neverSeen: true }), [AT]: { seen: h.seen } });
+  const done = async (h) => ({ ...(any ? { matched: { index: h.index, ...h.c, ...(typeOf(h.c) && { type: typeOf(h.c) }) }, toasts: raised(page) } : {}), ...(found.has(h.index) && { found: found.get(h.index) }), ...(h.c.gone && !seenOnce.has(h.index) && !(await wentSince(page, h.c, began)) && { neverSeen: true }), [AT]: { seen: h.seen } });
   let held = null; // the winner of the last poll, kept one poll while a lower-index gone on that poll confirms
   let late = false;
   for (let poll = 0; ; poll++) {
@@ -1111,8 +1120,8 @@ async function waitFor(scope, { text, gone = false, any, timeout = WAIT_MS, stop
     const by = (t) => `${t.tag}${t.label ? ` (${t.label})` : ''}`;
     throw new SfUiError('TEXT_COVERED', list.map((c) => `"${c.text}" is on the page but covered by ${by(c.top)}`).join('; '), { reason: 'covered', covered: list, ...(any && { conditions: conds, toasts: raised(page) }), snapshot: await snapshot(scope) });
   }
-  if (!any) throw new SfUiError('TIMEOUT', `"${text}" did not ${gone ? 'go' : 'show'} within ${timeout} ms`, { text, gone, timeout, snapshot: await snapshot(scope) });
-  const what = conds.map((c) => (c.toast != null ? `a toast with "${c.toast}"${c.type ? ` of type ${c.type}` : ''}` : `"${c.text}" to ${c.gone ? 'go' : 'show'}`));
+  if (!any) throw new SfUiError('TIMEOUT', `"${text}"${exact ? ' (exact)' : ''} did not ${gone ? 'go' : 'show'} within ${timeout} ms`, { text, gone, ...(exact && { exact }), timeout, snapshot: await snapshot(scope) });
+  const what = conds.map((c) => (c.toast != null ? `a toast with "${c.toast}"${c.type ? ` of type ${c.type}` : ''}` : `"${c.text}"${c.exact ? ' (exact)' : ''} to ${c.gone ? 'go' : 'show'}`));
   throw new SfUiError('TIMEOUT', `none of ${what.join(', ')} within ${timeout} ms`, { conditions: conds, timeout, toasts: raised(page), snapshot: await snapshot(scope) });
 }
 

@@ -2796,6 +2796,58 @@ test('waitFor matches a page text on word edges, any case, no org', { timeout: 3
   });
 });
 
+// No org: exact is the whole text of one element, so "Approved" is not proved by "Not Approved".
+test('waitFor with exact matches the whole text of an element, in the case given, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const body = page.locator('body');
+  const look = (opts) => act.waitFor(body, { timeout: 0, exact: true, ...opts }).then((r) => r, (x) => x?.code ?? String(x));
+  const read = async (html, text) => { await page.setContent(html); const r = await look({ text }); return r.found ?? r; };
+  await t.test('a longer text or another letter case does not match', async () => {
+    for (const [html, text] of [['Not Approved', 'Approved'], ['Approved by Ada', 'Approved'], ['Approved.', 'Approved'], ['approved', 'Approved'], ['APPROVED', 'Approved'], ['日本語', '日本'], ['Not<br>Approved', 'Approved'], ['<button>Not</button>Approved', 'Approved']]) {
+      assert.equal(await read(`<main><p>${html}</p></main>`, text), 'TIMEOUT', `"${text}" in "${html}"`);
+    }
+  });
+  await t.test('the whole text matches, white space folded', async () => {
+    for (const [html, text, found] of [['Approved', 'Approved'], ['\n  Contact&nbsp;  Owner \n', ' Contact  Owner ', 'Contact Owner'], ['Not <b>Approved</b>', 'Not Approved'], ['Say "hi" >> 5" / ok\\ `x` [c]', 'Say "hi" >> 5" / ok\\ `x` [c]'], ['\u200bAppr\u00adoved\u200b', 'Approved', '\u200bAppr\u00adoved\u200b'],
+      ['Approved<i style="display:none"> by Ada</i>', 'Approved'], ['<span style="text-transform:uppercase">Approved</span>', 'APPROVED', 'APPROVED']]) {
+      assert.equal(await read(`<main><p>${html}</p><p>Other</p></main>`, text), found ?? text, text);
+    }
+    assert.equal(await read('<main><div><div>Stage</div><div>Working</div></div><p>Other</p></main>', 'Stage Working'), 'Stage Working', 'across elements');
+    assert.equal(await read('<main><input type="submit" value="Send"></main>', 'Send'), 'Send');
+  });
+  await t.test('a component that draws more round its own text is not that text', async () => {
+    const show = async (inside) => { await page.setContent('<main><x-b>Approved</x-b><p>Other</p></main>'); await page.evaluate((h) => { document.querySelector('x-b').attachShadow({ mode: 'open' }).innerHTML = h; }, inside); return look({ text: 'Approved' }); };
+    assert.equal(await show('<b>Not </b><slot></slot>'), 'TIMEOUT');
+    assert.equal((await show('<b><slot></slot></b>')).found, 'Approved', 'control');
+  });
+  await t.test('inside any, each condition has its own, and a failure names it', async () => {
+    await page.setContent('<main><p>Not Approved</p></main>');
+    const any = [{ text: 'Approved', exact: true }, { text: 'Approved' }];
+    const r = await act.waitFor(body, { any, timeout: 0 });
+    assert.deepEqual([r.found, r.matched], ['Not Approved', { index: 1, text: 'Approved' }]);
+    assert.deepEqual((await act.waitFor(body, { any: [{ text: 'Not Approved', exact: true }], timeout: 0 })).matched, { index: 0, text: 'Not Approved', exact: true });
+    await assert.rejects(act.waitFor(body, { any: any.slice(0, 1), timeout: 0 }), { code: 'TIMEOUT', message: /"Approved" \(exact\) to show/ });
+    await assert.rejects(act.waitFor(body, { text: 'Approved', exact: true, timeout: 0 }), (e) => e.code === 'TIMEOUT' && e.evidence.exact === true && /"Approved" \(exact\) did not show/.test(e.message));
+    await assert.rejects(act.waitFor(body, { any: [{ toast: 'Saved', exact: true }], timeout: 0 }), { code: 'BAD_ARGS', message: /exact is for text/ });
+    await assert.rejects(act.waitFor(body, { any: [{ text: 'x' }], exact: true, timeout: 0 }), { code: 'BAD_ARGS' }, 'a top-level exact beside any');
+  });
+  await t.test('gone matches the same way, and only the whole text taken away was seen', async () => {
+    const leave = async (html, text) => {
+      await page.setContent(`<main>${html}<p>Other</p></main>`);
+      await act.armToasts(page);
+      await page.locator('#go').evaluate((e) => new Promise((ok) => { setTimeout(() => { e.remove(); ok(); }, 100); }));
+      return (await look({ text, gone: true })).neverSeen;
+    };
+    assert.equal(await leave('<p id="go">Not Approved</p>', 'Approved'), true);
+    assert.equal(await leave('<p id="go">APPROVED</p>', 'Approved'), true, 'another letter case');
+    assert.equal(await leave('<p id="go">Approved</p>', 'Approved'), undefined);
+    assert.equal(await leave('<table><tr id="go"><td>Ada</td><td>Approved</td><td>Yes</td></tr></table>', 'Approved'), undefined, 'a cell');
+    assert.equal(await leave('<div id="go"><div>Stage</div><div>Working</div></div>', 'Stage Working'), undefined, 'across elements');
+    await page.setContent('<main><p>Approved</p></main>');
+    assert.equal(await look({ text: 'Approved', gone: true }), 'TIMEOUT');
+  });
+});
+
 // No org: found tells "Not Approved" from "Approved"; it is short, and never what a box holds.
 test('waitFor says the text of the element that matched, cut short, never a password, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);

@@ -48,6 +48,10 @@ test('sf_wait records matched, or null on a timeout; a gone wait carries its tex
   assert.deepEqual([met.expected, met.actual], ['Approved', 'Not Approved']);
   assert.deepEqual(checks.map('sf_wait', { any }, { matched: { index: 0 }, found: 'All Done' }).actual, { index: 0, found: 'All Done' });
   assert.deepEqual(checks.map('sf_wait', { text: 'Busy', gone: true }, {}).actual, { text: 'Busy', gone: true });
+  // exact is part of what was asked, so a pass without it is another check and does not clear the exact one's fail.
+  const exact = checks.map('sf_wait', { text: 'Approved', exact: true }, {}, fail('TIMEOUT', {}));
+  assert.deepEqual([exact.expected, exact.actual, checks.latest([exact, met]).length], [{ text: 'Approved', exact: true }, null, 2]);
+  assert.deepEqual(checks.map('sf_wait', { text: 'Busy', gone: true, exact: true }, {}).actual, { text: 'Busy', gone: true, exact: true });
   assert.equal(checks.map('sf_wait', { any }, {}).actual, null);
 });
 

@@ -14,7 +14,7 @@ if (process.env.STUB_START_MS) lib.session.START_MS = Number(process.env.STUB_ST
 lib.session.aliasUsername = async (alias) => { if (['unresolvable', 'unresolvable-too'].includes(alias)) throw new Error('stub: alias file unreadable'); return ['stub-alias', 'closed-stub', 'shut-stub'].includes(alias) ? 'stub' : alias; };
 lib.session.fromAlias = async (alias) => ({ alias, ...(alias === 'bare' && { accessToken: TOKEN }) }); // bare: a start that fails with the bare token
 let n = 0;
-// alias toasts: a page with a toast list; sf_press arms as the real press does, and key Toast raises a "Saved" toast, key Late one 700 ms later (STUB_LATE: its keys). Its one text is Done.
+// alias toasts: a page with a toast list; sf_press arms as the real press does, and key Toast raises a "Saved" toast, key Late one 700 ms later (STUB_LATE: its keys). Its one text is Done (STUB_TEXT: another).
 let raiseToast = () => {};
 const realPress = lib.act.press;
 lib.act.press = async (page, opts) => {
@@ -32,7 +32,8 @@ lib.session.start = async ({ alias }, opts = {}) => {
     const context = { exposeFunction: async (n, fn) => { raiseToast = fn; }, addInitScript: async () => {} };
     await lib.act.recordToasts(context);
     return { alias, browser: {}, tokenUserId: '005stubt', apiVersion: '60.0', accessToken: TOKEN, page: { toasts: true, on: () => {}, isClosed: () => false, url: () => frontdoor, context: () => context, ariaSnapshot: async () => 'page', evaluate: async () => ({ covered: [] }),
-      getByText: (text) => ({ locator: () => ({ count: async () => Number(text === 'Done'), nth: () => ({ evaluate: async () => ({ checked: 1, covered: [] }) }) }) }) } };
+      locator: () => ({ evaluateAll: async () => 0 }),
+      getByText: (words) => ({ locator: () => ({ count: async () => Number(words.test(process.env.STUB_TEXT || 'Done')), nth: () => ({ evaluate: async () => ({ checked: 1, covered: [] }) }) }) }) } };
   }
   if (alias === 'launch') throw new lib.SfUiError('STUB_LAUNCH', 'stub', { headless: opts.headless }); // the launch options sf_start passed
   // persona: a persona's own alias, whose user lacks View All Data, as session.start reads it.
