@@ -2829,15 +2829,19 @@ test('waitFor matches a page text on word edges, any case, no org', { timeout: 3
   });
   await t.test('a number is one word with its minus and its separators, and an underscore is part of a word', async () => {
     for (const [html, text] of [['2.5', '5'], ['2.5', '2'], ['1,250.00', '250'], ['1,250.00', '1'], ['1,000', '1'], ['1.000', '1'], ['$1,100.00', '100.00'], ['$1,100.00', '100'], ['100.50', '100'], ['1,00,000', '1'], ['-5', '5'], ['a \u22125 b', '5'], ['(-5)', '5'], ['-$5.00', '$5'], ['-$5.00', '5'], ['$-5', '5'],
-      ['1\u2019250', '250'], ['1&nbsp;250,00', '250'], ['1\u202f250', '1'], ['3-5', '-5'], ['1.5 items', '5 items'], ['Not_Active', 'Active'], ['Active_c', 'Active'], ['-<b>5</b>', '5'], ['2.<b>5</b>', '5']]) {
+      ['1\u2019250', '250'], ['1&nbsp;250,00', '250'], ['1\u202f250', '1'], ['3-5', '-5'], ['1.5 items', '5 items'], ['Not_Active', 'Active'], ['Active_c', 'Active'], ['-<b>5</b>', '5'], ['2.<b>5</b>', '5'], ['10,20', '10'], ['1.234,56', '234'], ['1,2,3 or 2.5', '5']]) {
       assert.equal(await read(`<main><p>${html}</p></main>`, text), 'TIMEOUT', `"${text}" in "${html}"`);
     }
     for (const [html, text] of [['100.00', '100'], ['$100.00', '$100'], ['$100.00', '100'], ['100,00 \u20ac', '100'], ['1,250.00', '1,250'], ['1,250.00', '1,250.00'], ['2.0000', '2'], ['Total 100.00.', '100'], ['-5', '-5'], ['-$5.00', '-$5'], ['3-5', '5'], ['3-5', '3'], ['Case-5', '5'],
-      ['2026-12-31', '12'], ['2026-12-31', '31'], ['It is 5.', '5'], ['5, then 6', '5'], ['Total: 5,', '5'], ['Step 1.Next', '1'], ['10:30', '30'], ['5%', '5'], ['Room 5 250', '5'], ['Non-Active', 'Active'], ['Active.', 'Active'], ['Size - 5', '5']]) {
+      ['2026-12-31', '12'], ['2026-12-31', '31'], ['It is 5.', '5'], ['5, then 6', '5'], ['Total: 5,', '5'], ['Step 1.Next', '1'], ['10:30', '30'], ['5%', '5'], ['Room 5 250', '5'], ['Non-Active', 'Active'], ['Active.', 'Active'], ['Size - 5', '5'],
+      // A date with dots, a version and a list are no one number.
+      ['31.12.2026', '2026'], ['31.12.2026', '31'], ['31.12.2026', '12'], ['v1.2.3', '2'], ['1,2,3', '1'], ['1,2,3', '2'], ['1,2,3', '3'], ['10,20,30', '10'], ['Rooms 2026\u2019100', '100']]) {
       assert.equal(await read(`<main><p>${html}</p></main>`, text), html, `"${text}" in "${html}"`);
     }
     await page.setContent('<main><p>2.5</p></main>');
     assert.equal((await look({ text: '5', gone: true })).neverSeen, true);
+    await page.setContent('<main><p>31.12.2026</p></main>');
+    assert.equal(await look({ text: '2026', gone: true }), 'TIMEOUT');
   });
   await t.test('a hidden text is not taken as shown for a longer word the component draws', async () => {
     const show = async (inside) => { await page.setContent('<x-f>Active </x-f>'); await page.evaluate((h) => { document.querySelector('x-f').attachShadow({ mode: 'open' }).innerHTML = `<h2>${h}</h2><div style="visibility:hidden"><slot></slot></div>`; }, inside); return look({ text: 'Active' }); };

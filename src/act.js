@@ -963,6 +963,11 @@ const AFTER = `(?![${UNSPACED}\\p{sc=Hangul}])${LETTER}`;
 const DIGIT = '\\p{Nd}';
 const GROUP = `['\\u2019\\u00a0\\u202f](?=${DIGIT}{3}(?!${DIGIT}))`;
 const MINUS = `(?<!${LETTER})[-\\u2212]\\p{Sc}?`;
+// The start of a number up to here: only a run that is one number to its end, so not a date (31.12.2026), a version or a list
+// (1,2,3). Groups of three, or as in 1,00,000, then one decimal part; 10,20 is one too, since a comma can be the decimal mark.
+const GROUPED = [[',', '\\.'], ['\\.', ','], ["['\\u2019]", '[.,]'], ['[\\u00a0\\u202f]', '[.,]']].map(([by, point]) => `${DIGIT}{1,3}(?:${by}${DIGIT}{3})+(?:${point}${DIGIT}+)?`).join('|');
+const WHOLE = `(?:${GROUPED}|${DIGIT}{1,2}(?:,${DIGIT}{2})+,${DIGIT}{3}(?:\\.${DIGIT}+)?|${DIGIT}+(?:[.,]${DIGIT}+)?)`;
+const IN_NUMBER = `(?<!${DIGIT}(?:[.,]|${GROUP})?)(?=${WHOLE}(?!${DIGIT}|[.,]${DIGIT}|${GROUP}))(?:${DIGIT}|[.,](?=${DIGIT})|${GROUP})+`;
 const ZEROS = `(?:0{1,2}|0{4,})(?!${DIGIT}|[.,]${DIGIT})`;
 // whole: the text of an element from end to end, in the case given. 'line' finds it in the text of a page: a line.
 const GAP = '[\\s\\u200b\\u00ad]*';
@@ -974,8 +979,8 @@ function wordsOf(text, { edges = true, whole = false } = {}) {
   if (whole) return new RegExp(whole === 'line' ? `(?<![^\\n\\t])${GAP}${body}${GAP}(?![^\\n\\t])` : `^${GAP}${body}${GAP}$`, 'u');
   if (!edges) return new RegExp(body, 'iu');
   const amount = chars.join('').match(/^[-\u2212]?\p{Sc}?\p{Nd}/u)?.[0]; // it starts with a number
-  const before = `${is(BEFORE, chars[0]) ? `(?<!${BEFORE}${UNSEEN})` : ''}${amount ? (/^[-\u2212]/.test(amount) ? `(?<!${LETTER})` : `(?<!${MINUS}|${DIGIT}(?:[.,]|${GROUP}))`) : ''}`;
-  const after = `${is(AFTER, chars.at(-1)) ? `(?!${UNSEEN}${AFTER})` : ''}${is(DIGIT, chars.at(-1)) ? `(?![.,](?!${ZEROS})${DIGIT}|${GROUP})` : ''}`;
+  const before = `${is(BEFORE, chars[0]) ? `(?<!${BEFORE}${UNSEEN})` : ''}${amount ? (/^[-\u2212]/.test(amount) ? `(?<!${LETTER})` : `(?<!${MINUS}|${IN_NUMBER})`) : ''}`;
+  const after = `${is(AFTER, chars.at(-1)) ? `(?!${UNSEEN}${AFTER})` : ''}${is(DIGIT, chars.at(-1)) ? `(?!(?<=${IN_NUMBER})(?:[.,](?!${ZEROS})${DIGIT}|${GROUP}))` : ''}`;
   return new RegExp(`${before}${body}${after}`, 'iu');
 }
 // The text of the element that matched, one line of FOUND_MAX characters at most round the match. A cut starts at a space
