@@ -3,6 +3,7 @@
 // chain: one save of read()'s graph, ordered by stages.json, with its cascaded saves; who writes a field last.
 // A record state drops false criteria (UNKNOWN stays); a true root-save rule fails the whole DML (blockedBy, no writer).
 const STAGES = require('./stages.json');
+const { JOB } = require('./read');
 const { flowEntry, changeOnly, formula, getter, UNKNOWN } = require('./criteria');
 
 const STEP = Object.fromEntries(STAGES.stages.map((s) => [s.id, s.step]));
@@ -13,8 +14,6 @@ const ONCE = RULE['static-once-per-transaction'].id;
 const MAX_SAVES = 500;
 // The `async` of a flow's scheduled path. When it runs is not known here, so its write is possible, never sure.
 const SCHEDULED = 'scheduled path';
-// The methods of a queued, batch or scheduled class that Apex runs.
-const JOB = ['execute', 'start', 'finish'];
 // ponytail: upsert cascades as an update, merge as a delete; a per-record insert/update split needs the data.
 const EVENT = { insert: 'insert', update: 'update', delete: 'delete', undelete: 'undelete', upsert: 'update', merge: 'delete' };
 const same = (a, b) => a?.toLowerCase() === b?.toLowerCase();

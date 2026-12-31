@@ -93,32 +93,17 @@ function filter(f, get) {
   return FILTER[f.operator] ? CMP[FILTER[f.operator]](left, right) : UNKNOWN;
 }
 
-// from src/rule.js filter(): "1 AND (2 OR 3)" over the results; AND beside OR with no parentheses is UNKNOWN.
+// "1 AND (2 OR 3)" over the results, read as a formula; AND beside OR with no parentheses is UNKNOWN, as in src/rule.js.
 function logic(expr, results) {
-  const toks = expr.match(/\(|\)|\w+/g) || [];
-  if (toks.join('') !== expr.replace(/\s+/g, '')) return UNKNOWN;
-  const levels = [{}];
-  for (const t of toks) {
-    if (t === '(') levels.push({});
-    else if (t === ')') levels.pop();
-    else if (/^(and|or)$/i.test(t)) {
-      const lv = levels.at(-1);
-      if (!lv) return UNKNOWN;
-      lv[t.toLowerCase()] = true;
-      if (lv.and && lv.or) return UNKNOWN;
-    }
+  const mixed = (level) => /\band\b/i.test(level) && /\bor\b/i.test(level);
+  let rest = expr;
+  for (let before; before !== rest;) {
+    before = rest;
+    rest = rest.replace(/\(([^()]*)\)/g, (all, level) => (mixed(level) ? all : '1'));
   }
-  let i = 0;
-  const fail = Symbol('bad');
-  const atom = () => {
-    const t = toks[i++];
-    if (t === '(') { const v = orExpr(); if (toks[i++] !== ')') throw fail; return v; }
-    if (/^\d+$/.test(t) && results[Number(t) - 1] !== undefined) return results[Number(t) - 1];
-    throw fail;
-  };
-  const andExpr = () => { let v = atom(); while (toks[i]?.toUpperCase() === 'AND') { i++; v = and(v, atom()); } return v; };
-  const orExpr = () => { let v = andExpr(); while (toks[i]?.toUpperCase() === 'OR') { i++; v = or(v, andExpr()); } return v; };
-  try { const v = orExpr(); return i === toks.length ? v : UNKNOWN; } catch (e) { if (e === fail) return UNKNOWN; throw e; }
+  const numbers = expr.match(/\d+/g) ?? [];
+  if (mixed(rest) || /[^\s()\d]/.test(expr.replace(/\b(?:and|or)\b/gi, '')) || numbers.some((n) => results[n - 1] === undefined)) return UNKNOWN;
+  return formula(expr.replace(/\band\b/gi, '&&').replace(/\bor\b/gi, '||').replace(/\d+/g, 'c$&'), (name) => results[name.slice(1) - 1]);
 }
 
 // "Only when updated to meet the criteria" needs the prior state, which the scan never has; it holds on an update only.
