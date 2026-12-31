@@ -179,10 +179,11 @@ test('the agent asks a PASS for one typed check', () => {
   assert.doesNotMatch(agent, /report that pass as weak/);
 });
 
-// Access is not the page, so only a requirement about the API itself may end at a check's PASS.
-test('the agent ends only a requirement about the user\'s own API call at a PASS, with no page', () => {
+// Access is not the page, so only a requirement about the API itself may end at its checks, and only where they prove it.
+test('the agent ends only a requirement about the user\'s own API call at its checks, and makes the call where they do not answer', () => {
   const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
-  assert.match(agent, /A requirement about the user's own API call \(what the API gives or refuses that user, with no page named\) ends at its checks' `PASS`, with no scenario and no page: report those lines as its row\. Every other requirement runs in the browser as below, a `PASS` one too: access is not the page\./);
+  assert.match(agent, /A requirement about the user's own API call \(what the API gives or refuses that user, no page named\) gets no scenario and no page: report its checks' lines as its row\. A `\[verified\]` `PASS` is its PASS, for a save only from a `record` check: a grant is no proof of a save\. A `FAIL` is its FAIL, also on a check you wrote\. With any other line, or none, make the call as that user \(`sf_login_as`, then `sf_api` `as=user`, which only reads, and only `\/ui-api`\) and report what it answered\. If that cannot make the call, report the requirement as not answered\. Every other requirement runs in the browser as below, a `PASS` one too: access is not the page\./);
+  assert.match(agent, /5\. Turn each requirement that runs in the browser into scenarios before the first step/);
 });
 
 // verify's user lookup leaves out an assignment that expired, so a persona with that set matches no user.

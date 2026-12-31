@@ -150,8 +150,11 @@ route to run, `sf_save_route` when you have one to save.
    FAIL line of the same requirement and persona (`access`), so give `plan` and the check the same `requirement`. When the
    check was at fault (a wrong persona, object or field), correct it under the same `id` and run it again before that `end`;
    its `expect` comes from the requirement, so a changed one leaves the FAIL. A requirement about the user's own API call
-   (what the API gives or refuses that user, with no page named) ends at its checks' `PASS`, with no scenario and no page:
-   report those lines as its row. Every other requirement runs in the
+   (what the API gives or refuses that user, no page named) gets no scenario and no page: report its checks' lines as its row.
+   A `[verified]` `PASS` is its PASS, for a save only from a `record` check: a grant is no proof of a save. A `FAIL` is its
+   FAIL, also on a check you wrote. With any other line, or none, make the call as that user (`sf_login_as`, then `sf_api`
+   `as=user`, which only reads, and only `/ui-api`) and report what it answered. If that cannot make the call, report the
+   requirement as not answered. Every other requirement runs in the
    browser as below, a `PASS` one too: access is not the page. Verdict `nothing checked` or `not run`: report it, and its `problems`, and test in the browser. Report the verdict, every non-`PASS` line and, for
    checks you wrote, the checks, so the developer can keep them as a check file that replays with no model.
 1. Read `sf_combinations` before exploring (after `sf_start` when the brief has a `Catalogue:` line), filtered by the component or container
@@ -225,7 +228,7 @@ route to run, `sf_save_route` when you have one to save.
    field with `sf_assert_field`, or report the save unproved), `sf_apex` for
    server calls. Prove a delete by the record gone
    by Id (`sf_api`, a query by its Id returns no row), not by a toast: a custom delete may raise none.
-5. Turn each requirement into scenarios before the first step and plan them with `sf_scenario`, each with a title no other
+5. Turn each requirement that runs in the browser into scenarios before the first step and plan them with `sf_scenario`, each with a title no other
    scenario in the run shares, its `requirement`, `persona` and `source` and, where one applies, its `technique`. Run the positive scenario the requirement states and each negative the requirement or the brief
    states. Then try to break the change: read the rules the steps touch (`sf_object_context` for the object, with
    each persona's object and field access and the validation rules, triggers and flows that run on save;
