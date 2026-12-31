@@ -178,8 +178,8 @@ test('a project file that resolves into the bench key at read time is refused, n
   // Every other project read goes through the same helper: only the check file and sfdx-project.json, which the guard judges, read directly.
   const direct = (f) => (fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8').match(/fs\.(readFileSync|copyFileSync|cpSync|createReadStream)\(/g) ?? []).length;
   assert.deepEqual([direct('verify.js'), direct('cascade.js')], [2, 1], 'verify.js: readProject and the check file; cascade.js: readIn itself');
-  // The visible, page, class, grants, recordAccess, flowAccess (check and element), grantedBy, runAs session-set, runAs session-grant, runAs group-member, org-copy compare and sf_preflight UserEntityAccess org-lookup catches have end-to-end tests; the two matrix ones and matrix itself only this count.
-  assert.equal(fs.readFileSync(path.join(__dirname, '..', 'src', 'verify.js'), 'utf8').match(/notUsage\(e\)/g)?.length, 16);
+  // The visible, page, page's object read, class, grants, recordAccess, flowAccess (check and element), grantedBy, runAs session-set, runAs session-grant, runAs group-member, org-copy compare and sf_preflight UserEntityAccess org-lookup catches have end-to-end tests; the two matrix ones and matrix itself only this count.
+  assert.equal(fs.readFileSync(path.join(__dirname, '..', 'src', 'verify.js'), 'utf8').match(/notUsage\(e\)/g)?.length, 17);
 });
 
 test('a class is one item for its source and meta file, an lwc file is its bundle, and only an Apex-calling bundle is checkable', { timeout: 30_000 }, (t) => {
@@ -928,6 +928,17 @@ test('a check whose branch file resolves into the bench key at read time is refu
   const layout = path.join(p.dir, D, 'layouts/SfUiTyped__c-SF UI Typed Layout.layout-meta.xml');
   intoKey(key, layout);
   refused(await go(p, org({ md: ORG_MD('Edit') })), layout);
+  // A set file that only the object read of a hand-off reads, as the field has no field-level security.
+  const q = project(t, [{ ...page('size', [LAYOUT]), persona: NAMED }]);
+  put(q, `${LAYOUT}.layout-meta.xml`, LAYOUT_XML('Required'));
+  put(q, 'flexipages/Dyn.flexipage-meta.xml', dynFile('SfUiTyped__c'));
+  put(q, 'permissionsets/SfUi_Probe.permissionset-meta.xml', '<PermissionSet></PermissionSet>');
+  const exempt = () => org({ describe: { name: 'Size__c', permissionable: false, nillable: true, createable: true, defaultedOnCreate: false } });
+  assert.match((await go(q, exempt())).out[0], /^NEEDS BROWSER size /, 'control');
+  const set = path.join(q.dir, D, 'permissionsets/SfUi_Probe.permissionset-meta.xml');
+  fs.renameSync(set, path.join(key, 'set.xml'));
+  fs.symlinkSync(path.join(key, 'set.xml'), set);
+  refused(await go(q, exempt()), set);
 });
 
 // A project whose size check names no flexiPage, with these FlexiPage files and changes to the check.
@@ -1616,13 +1627,17 @@ test('pageRequired: a PASS on a field only a session-based set lets the persona 
   assert.match(await object(['0PSnamed'], { allData: 'view' }), /^PASS size /, 'View All Data on the profile reads it too');
   assert.match(await object([]), /^PASS size /, 'a no on the object is unchanged');
   assert.ok((await object([], { allData: 'view', allDataIds: ['0PSnamed'] })).startsWith(handed), 'View All Data of the set, with no row for the object');
-  // The object is read for a PASS alone: a failed read is an ERROR there, and takes no FAIL away.
+  // A failed read of the object is an ERROR for a PASS, and takes no FAIL away.
   const outdated = { describe: { name: 'Size__c', permissionable: false, nillable: false, createable: true, defaultedOnCreate: false }, groupSet: true, groupStatus: 'Outdated' };
   assert.match(await go1(outdated), /^ERROR size Size__c group SfUi_Probe has Status Outdated, not Updated/);
   assert.match(await go1(outdated, { required: false }), /^FAIL size Size__c required is true, the requirement says false/);
   // A hand-off for another reason also says what a Login As session may lack.
   const dyn = await go1({}, { form: FLEXI_XML('required').replace('<FlexiPage>', '<FlexiPage><sobjectType>SfUiTyped__c</sobjectType><type>RecordPage</type>') });
   assert.match(dyn, /^NEEDS BROWSER size Size__c the project holds the Dynamic Forms page Dyn of SfUiTyped__c, .*; sf_login_as runs no login flow, so its session may not activate SfUi_Probe: no Size__c there is not a FAIL \(/, dyn);
+  // So for the object, and a failed read of it keeps the hand-off and says so.
+  const form = FLEXI_XML('required').replace('<FlexiPage>', '<FlexiPage><sobjectType>SfUiTyped__c</sobjectType><type>RecordPage</type>');
+  assert.match(await go1({ fieldGrantIds: ['0PSprofile'], grantIds: ['0PSnamed'] }, { form }), /^NEEDS BROWSER size Size__c the project holds the Dynamic Forms page Dyn .*; sf_login_as runs no login flow, so its session may not activate SfUi_Probe: no Size__c there is not a FAIL \(/);
+  assert.match(await go1({ ...outdated, describe: { ...outdated.describe, nillable: true } }, { form }), /^NEEDS BROWSER size Size__c the project holds the Dynamic Forms page Dyn .*; what gives the read of SfUiTyped__c could not be read: group SfUi_Probe has Status Outdated/);
   // View All Fields of another set reads the field outside the session.
   const two = project(t, [{ ...page('size', [LAYOUT]), persona: { ...NAMED, permissionSets: ['SfUi_Probe', 'All_Fields'] } }]);
   put(two, `${LAYOUT}.layout-meta.xml`, LAYOUT_XML('Required'));

@@ -441,8 +441,8 @@ keep such a check in a check file.
   default only for a custom object, so for a standard object its file must be on the branch, else the check is an ERROR.
   A PASS is NEEDS BROWSER, and the line names the set or group, when only a session-based set or group gives the
   persona the read of the object, the read of the field or the access to the app. A FAIL stays a FAIL. The check reads the
-  access to the object only for a PASS of a persona with a set or group. When that read fails, the PASS is an ERROR that
-  says why. A persona that cannot read the object gets no different answer: use a `grants` check for that.
+  access to the object only for a persona with a set or group, and not for a FAIL. When that read fails, a PASS is an
+  ERROR that says why, and a NEEDS BROWSER line adds the error. A persona that cannot read the object gets no different answer: use a `grants` check for that.
 - **`classAccess` checks** say whether the persona can call an Apex class, which a `record` check cannot see because
   `System.runAs` ignores class access. A permission set file on the branch decides for itself (its `<classAccesses>`
   block), else the org's `SetupEntityAccess` for the profile, the named sets and a group's component sets, less what the

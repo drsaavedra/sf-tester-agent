@@ -1400,11 +1400,17 @@ const DIFFERS = 'which can hold the field differently from the layout';
 async function pageCheck(c, ctx) {
   const rests = [];
   const r = await formCheck(c, ctx, rests);
-  // The object is read only where a session-based set can make a PASS a hand-off, so a failed read takes no FAIL away.
+  if (!['pass', 'handoff'].includes(r.status)) return r;
   // Whether the persona reads the object at all is a grants check's answer, and explain's user (ctx.forms) was on the form.
-  if (r.status === 'pass' && !ctx.forms && c.persona.permissionSets.length) rests.push(...await sessionGrant({ ...c, field: undefined }, 'read', ctx));
+  if (!ctx.forms && c.persona.permissionSets.length) {
+    try { rests.push(...await sessionGrant({ ...c, field: undefined }, 'read', ctx)); } catch (e) {
+      if (r.status === 'pass') throw e;
+      notUsage(e);
+      r.error += `; what gives the read of ${c.object} could not be read: ${e.message}`;
+    }
+  }
   const needs = rests.filter(Boolean);
-  if (!needs.length || !['pass', 'handoff'].includes(r.status)) return r;
+  if (!needs.length) return r;
   // As grantResult: a PASS on an object, a field or an app only a session-based source gives is the page's; a FAIL stays.
   const miss = `no ${c.field}`;
   return { ...r, status: 'handoff', error: r.error ? `${r.error}; ${noFlow(sourcesOf(needs), miss)}` : onlyInSession(c, `gets ${c.field} on the form`, needs, miss) };
