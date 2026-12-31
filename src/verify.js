@@ -1336,10 +1336,17 @@ const grantResult = (c, name, { from, branch, session }, ok, want, [can, cannot]
 };
 // The cheaper read before the page (spec choice 15): sf_api as=user on a UI API path, in a Login As session.
 const asUser = (path) => `read ${path} with sf_api as=user after sf_login_as, and open the page only if that read cannot answer`;
-// Login As runs no login flow (spec limit 46), so it may lack the session a session-based set needs.
-const noFlow = (sets) => `sf_login_as runs no login flow, so its session may not activate ${sets.join(', ')}: a no read there is not a FAIL`;
+// Login As runs no login flow (spec limit 46), so it may lack the session a session-based set needs; miss: what it then shows.
+const noFlow = (sets, miss = 'a no read') => `sf_login_as runs no login flow, so its session may not activate ${sets.join(', ')}: ${miss} there is not a FAIL`;
+const inSession = (sets) => `only in a session that activates ${sets.join(', ')}`;
 // Why an expected yes that only session-based sources give is handed off; can: what the persona can do there.
-const onlyInSession = (c, can, session) => `session-based source: valid only in the session that activates it: ${whoOf(c)} ${can} only in a session that activates ${session.join(', ')}; ${noFlow(session)}`;
+const onlyInSession = (c, can, session, miss) => `session-based source: valid only in the session that activates it: ${whoOf(c)} ${can} ${inSession(session)}; ${noFlow(session, miss)}`;
+// The session-based sources a held grant rests on, or none; other() reads a grant that implies it, which may hold outside the session.
+async function restsOn(got, other) {
+  if (!got.ok || !got.session) return [];
+  const o = await other?.();
+  return o && !o.session ? [] : got.session;
+}
 // The sets that would grant what a persona lacks: branch set files, else up to five custom-first org sets from `from` (an
 // SObject and WHERE; p the path to its PermissionSet). No `from`: only the branch is searched, and `none` says why.
 async function grantedBy(ctx, granted, from, p = '', none) {
@@ -1381,7 +1388,21 @@ const DIFFERS = 'which can hold the field differently from the layout';
 // A layout-required field is enforced only by the UI, so this reads metadata: which form the persona gets, whether the
 // field is on it and required there or on the field itself, each fact from the branch's file else the org.
 async function pageCheck(c, ctx) {
+  const rests = new Set();
+  const r = await formCheck(c, ctx, rests);
+  if (!rests.size || !['pass', 'handoff'].includes(r.status)) return r;
+  // As grantResult: a PASS on a field or an app only a session-based source gives is the page's; a FAIL stays.
+  const miss = `no ${c.field}`;
+  return { ...r, status: 'handoff', error: r.error ? `${r.error}; ${noFlow([...rests], miss)}` : onlyInSession(c, `gets ${c.field} on the form`, [...rests], miss) };
+}
+// rests: filled with the session-based sources the persona's read of the field and its app rest on.
+async function formCheck(c, ctx, rests) {
   const { s, api, proj } = ctx;
+  const openApp = async () => {
+    const { refused, session } = await appAccess(c, ctx);
+    if (refused) throw new Error(refused);
+    session.forEach((n) => rests.add(n));
+  };
   const q = toolingOf(s, api);
   // What explain's session saw on the page: a layout is then in no doubt, and its reader can give no page or app.
   const form = ctx.forms?.[c.object];
@@ -1401,8 +1422,7 @@ async function pageCheck(c, ctx) {
   // The persona must get this page in the app (its record type checked too) and open the app: each an ERROR, never a verdict,
   // and the page first, as for componentVisible, so an app the org lacks says so.
   const lands = c.flexiPage && (await personaLands(c, ctx));
-  const noApp = c.flexiPage && (await appRefusal(c, ctx));
-  if (noApp) throw new Error(noApp);
+  if (c.flexiPage) await openApp();
   const fromFile = fieldFromFile(c, f, fieldXml);
   const exempt = unpermissionable(c, f, fieldXml);
   let security = '';
@@ -1411,6 +1431,7 @@ async function pageCheck(c, ctx) {
     // A field the org lacks has no org grants, and a profile file's name does not map from its label: not checkable.
     if (!read.ok && !f) throw new Error(`read access to ${c.field} is not checkable: the org lacks the field and no permission set on the branch grants it`);
     if (!read.ok) return { check: c.id, name: c.field, status: 'fail', error: `${whoOf(c)} cannot read ${c.field}`, detail: `field-level security from ${read.from}` };
+    (await restsOn(read, () => viewAllFields(c, ctx))).forEach((n) => rests.add(n));
     security = `; readable from ${read.from}`;
   }
   let landed = '', unread = '', pages = [];
@@ -1463,8 +1484,7 @@ async function pageCheck(c, ctx) {
   // The app says which page the persona gets, so it answers before the layout does; only the field's own definition stands without it.
   if (c.app && !c.flexiPage && (!fieldReq || !copies.length)) {
     const got = await appPages(c, ctx, objectName);
-    const refused = await appRefusal(c, ctx);
-    if (refused) throw new Error(refused);
+    await openApp();
     const dyn = got.find((x) => x.places);
     if (dyn) return { ...base, status: 'handoff', error: `the persona gets the Dynamic Forms page ${dyn.page}${dyn.type ? ` for record type ${dyn.type}` : ''} in ${c.app}, ${DIFFERS}: give flexiPage ${dyn.page}${dyn.type ? ` and recordType ${dyn.type}` : ''} too`, detail: `${label} from ${from}${unread}` };
     unread = `; the persona gets ${[...new Set(got.map((x) => x.page ?? "Lightning's own page"))].join(', ')} in ${c.app}, which places no fields`;
@@ -1502,7 +1522,6 @@ async function pageCheck(c, ctx) {
 
 // Whether the persona holds each permission a rule names: a custom one through SetupEntityAccess, a standard one through the
 // set's Permissions column (a muting set's own columns), each from a branch set file else the org.
-const personaHas = async (...a) => (await personaHold(...a)).ok;
 async function personaHold(c, kind, name, { s, api, proj }) {
   const rest = queryOf(s, api);
   const mine = name.toLowerCase();
@@ -1651,12 +1670,16 @@ async function readAccess(c, rules, ctx, describe) {
     orgGrants: async (ids) => (await rest(`SELECT Id FROM ObjectPermissions WHERE SobjectType = '${sq(sobject)}' AND PermissionsRead = true AND ParentId IN (${inList(ids)}) LIMIT 1`)).length > 0,
   });
   const object = got.ok;
+  // session: the session-based sources the reads rest on; base: the same reads in a session that activates none of them.
+  const asleep = await restsOn(got, () => allData(c, ctx, 'read'));
+  const session = new Set(asleep);
+  const base = { object: !asleep.length, fields: {} };
   if (!object) {
     // An object no set holds a row for (Task, Event, User) has no object permission to read: not decided, never hidden.
     // A branch-defined object's set row decides it, unless the profile reads every object (View or Modify All Data).
     const inBranch = inFile && [c.object, ownName(proj.namespace, c.object, { object: true })].some((n) => resolveCI(proj, objectFile(n)));
-    if (inBranch ? got.allData : !(await rest(`SELECT Id FROM ObjectPermissions WHERE SobjectType = '${sq(sobject)}' LIMIT 1`)).length) return { object: 'unknown', fields, none: [] };
-    return { object, fields, none: [] };
+    if (inBranch ? got.allData : !(await rest(`SELECT Id FROM ObjectPermissions WHERE SobjectType = '${sq(sobject)}' LIMIT 1`)).length) return { object: 'unknown', fields, none: [], session };
+    return { object, fields, none: [], session };
   }
   for (const name of [...new Set([c.field, ...read].filter(Boolean))]) {
     const key = name.toLowerCase();
@@ -1670,8 +1693,11 @@ async function readAccess(c, rules, ctx, describe) {
     const real = f?.name ?? describeField({ fields: defs.map((n) => ({ name: n })) }, name)?.name;
     const got = await canRead({ ...c, field: name }, { s, api, proj, names: { object: sobject, field: real ?? name, compound: f?.compoundFieldName } });
     fields[key] = got.ok ? 'read' : real ? 'none' : 'unknown';
+    const sets = await restsOn(got, () => viewAllFields(c, ctx));
+    if (sets.length) base.fields[key] = 'none';
+    sets.forEach((n) => session.add(n));
   }
-  return { object, fields, none: Object.keys(fields).filter((k) => fields[k] === 'none') };
+  return { object, fields, none: Object.keys(fields).filter((k) => fields[k] === 'none'), session, base: { ...base, fields: { ...fields, ...base.fields } } };
 }
 
 // What the persona sees of a component in each of the check's cases, by evaluating its rule and its containers' rules.
@@ -1703,26 +1729,35 @@ async function visibleVerdicts(c, ctx, arms = false) {
   if (arms && groups.every((g) => g.length) && !c.cases.some((k) => !k.expect.visible)) throw new Error(`${c.action ? `${c.action} on ${c.component}` : what} has a visibility rule (${says(rules)}): add a case where it does not show`);
   const text = JSON.stringify(rules.map((r) => r.rule));
   const need = (kind) => [...new Set([...text.matchAll(new RegExp(`\\{!\\$Permission\\.${kind}\\.([\\w]+)\\}`, 'g'))].map((m) => m[1]))];
-  const held = async (kind) => Object.fromEntries(await Promise.all(need(kind).map(async (n) => [n, await personaHas(c, kind, n, ctx)])));
-  const [customPermissions, standardPermissions] = [await held('CustomPermission'), await held('StandardPermission')];
+  const held = async (kind) => Promise.all(need(kind).map(async (n) => [n, await personaHold(c, kind, n, ctx)]));
+  const perms = [await held('CustomPermission'), await held('StandardPermission')];
   const access = await readAccess(c, rules, ctx, got.describe);
-  const own = c.field ? access.fields[c.field.toLowerCase()] : 'read';
+  // Every session-based source a permission or a read rests on; an answer that changes without them holds only in their session.
+  const session = [...new Set([...access.session, ...perms.flat().flatMap(([, h]) => h.session ?? [])])];
   const noRead = !access.object ? `cannot read ${c.object}` : access.none.length ? `cannot read ${access.none.join(', ')}` : '';
   // The bundle's gates hide blocks inside the component, not the component: they are listed here, and --matrix tells who holds each.
   const lwc = bundleGates(c, proj)?.gates.map((g) => `${g.permission} ${g.status === 'STATIC' ? 'static' : 'NOT_STATIC'}`).join(', ');
   // A field placed twice: each placement's own rules apart, joined by |, and a container rule every placement shares once.
   const shared = groups.length > 1 ? groups[0].filter((r) => groups.every((g) => g.some((x) => x.rule === r.rule))) : [];
   const placed = groups.length > 1 ? `placed ${groups.length} times, shown where any placement is: ${groups.map((g) => says(g.filter((r) => !shared.some((x) => x.rule === r.rule))) || 'no rule of its own').join(' | ')}${shared.length ? `; on every placement: ${says(shared)}` : ''}` : '';
+  // One case's answer for these reads and the permissions has() says are held.
+  const answer = (k, { object, fields }, has) => {
+    const own = c.field ? fields[c.field.toLowerCase()] : 'read';
+    // No object access, or no FLS on the field itself: nothing of it shows. A field whose access is not decided is UNKNOWN.
+    if (object === 'unknown') return rule.UNKNOWN;
+    if (!object || own === 'none') return false;
+    if (own === 'unknown') return rule.UNKNOWN;
+    const [custom, standard] = perms.map((list) => Object.fromEntries(list.map(([n, h]) => [n, has(h)])));
+    const state = { record: k.record ?? {}, user: k.user ?? {}, customPermissions: overlay(custom, k.customPermissions), standardPermissions: overlay(standard, k.standardPermissions), formFactor: k.formFactor, access: fields };
+    return groups.map((g) => g.map((r) => rule.evaluate(r.rule, { ...state, unreadable: CALIBRATED.includes(ruleKind(c, r)) ? 'null' : 'unknown' })).reduce(rule.and, true)).reduce(rule.or);
+  };
   const from = `${landed}${xml ? 'branch file' : 'org'}; ${placed || (rules.length ? says(rules) : 'no rule')}${noRead ? `; persona ${noRead}` : ''}${lwc ? `; lwc gates: ${lwc}` : ''}`;
   return {
     from,
     rows: c.cases.map((k) => {
-      // No object access, or no FLS on the field itself: nothing of it shows. A field whose access is not decided is UNKNOWN.
-      if (access.object === 'unknown') return { k, got: rule.UNKNOWN };
-      if (!access.object || own === 'none') return { k, got: false };
-      if (own === 'unknown') return { k, got: rule.UNKNOWN };
-      const state = { record: k.record ?? {}, user: k.user ?? {}, customPermissions: overlay(customPermissions, k.customPermissions), standardPermissions: overlay(standardPermissions, k.standardPermissions), formFactor: k.formFactor, access: access.fields };
-      return { k, got: groups.map((g) => g.map((r) => rule.evaluate(r.rule, { ...state, unreadable: CALIBRATED.includes(ruleKind(c, r)) ? 'null' : 'unknown' })).reduce(rule.and, true)).reduce(rule.or) };
+      const verdict = answer(k, access, (h) => h.ok);
+      const base = session.length ? answer(k, access.base ?? access, (h) => h.ok && !h.session) : verdict;
+      return { k, got: verdict, base, session: base === verdict ? [] : session };
     }),
   };
 }
@@ -1730,21 +1765,21 @@ async function visibleVerdicts(c, ctx, arms = false) {
 // The words of a component-not-placed ERROR, which sf_preflight reports as a setup step.
 const NOT_PLACED = 'is not placed on';
 
-// Why the persona cannot open the check's app, or null: branch applicationVisibilities, else org TabSet rows via AppMenuItem,
-// and Lightning Console User for a console app (branch app file, else org). ponytail: no profile file; TabSet over-predicts standard apps.
+// Whether the persona can open the check's app: refused says why not, session names the session-based sources a yes rests on.
+// Read from branch applicationVisibilities, else org TabSet rows via AppMenuItem, and Lightning Console User for a console app (branch app file, else org). ponytail: no profile file; TabSet over-predicts standard apps.
 // One read per persona and app in a run; a failed read is not kept.
-function appRefusal(c, ctx) {
-  const seen = ctx.appRefusal ?? (ctx.appRefusal = new Map());
+function appAccess(c, ctx) {
+  const seen = ctx.appAccess ?? (ctx.appAccess = new Map());
   const key = JSON.stringify([c.persona.profile, ...c.persona.permissionSets, c.app]).toLowerCase();
-  if (!seen.has(key)) seen.set(key, readAppRefusal(c, ctx).catch((e) => { seen.delete(key); throw e; }));
+  if (!seen.has(key)) seen.set(key, readAppAccess(c, ctx).catch((e) => { seen.delete(key); throw e; }));
   return seen.get(key);
 }
-async function readAppRefusal(c, ctx) {
+async function readAppAccess(c, ctx) {
   const { s, api, proj } = ctx;
   const rest = queryOf(s, api);
   // A standard app may be named bare or standard__X, the spelling the page lookup's CustomApplication row needs.
   const named = (ns, n) => sameName(proj.namespace, ns ? `${ns}__${n}` : n, c.app) || (ns === 'standard' && sameName(proj.namespace, n, c.app));
-  const visible = (await personaGrants(c, {
+  const visible = await personaGrants(c, {
     rest, proj,
     fileGrants: (xml) => block(xml, 'applicationVisibilities').some((b) => named(...splitNs(unxml(b.match(/<application>([^<]*)<\/application>/)?.[1] ?? ''))) &&/<visible>true</.test(b)),
     // AppMenuItem answers no row to a Name filter for a standard app, so the rows are named by ApplicationId.
@@ -1754,8 +1789,8 @@ async function readAppRefusal(c, ctx) {
       const apps = await rest(`SELECT Name, NamespacePrefix FROM AppMenuItem WHERE ApplicationId IN (${inList([...new Set(rows.map((r) => r.SetupEntityId))])})`);
       return apps.some((a) => named(a.NamespacePrefix, a.Name));
     },
-  })).ok;
-  if (!visible) return `${whoOf(c)} cannot open app ${c.app}: its profile and permission sets give no visibility of it`;
+  });
+  if (!visible.ok) return { refused: `${whoOf(c)} cannot open app ${c.app}: its profile and permission sets give no visibility of it` };
   // A branch app file's navType decides (none is standard, but a standard__ file with none asks the org), else the org's
   // console apps: one list per run, a failed read not kept. A standard app named bare is written standard__X on the branch.
   const own = ownFile(proj, (n) => `applications/${n}.app-meta.xml`, c.app);
@@ -1763,24 +1798,37 @@ async function readAppRefusal(c, ctx) {
   const nav = (own ?? std)?.match(/<navType>\s*([^<\s]+)\s*<\/navType>/)?.[1];
   const isConsole = nav != null || (own != null && !/^standard__/i.test(c.app)) ? nav === 'Console'
     : (await (ctx.consoles ??= rest("SELECT DeveloperName, NamespacePrefix FROM AppDefinition WHERE NavType = 'Console'").catch((e) => { delete ctx.consoles; throw e; }))).some((a) => named(a.NamespacePrefix, a.DeveloperName));
-  if (!isConsole || await personaHas(c, 'StandardPermission', 'LightningConsoleAllowedForUser', ctx)) return null;
-  return `${whoOf(c)} cannot open console app ${c.app}: its profile and permission sets give no Lightning Console User`;
+  const lcu = isConsole ? await personaHold(c, 'StandardPermission', 'LightningConsoleAllowedForUser', ctx) : { ok: true };
+  if (!lcu.ok) return { refused: `${whoOf(c)} cannot open console app ${c.app}: its profile and permission sets give no Lightning Console User` };
+  return { session: [...new Set([...await restsOn(visible), ...await restsOn(lcu)])] };
 }
 
 // A componentVisible answer is the evaluator's, not the rendered page's: its measured match goes on every PASS and FAIL.
 const EVALUATED = 'its evaluator matched the rendered page at the tested release (checked 270, matched 270)';
+const shownAs = (c) => (c.action ? `${c.action} on ${c.component}` : target(c));
+// The session-based sources one verdict rests on, and the answer without them: an app only they open shows nothing without them.
+function sessionOnly({ got, base, session }, app) {
+  const without = app.session.length ? false : base;
+  return { without, sets: without === got ? [] : [...new Set([...session, ...app.session])] };
+}
 async function visibleCheck(c, ctx) {
   const { from, rows } = await visibleVerdicts(c, ctx, ctx.arms !== false); // sf_preflight sets arms false: one shown case
   // A persona that cannot open the app gets no page: each case is an ERROR, never a verdict (Dave, 2026-12-03).
-  const noApp = await appRefusal(c, ctx);
-  if (noApp) return rows.map(({ k }) => ({ check: c.id, name: k.name, status: 'error', error: noApp }));
-  return rows.map(({ k, got }) => {
+  const app = await appAccess(c, ctx);
+  if (app.refused) return rows.map(({ k }) => ({ check: c.id, name: k.name, status: 'error', error: app.refused }));
+  return rows.map((row) => {
+    const { k, got } = row;
     const base = { check: c.id, name: k.name, detail: from };
+    const { sets, without } = sessionOnly(row, app);
+    // What a session that activates none of them shows; when that is not settled, the other answer.
+    const miss = (without === rule.UNKNOWN ? !got : without) ? 'shown' : 'hidden';
     // A rule it cannot settle is a hand-off to the browser layer, not a failure; it is never a pass.
-    if (got === rule.UNKNOWN) return { ...base, status: 'handoff', error: `UNKNOWN: the rule reads an input the case does not give, or a comparison not measured${k.handoff ?? c.handoff ? `; owner: ${k.handoff ?? c.handoff}` : ''}` };
+    if (got === rule.UNKNOWN) return { ...base, status: 'handoff', error: `UNKNOWN: the rule reads an input the case does not give, or a comparison not measured${k.handoff ?? c.handoff ? `; owner: ${k.handoff ?? c.handoff}` : ''}${sets.length ? `; ${noFlow(sets, miss)}` : ''}` };
+    // As grantResult: a PASS that does not hold without the session-based sources is the page's; a FAIL stays.
+    if (got === k.expect.visible && sets.length) return { ...base, status: 'handoff', error: onlyInSession(c, `has ${shownAs(c)} ${got ? 'shown' : 'hidden'}`, sets, miss) };
     const answered = { ...base, detail: `${from}; ${EVALUATED}`, evidence: 'predicted' };
     if (got === k.expect.visible) return { ...answered, status: 'pass' };
-    return { ...answered, status: 'fail', error: `${c.action ? `${c.action} on ${c.component}` : target(c)} is ${got ? 'shown' : 'hidden'}, the requirement says ${k.expect.visible ? 'shown' : 'hidden'}` };
+    return { ...answered, status: 'fail', error: `${shownAs(c)} is ${got ? 'shown' : 'hidden'}, the requirement says ${k.expect.visible ? 'shown' : 'hidden'}` };
   });
 }
 
@@ -1792,6 +1840,7 @@ async function matrix(checks, ctx, log) {
   const cells = [];
   const errors = [];
   const word = (g) => (g === rule.UNKNOWN ? 'UNKNOWN' : g ? 'shown' : 'hidden');
+  const only = (sets) => (sets?.length ? ` ${inSession(sets)}` : '');
   const who = (p) => [p.profile, ...p.permissionSets].join(' + ');
   let stopped = false;
   for (const [key, cs] of groups) {
@@ -1812,12 +1861,12 @@ async function matrix(checks, ctx, log) {
     log(`matrix ${key}: ${cases.map((k) => k.name).join(' | ')}`);
     for (const persona of personas.values()) {
       if (ctx.signal?.aborted) { stopped = true; break; }
-      let rows;
+      let rows, app;
       try {
         const c = { ...cs[0], persona, cases };
         ({ rows } = await visibleVerdicts(c, ctx));
-        const noApp = await appRefusal(c, ctx);
-        if (noApp) throw new Error(noApp);
+        app = await appAccess(c, ctx);
+        if (app.refused) throw new Error(app.refused);
       } catch (e) {
         notUsage(e);
         errors.push({ name: `matrix/${key}/${who(persona)}`, message: e.message });
@@ -1825,14 +1874,14 @@ async function matrix(checks, ctx, log) {
         continue;
       }
       cells.push(...rows.map((r) => ({ id: `matrix/${key}/${who(persona)}/${r.k.name}`, got: r.got })));
-      log(`${who(persona)}: ${rows.map((r) => word(r.got)).join(' | ')}`);
+      log(`${who(persona)}: ${rows.map((r) => word(r.got) + (r.got === rule.UNKNOWN ? '' : only(sessionOnly(r, app).sets))).join(' | ')}`);
     }
     const scan = bundleGates(cs[0], ctx.proj);
     if (!cs[0].field && !cs[0].action && !cs[0].component.includes(':')) log(`lwc gate scan skipped: ${cs[0].component} is named by identifier, name its componentName to scan the bundle`);
     for (const g of scan?.gates ?? []) {
       if (g.status === 'NOT_STATIC') { log(`NOT_STATIC lwc gate ${g.permission}: ${g.reason}`); continue; }
       const held = [];
-      try { for (const persona of personas.values()) held.push(await personaHas({ ...cs[0], persona }, 'CustomPermission', g.permission, ctx)); } catch (e) {
+      try { for (const persona of personas.values()) held.push(await personaHold({ ...cs[0], persona }, 'CustomPermission', g.permission, ctx)); } catch (e) {
         notUsage(e);
         errors.push({ name: `matrix/${key}/lwc gate ${g.permission}`, message: e.message });
         log(`lwc gate ${g.permission}: ERROR ${e.message}`);
@@ -1840,7 +1889,7 @@ async function matrix(checks, ctx, log) {
       }
       // Blocks read the permission both ways: one line per polarity, so none is hidden behind the first.
       const polarities = [...new Set(g.gates.map((x) => x.shownWhenHeld))];
-      for (const shownWhenHeld of polarities) log(`lwc gate ${g.permission}${polarities.length > 1 ? ` (blocks shown when ${shownWhenHeld ? 'held' : 'not held'})` : ''}: ${[...personas.values()].map((p, i) => `${who(p)} ${held[i] === shownWhenHeld ? 'shown' : 'hidden'}`).join(' | ')}`);
+      for (const shownWhenHeld of polarities) log(`lwc gate ${g.permission}${polarities.length > 1 ? ` (blocks shown when ${shownWhenHeld ? 'held' : 'not held'})` : ''}: ${[...personas.values()].map((p, i) => `${who(p)} ${held[i].ok === shownWhenHeld ? 'shown' : 'hidden'}${only(held[i].session)}`).join(' | ')}`);
     }
   }
   const unknown = cells.filter((x) => x.got === rule.UNKNOWN).length;
