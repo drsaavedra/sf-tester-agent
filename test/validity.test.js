@@ -789,6 +789,24 @@ test('userFor matches a session-based set or group the persona names only for a 
   await assert.rejects(go([set('Probe_Read', 'Session')], ['Probe_Read'], undefined), /NO_PERSONA_USER/, 'held only as session-based');
   await assert.rejects(go([group('Grp', 'Session')], ['Grp'], undefined), /NO_PERSONA_USER/, 'a group held only as session-based');
   assert.equal(await go(held, plain, undefined), '005A', 'one beside the named sets is still no other view');
+  // Either column says session-based, for both kinds of caller.
+  const flagged = set('Flagged');
+  flagged.PermissionSet.HasActivationRequired = true;
+  for (const ask of [true, undefined]) assert.equal(await go([set('Probe_Read'), flagged], ['Probe_Read'], ask), '005A', 'a set with only the flag is left out');
+});
+
+test('an expired assignment is no part of a persona, a lookup or what a user is now', { timeout: 30_000 }, async (t) => {
+  const row = (Name, IsActive) => ({ AssigneeId: '005a', IsActive, PermissionSet: { Name, NamespacePrefix: null, Type: 'Regular', HasActivationRequired: false }, PermissionSetGroup: null });
+  const answer = (q) => (q.includes('FROM PermissionSetAssignment') ? [row('Kept', true), row('Expired', false)].filter((r) => r.IsActive || !/ IsActive = true/.test(q.replace(/Assignee\.IsActive = true/, '')))
+    : q.includes('FROM User') ? [{ Id: '005a', Profile: { Name: 'Read Only' } }] : []);
+  for (const ask of [true, false]) {
+    const go = (permissionSets) => validity.userFor(async (q) => answer(q), { profile: 'Read Only', permissionSets }, undefined, undefined, ask);
+    assert.equal(await go(['Kept']), '005a');
+    await assert.rejects(go(['Kept', 'Expired']), /NO_PERSONA_USER/, `session ${ask}`);
+  }
+  personaOrg(t, answer);
+  assert.deepEqual((await validity.actsAs(on({ loggedInAs: '005a' }), '005a')).permissionSets, ['Kept']);
+  assert.deepEqual((await validity.personaOf(on({ loggedInAs: '005a' }))).permissionSets, ['Kept']);
 });
 
 // One rule for a token's refusal (verify's rule read and discover's persona parts): a coded 400 INVALID_TYPE only.

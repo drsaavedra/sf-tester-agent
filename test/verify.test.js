@@ -1901,7 +1901,7 @@ test('an unprefixed name filters on a null prefix, or null or the project namesp
   const o = org({ md: ORG_MD('Required'), describe: { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false } });
   await go(p, o);
   const has = (re) => o.asked.some((q) => re.test(q));
-  assert.ok(has(/FROM PermissionSet WHERE Name = 'SfUi_Probe' AND NamespacePrefix = null AND IsOwnedByProfile = false ORDER BY NamespacePrefix NULLS FIRST LIMIT 1/), o.asked.join('\n'));
+  assert.ok(has(/FROM PermissionSet WHERE Name = 'SfUi_Probe' AND NamespacePrefix = null AND IsOwnedByProfile = false ORDER BY PermissionSetGroupId NULLS FIRST, NamespacePrefix NULLS FIRST LIMIT 1/), o.asked.join('\n'));
   assert.ok(has(/FROM PermissionSet WHERE Name = 'Grp' AND NamespacePrefix = 'pk' AND IsOwnedByProfile/));
   assert.ok(has(/FROM RecordType WHERE SobjectType = 'SfUiTyped__c'$/), o.asked.join('\n'));
   const plain = org({ groupSet: true });
@@ -2771,6 +2771,21 @@ test('grants on a permission: a yes only an org session-based set gives is NEEDS
   // An unexpected yes from a session set stays a FAIL: "must not hold" never goes to the page.
   const not = await gog(project(t, [pgrants('g', 'ViewSetup', false)]), porg({ sessionSets: ['SfUi_Probe'], std: ['0PSnamed'] }));
   assert.match(not.out[0], /^FAIL g held ViewSetup .* holds ViewSetup, the requirement says not/, not.out.join('\n'));
+});
+
+test('a set the org calls session-based in either column is one, and a plain set goes before a group of its name', { timeout: 30_000 }, async (t) => {
+  const go = async (rows) => {
+    const o = porg({ std: ['0PSnamed'] });
+    const { call } = o.api;
+    // The org's rows for the name, in the order the query asks for.
+    o.api.call = async (x, q) => (/FROM PermissionSet WHERE Name = 'SfUi_Probe'/.test(decodeURIComponent(q)) ? { records: (/ORDER BY PermissionSetGroupId NULLS FIRST,/.test(decodeURIComponent(q)) ? rows.toSorted((a, b) => !!a.PermissionSetGroup - !!b.PermissionSetGroup) : rows).slice(0, 1) } : call(x, q));
+    return (await gog(project(t, [pgrants('g', 'ViewSetup', true)]), o)).out[0];
+  };
+  const set = (more) => ({ Id: '0PSnamed', Type: 'Regular', HasActivationRequired: false, PermissionSetGroup: null, ...more });
+  assert.match(await go([set()]), /^PASS g /, 'control: a plain set');
+  for (const more of [{ Type: 'Session' }, { HasActivationRequired: true }]) assert.match(await go([set(more)]), new RegExp(`^NEEDS BROWSER g held ViewSetup ${SESSION_FLAG}`), JSON.stringify(more));
+  const twin = set({ Id: '0PSgroup', Type: 'Group', PermissionSetGroup: { Status: 'Outdated' } });
+  assert.match(await go([twin, set()]), /^PASS g /, 'runAs assigns the plain set, so its grant answers');
 });
 
 test('a session group only the org holds is read as a group: no answer until it is recalculated, a branch member decides, and a yes stays session-tagged', { timeout: 30_000 }, async (t) => {

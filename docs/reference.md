@@ -509,7 +509,7 @@ keep such a check in a check file.
   check is an ERROR that says so (`NO_PERSONA_USER`): sf-tester does not make the user.
   A session-based permission set or group counts in this match only when the persona names it. If the persona names it,
   the user must hold it. If the user holds one that the persona does not name, the user still matches, because it gives
-  no access until a session activates it. The answer includes object
+  no access until a session activates it. An assignment that expired does not count. The answer includes object
   permissions: a persona with no read on the object cannot read the record, whatever the sharing model. The answer
   does not include restriction rules, because
   `UserRecordAccess` does not read them. The detail of each result says so.
@@ -1127,7 +1127,7 @@ save one route once for each persona. The replay logs in as an active user with 
 permission sets: the saved user while that user still matches, as two users of one persona can see different records,
 else the alias's user, else the first match by username. The saved persona does not include a session-based permission
 set or group, and a user who holds one still matches. A user who holds a saved name only as a session-based set or
-group does not match. So Login As must be on, unless the alias's user matches and is the one picked; with Login As off, the replay skips the saved user. A route run as another user than the saved one
+group does not match. An assignment that expired does not count. So Login As must be on, unless the alias's user matches and is the one picked; with Login As off, the replay skips the saved user. A route run as another user than the saved one
 says so (`ran as <user>, not the saved user <id>`) on its console line and in the `--junit` output. `replay --baseline`
 keeps the saved user. If no user matches, the route is an `ERROR` with `NO_PERSONA_USER`: the org has no test user for
 it, so the product did not run. When the alias's user cannot open the app saved with the route (`APP_UNAVAILABLE`), the replay starts

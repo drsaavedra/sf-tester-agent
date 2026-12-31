@@ -28,9 +28,12 @@ const refused = (e) => e instanceof SfUiError && e.code === 'API_ERROR' && e.evi
 // Metadata's JSON grows with the API version, so a hash read at the session's own version would move with each release.
 const metadata = (s, ...what) => discover.metadataOf({ ...s, apiVersion: api.PINNED_VERSION }, ...what);
 
-// A profile's own set and a session-based set or group that nobody activated are not part of what a user sees.
-const PERM_SETS = "PermissionSet.IsOwnedByProfile = false AND PermissionSet.Type != 'Session'";
-const SET_FIELDS = 'PermissionSetId, PermissionSet.Name, PermissionSet.NamespacePrefix, PermissionSetGroup.DeveloperName, PermissionSetGroup.NamespacePrefix';
+// A set, or a group's own set, that counts only in a session that activates it. Both columns say so (measured).
+const sessionBased = (set) => set?.Type === 'Session' || set?.HasActivationRequired === true;
+// A profile's own set, an expired assignment and a session-based set or group that nobody activated are not part of what a user sees.
+const ACTIVE_SETS = 'IsActive = true AND PermissionSet.IsOwnedByProfile = false';
+const PERM_SETS = `${ACTIVE_SETS} AND PermissionSet.Type != 'Session' AND PermissionSet.HasActivationRequired = false`;
+const SET_FIELDS = 'PermissionSetId, PermissionSet.Type, PermissionSet.HasActivationRequired, PermissionSet.Name, PermissionSet.NamespacePrefix, PermissionSetGroup.DeveloperName, PermissionSetGroup.NamespacePrefix';
 // A group is named by the group: its row in PermissionSet may be named per org.
 const permName = ({ PermissionSet: set, PermissionSetGroup: group }) => {
   const { NamespacePrefix: ns } = group || set;
@@ -173,8 +176,8 @@ async function personaOf(s, alias = false, hashMs = HASH_MS) {
 
 // The names of a user's sets and groups. session: the ones that count only once activated.
 async function setsOf(query, id) {
-  const rows = await query(`SELECT PermissionSet.Type, PermissionSet.HasActivationRequired, ${SET_FIELDS} FROM PermissionSetAssignment WHERE AssigneeId = '${id}' AND IsActive = true AND PermissionSet.IsOwnedByProfile = false`);
-  const named = (session) => rows.filter(({ PermissionSet: p }) => (p.Type === 'Session' || p.HasActivationRequired) === session).map(permName);
+  const rows = await query(`SELECT ${SET_FIELDS} FROM PermissionSetAssignment WHERE AssigneeId = '${id}' AND ${ACTIVE_SETS}`);
+  const named = (session) => rows.filter((r) => sessionBased(r.PermissionSet) === session).map(permName);
   return { permissionSets: named(false), session: named(true) };
 }
 
@@ -196,8 +199,8 @@ async function actsAs(s, id) {
 async function userFor(query, { profile, permissionSets, userId }, self, same = (a, b) => a === b, session = false) {
   const name = profile.replace(/[\\']/g, '\\$&');
   const users = await query(`SELECT Id FROM User WHERE IsActive = true AND Profile.Name = '${name}' ORDER BY Username`);
-  const sets = users.length ? await query(`SELECT AssigneeId, PermissionSet.Type, ${SET_FIELDS} FROM PermissionSetAssignment WHERE Assignee.IsActive = true AND Assignee.Profile.Name = '${name}' AND ${session ? 'PermissionSet.IsOwnedByProfile = false' : PERM_SETS}`) : [];
-  const bySession = (r) => r.PermissionSet.Type === 'Session'; // a session group's own set too (measured)
+  const sets = users.length ? await query(`SELECT AssigneeId, ${SET_FIELDS} FROM PermissionSetAssignment WHERE Assignee.IsActive = true AND Assignee.Profile.Name = '${name}' AND ${session ? ACTIVE_SETS : PERM_SETS}`) : [];
+  const bySession = (r) => sessionBased(r.PermissionSet);
   const pairs = (mine) => {
     // The others first: a set and a session group can share a name, and only a session-based one may be left over.
     const have = [...mine.filter((r) => !bySession(r)), ...mine.filter(bySession)];
@@ -364,4 +367,4 @@ async function profileSet(s, profile, unchecked, deadline) {
   return {};
 }
 
-module.exports = { id15, SET_FIELDS, PERM_SETS, read, readParts, changed, check, guarded, shape, hash, personaOf, setsOf, actsAs, personaKey, userFor, permName, queryAs, queryPaged, permSetHashes, PROFILE, transient, refused, retryOnce, formNote };
+module.exports = { id15, sessionBased, SET_FIELDS, PERM_SETS, read, readParts, changed, check, guarded, shape, hash, personaOf, setsOf, actsAs, personaKey, userFor, permName, queryAs, queryPaged, permSetHashes, PROFILE, transient, refused, retryOnce, formNote };

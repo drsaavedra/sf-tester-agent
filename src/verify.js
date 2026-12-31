@@ -901,6 +901,7 @@ const refused = (k, r) => (r.status === 'pass' ? k.expect.saves === false || 'th
 // persona naming one, goes to the page, where a session that activates it may grant it. An expected no stays as it is.
 // So does a record, apex or flow act that was refused or failed, expected or not; one that went through keeps its answer.
 async function sessionHandoffs(rows, checks, { s, api, proj }) {
+  const { sessionBased } = require('./validity'); // at call time: validity loads the browser helpers
   const ctx = { s, api, proj };
   const byId = new Map(checks.map((c) => [c.id, c]));
   const memo = new Map();
@@ -911,7 +912,7 @@ async function sessionHandoffs(rows, checks, { s, api, proj }) {
         const out = [];
         for (const full of c.persona.permissionSets) {
           const xml = ownFile(proj, setFile, full) ?? ownFile(proj, groupFile, full);
-          if (xml != null ? sessionFile(xml) : (await queryOf(s, api)(setQuery(full, proj)))[0]?.HasActivationRequired === true) out.push(full);
+          if (xml != null ? sessionFile(xml) : sessionBased((await queryOf(s, api)(setQuery(full, proj)))[0])) out.push(full);
         }
         return out;
       })());
@@ -1059,8 +1060,9 @@ const sessionFile = (xml) => /<hasActivationRequired>true<\/hasActivationRequire
 const memberName = (ps) => (ps.NamespacePrefix ? `${ps.NamespacePrefix}__${ps.Name}` : ps.Name);
 const sq = (v) => String(v).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 const inList = (xs) => xs.map((x) => `'${sq(x)}'`).join(',');
-// A permission set by name under nsRule's name rule, the unprefixed one first; a muting set is never one.
-const setQuery = (full, proj) => { const [p, n] = splitNs(full); return `SELECT Id, HasActivationRequired, PermissionSetGroup.Status FROM PermissionSet WHERE Name = '${sq(n)}'${nsRule('NamespacePrefix', p, proj)} AND IsOwnedByProfile = false ORDER BY NamespacePrefix NULLS FIRST LIMIT 1`; };
+// A permission set by name under nsRule's name rule, a plain set before a group's own (as runAs), then the unprefixed one;
+// a muting set is never one.
+const setQuery = (full, proj) => { const [p, n] = splitNs(full); return `SELECT Id, Type, HasActivationRequired, PermissionSetGroup.Status FROM PermissionSet WHERE Name = '${sq(n)}'${nsRule('NamespacePrefix', p, proj)} AND IsOwnedByProfile = false ORDER BY PermissionSetGroupId NULLS FIRST, NamespacePrefix NULLS FIRST LIMIT 1`; };
 
 // An unprefixed name stays exact; a managed set or group of that name is only named back, never taken.
 async function didYouMean(rest, name) {
@@ -1183,6 +1185,7 @@ async function personaGrants(c, { rest, proj, fileGrants: readFile, orgGrants })
   // branch: a branch set, group or muting file decided a yes, or took part in a no; an org yes through sets the branch
   // does not hold is the org's answer.
   let branch = false;
+  const { sessionBased } = require('./validity'); // at call time: validity loads the browser helpers
   const fileGrants = (...a) => { branch = true; return readFile(...a); };
   const ids = [];
   const orgSets = [];
@@ -1218,7 +1221,7 @@ async function personaGrants(c, { rest, proj, fileGrants: readFile, orgGrants })
     const set = filed ? [] : await rest(setQuery(full, proj));
     if (filed || set[0]?.PermissionSetGroup) {
       // A session group makes its members session-based; a regular one lifts a member's activation (spec limit 5).
-      const sess = filed ? sessionFile(ownFile(proj, groupFile, full)) : set[0].HasActivationRequired === true;
+      const sess = filed ? sessionFile(ownFile(proj, groupFile, full)) : sessionBased(set[0]);
       const parts = await groupOf(full, proj, rest);
       // An org group with no branch file in it: its own set holds the org's grants less its muting.
       if (!filed && !(parts && [...parts.members, ...parts.mutes].some((r) => r.xml))) {
@@ -1234,7 +1237,7 @@ async function personaGrants(c, { rest, proj, fileGrants: readFile, orgGrants })
       if (g) keep({ ok: true, from: `${g.file ? `branch permission set ${g.file} in group` : filed ? 'org member of branch group' : 'org group'} ${full}${g.why === true ? '' : `, ${g.why}`}` }, full, sess);
       continue;
     }
-    if (set.length && set[0].HasActivationRequired === true) { sessionIds.push(set[0].Id); session.push(full); continue; }
+    if (sessionBased(set[0])) { sessionIds.push(set[0].Id); session.push(full); continue; }
     if (set.length) { ids.push(set[0].Id); continue; }
     // Every org group has its own set, of Type Group or, session-based, Session (measured), so a name with no set is neither.
     // A muting set is never a persona's set: say so, else name managed sets back for an unprefixed name.
