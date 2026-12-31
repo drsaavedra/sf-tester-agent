@@ -6,7 +6,8 @@ automation caused a field value? It reads only the metadata. It does not use a d
 You give the scan one object, one DML event and one field. The scan reads the metadata folder and puts the
 automation of that save in the Salesforce order of execution. Then it names the last component that writes the field.
 
-No `sf_*` tool and no `verify` command uses the scan yet.
+Explain uses the scan: after a FAIL, its field writer family names the last writer that the scan is sure of. See
+[Explain a FAIL](../docs/reference.md#explain-a-fail). No `verify` command uses the scan.
 
 ## Run the scan
 
@@ -32,7 +33,7 @@ The output file has these fields:
 | `lastWriter` | The last component that writes the field, or `null` when the scan cannot name one. |
 | `ambiguous` | The components whose order the Salesforce documentation does not give. |
 | `cycles` | The recursion that the scan finds, with its entry point. |
-| `blindSpots` | The components past which the scan cannot see, for example a callout, `Type.forName` or a Process Builder process. |
+| `blindSpots` | The components past which the scan cannot see, for example a callout, `Type.forName`, a Process Builder process, an Apex write that the scan cannot read or a class outside the project. |
 | `dropped`, `blockedBy`, `ignoredState` | Only with `--record`. See below. |
 
 With `--record`:
@@ -150,6 +151,16 @@ The org agrees with the answer key on cases 06 and 77.
 These limits come from how the scan reads the metadata.
 
 - **Apex calls.** The scan reads one level of Apex calls. It does not read a class that a called class calls.
+- **Classes outside the project.** A call to a class that is not in the project, or a handler that extends one, is a
+  blind spot. The scan knows the classes of Apex itself from a list in `read.js`. A name that is not in the list reads
+  as a class outside the project, so the scan then names fewer writers.
+- **Base classes in the project.** The scan does not read the writes of a class in the project that a handler extends.
+  It also does not read a call to a method of an inner class (`Outer.Inner.run()`). These two give no blind spot, so the
+  scan can name an earlier writer as sure.
+- **XML comments.** The scan ignores a part of a metadata file that is in an XML comment.
+- **Record Ids.** A flow entry condition or a validation rule can compare the 15 character form and the 18 character
+  form of one record Id. The Salesforce documentation does not say if they are equal, so the result is `UNKNOWN`. Two
+  different records are not equal.
 - **Dispatchers.** A dispatcher that selects its handler at run time, for example with `Type.forName`, is a blind
   spot.
 - **The running user.** The scan does not know the running user. Criteria that read a global value such as
@@ -253,6 +264,24 @@ How a once guard changes the chain:
 - A call to a handler method sets only the flags of that method and the methods of its class that it calls.
 - Queued work runs in its own transaction, so the guard does not stop it.
 
+### Apex field writes
+
+The scan reads a field write in these forms:
+
+- `r.Field__c = x`, and the same write with an operator such as `+=` or `++`
+- a write on an element of a list or a map, for example `Trigger.new[0].Field__c = x` or `m.get(id).Field__c = x`
+- a write on a cast, for example `((Obj__c) s).Field__c = x`
+- `r.put('Field__c', x)` and `r.put(Obj__c.Field__c, x)`.
+
+The scan cannot read these writes:
+
+- a `put` whose field name is not in the text, for example `r.put(name, x)`
+- a write on a record whose type the scan cannot find.
+
+A write that the scan cannot read can be a write of the field in the question. Thus, it is a blind spot, and the scan
+names no earlier writer as the sure last writer. When the text gives the object or the field of the write, and it is
+not the one in the question, the write hides nothing.
+
 ### DML order
 
 - The DML statements of one trigger or handler cascade in the order of the body.
@@ -297,6 +326,25 @@ These run with the whole class:
 - a call chained on the value that a static method returns (`H.getIds(x).isEmpty()`)
 - a method that calls its own class through an instance (`h.run()` on a variable typed `H`, `getInstance().run()`)
 - a write outside all methods (an inner class).
+
+### Scheduled paths of a flow
+
+- The scan follows the connectors of a flow. It finds which elements are on a scheduled path and which run in the save.
+- A write on a scheduled path occurs after the commit. The scan shows it as a possible writer (`ambiguous`), never as
+  the sure last writer.
+- Such a write also hides the sure writer of a different component. A flow that also writes the field in the save keeps
+  its name.
+- The scan does not follow the saves that a scheduled path starts.
+- An action, a subflow or an update of a record variable on a scheduled path is a limit on the flow in the save. It
+  hides an earlier writer. It does not hide a later flow that the scheduled path can overwrite.
+
+### Assignments to `$Record`
+
+- In a before-save flow, an assignment to a field of `$Record` is a write.
+- In an after-save flow, it is a write only when a later element on its path updates `$Record`. With no such element,
+  the scan reads no write.
+- When each such update sets field values of its own, the documentation does not say if it also saves the assigned
+  value. The write is then possible (`ambiguous`), never sure.
 
 ### Flows in a cascaded insert
 
