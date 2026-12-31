@@ -2181,11 +2181,12 @@ async function flowData(c, ctx, xml) {
   return out;
 }
 
-// An object's describe, undefined for a 404, once per run; a failed one is not kept, so a later check asks again.
+// An object's describe, undefined for a 404, once per run; checks that wait together share it, so a blip is read again
+// once. A failed one is not kept, so a later check asks again.
 // A namespaced org answers a bare custom name with 404 (measured, PD-2208), so it is tried again as <ns>__<name>.
 function describeOf(ctx, o) {
   const m = (ctx.describes ??= new Map());
-  const one = (n) => ctx.api.call(ctx.s, `/sobjects/${n}/describe`, { as: 'admin', signal: ctx.signal }).catch((e) => { if (e.evidence?.status !== 404) throw e; });
+  const one = (n) => require('./validity').retryOnce(() => ctx.api.call(ctx.s, `/sobjects/${n}/describe`, { as: 'admin', signal: ctx.signal }), undefined, ctx.signal).catch((e) => { if (e.evidence?.status !== 404) throw e; });
   const ns = ctx.proj?.namespace;
   const bare = ns && o.split('__').length === 2;
   if (!m.has(o)) m.set(o, one(o).then((d) => d ?? (bare ? one(`${ns}__${o}`) : undefined)).catch((e) => { m.delete(o); throw e; }));
@@ -2337,8 +2338,8 @@ async function recordAccessCheck(c, ctx) {
   if (!off.length) return { ...base, status: 'pass' };
   return { ...base, status: 'fail', error: off.map((v) => `${v} is ${got[ACCESS[v]]}, the requirement says ${c.expect[v]}`).join('; ') };
 }
-// The active restriction and scoping rules, Tooling only (spec limit 54), once a run; only a refused read (400 INVALID_TYPE
-// for a user who cannot read the type, 11d) is kept as its cause; any other failure is that check's ERROR, and the next reads again.
+// The active restriction and scoping rules (Tooling, spec limit 54), once a run. A refused read (400 INVALID_TYPE, 11d) is kept
+// as its cause; any other, after its one retry (queryPaged), is the ERROR of each check that waited for it, and is not kept.
 const activeRules = (ctx) => (ctx.restrictionRules ??= toolingOf(ctx.s, ctx.api, ctx.signal)('SELECT DeveloperName, TargetEntity, EnforcementType FROM RestrictionRule WHERE IsActive = true').catch((e) => {
   if (!ctx.signal?.aborted && require('./validity').refused(e)) return { unread: e.message };
   ctx.restrictionRules = undefined;

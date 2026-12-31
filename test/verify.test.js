@@ -3595,6 +3595,17 @@ test('recordAccess checks with timeoutMs wait at the same time, and each keeps i
   assert.deepEqual(r.out.slice(0, 4).map((l) => l.split(' ').slice(0, 2).join(' ')), ['PASS r1', 'PASS r2', 'PASS r3', 'FAIL r4'], r.out.join('\n'));
 });
 
+test('one failed read that waiting recordAccess checks share is read again once before it fails them', { timeout: 30_000 }, async (t) => {
+  const go = async (fails) => {
+    const o = org({ access: [URA(true)] });
+    const call = async (s, p, x) => { if (p.startsWith('/sobjects/') && fails-- > 0) throw Object.assign(new Error('Service Unavailable'), { evidence: { status: 503 } }); return o.api.call(s, p, x); };
+    const r = await ticking(t, gora(project(t, ['a', 'b', 'c'].map((id) => ra(id, { read: true }, { timeoutMs: 1000 }))), { ...o, api: { ...o.api, call } }));
+    return r.out.slice(0, 3).map((l) => l.split(' ')[0]);
+  };
+  assert.deepEqual(await go(1), ['PASS', 'PASS', 'PASS']);
+  assert.deepEqual(await go(2), ['ERROR', 'ERROR', 'ERROR'], 'control: a read that fails again');
+});
+
 test('recordAccess stops reading when the clock passes timeoutMs, though naps are left', { timeout: 30_000 }, async (t) => {
   const q = project(t, [ra('ra', { read: true }, { timeoutMs: 1000 })]);
   // Each nap and its slow read take 1500 ms of the clock: the second read is past the time.
