@@ -2,8 +2,7 @@
 
 // Evaluates a FlexiPage visibility rule (criteria plus a booleanFilter) for a user and record state: true, false or UNKNOWN.
 // What it cannot read or has not measured is UNKNOWN, never a guess; a settled side still decides AND and OR.
-const { comparable, logic } = require('../automation-scan/criteria');
-const UNKNOWN = 'UNKNOWN';
+const { UNKNOWN, and, or, comparable, logic } = require('../automation-scan/criteria');
 
 // One {!...} token's value: { value } or { unknown: why }. ctx: { record, user, customPermissions, standardPermissions, formFactor, access, unreadable }.
 function token(text, ctx) {
@@ -67,9 +66,6 @@ function criterion(c, ctx) {
   if (op === 'CONTAINS') return isNull(a) ? false : String(a).includes(String(b)) ? true : String(a).toLowerCase().includes(String(b).toLowerCase()) ? UNKNOWN : false;
   return UNKNOWN;
 }
-
-const and = (x, y) => (x === false || y === false ? false : x === UNKNOWN || y === UNKNOWN ? UNKNOWN : true);
-const or = (x, y) => (x === true || y === true ? true : x === UNKNOWN || y === UNKNOWN ? UNKNOWN : false);
 
 // rule: { criteria, booleanFilter }, as Tooling gives it or ruleFromXml reads it. No rule means always shown.
 function evaluate(rule, ctx = {}) {

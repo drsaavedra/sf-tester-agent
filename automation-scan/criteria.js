@@ -132,4 +132,4 @@ function getter(state, written = () => false) {
   };
 }
 
-module.exports = { UNKNOWN, ID, comparable, formula, logic, flowEntry, changeOnly, getter };
+module.exports = { UNKNOWN, and, or, ID, comparable, formula, logic, flowEntry, changeOnly, getter };

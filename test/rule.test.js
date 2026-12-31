@@ -2,11 +2,18 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { UNKNOWN, evaluate } = require('../src/rule');
+const rule = require('../src/rule');
+const criteria = require('../automation-scan/criteria');
+
+const { UNKNOWN, evaluate } = rule;
 
 const c = (leftValue, operator, rightValue) => ({ leftValue, operator, rightValue });
 const ctx = { record: { Level__c: 'High', Count__c: 5, Done__c: true, Note__c: null, Account: { Name: 'Acme' } }, user: { Department: 'Ops' }, customPermissions: { Can_See: true, Cannot: false }, standardPermissions: { ViewSetup: true }, formFactor: 'DESKTOP' };
 const run = (criteria, booleanFilter) => evaluate({ criteria, booleanFilter }, ctx);
+
+test('a visibility rule and an entry criterion share one three-valued and, one or and one UNKNOWN', () => {
+  for (const k of ['and', 'or', 'UNKNOWN']) assert.ok(rule[k] && rule[k] === criteria[k], k);
+});
 
 test('a record field, a user field, both permission kinds and the form factor are read', () => {
   assert.equal(run([c('{!Record.Level__c}', 'EQUAL', 'High')]), true);
