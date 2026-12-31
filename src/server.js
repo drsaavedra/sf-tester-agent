@@ -823,7 +823,7 @@ tool('sf_scenario', 'Plan, start and end the scenarios that test the requirement
   {
     plan: z.array(z.object({
       title: z.string().min(1),
-      kind: z.enum(['positive', 'negative']),
+      kind: z.enum(['positive', 'negative']).describe('fixed while the scenario is open'),
       requirement: z.string().min(1).optional().describe('the requirement, word for word from the brief; title is its short label'),
       source: z.enum(['requirement', 'brief', 'org rule']).optional(),
       technique: z.string().min(1).optional().describe('invalid partition, boundary, decision table, state transition, access'),
@@ -854,6 +854,10 @@ tool('sf_scenario', 'Plan, start and end the scenarios that test the requirement
     const seen = new Set();
     const dup = mark.plan?.find((p) => seen.has(p.title) || (seen.add(p.title), false));
     if (dup) throw new lib.SfUiError('BAD_ARGS', `plan has two scenarios titled "${dup.title}": a title names one scenario`, { title: dup.title });
+    // The kind decides whether a failed check counts, so it is fixed from the start; with no plan it is judged as positive.
+    const open = ledgers.get(id)?.open;
+    const kind = ledgers.get(id)?.kinds.get(open) ?? 'positive';
+    if (mark.plan?.some((p) => p.title === open && p.kind !== kind)) throw new lib.SfUiError('BAD_ARGS', `scenario "${open}" is open as ${kind}, and a plan cannot change that: end it, then plan it as the other kind and start it again; nothing in this call was applied`, { open, kind });
     // The titles only: the caller has the plan, the result and the reason it just sent, and verdict says what counts.
     const out = { ok: true, ...(mark.start && { start: mark.start }), ...(mark.end && { end: mark.end }) };
     // The plan's kinds ride on the session's ledger, kept even when the plan comes before sf_start, so end can judge a positive scenario by its checks.
