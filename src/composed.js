@@ -62,7 +62,7 @@ const SHARED = `
       nodes.push([t, text.length]);
       const [as, before] = [css.textTransform, tail];
       text += as === 'none' ? said : as === 'uppercase' ? said.toUpperCase() : as === 'lowercase' ? said.toLowerCase()
-        : as === 'capitalize' ? said.replace(/[\\p{L}\\p{N}\\p{M}'’]+/gu, (w, k) => (!k && /[\\p{L}\\p{N}\\p{M}]/u.test(before) ? w : w.replace(/^./u, (ch) => ch.toUpperCase()))) : said;
+        : as === 'capitalize' ? said.replace(/[\\p{L}\\p{N}\\p{M}'’·_]+/gu, (w, k) => (!k && /[\\p{L}\\p{N}\\p{M}]/u.test(before) ? w : w.replace(/[\\p{L}\\p{N}]/u, (ch) => ch.toUpperCase()))) : said;
       [last, tail] = [t, said.at(-1)];
     };
     const walk = (n, css) => {

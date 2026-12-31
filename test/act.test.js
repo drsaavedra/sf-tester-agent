@@ -2869,7 +2869,7 @@ test('waitFor with exact matches the whole text of an element, in the case given
     assert.equal(await read('<main><div><div>Stage</div><div>Working</div></div><p>Other</p></main>', 'Stage Working'), 'Stage Working', 'across elements');
     assert.equal(await read('<main><input type="submit" value="Send"></main>', 'Send'), 'Send');
     const styled = (as, text) => `<main><p style="text-transform:${as}">${text}</p></main>`;
-    for (const [as, source, drawn] of [['uppercase', 'Active', 'ACTIVE'], ['lowercase', 'Active', 'active'], ['capitalize', 'not <b>ac</b>tive', 'Not Active'], ['none', 'Active', 'Active']]) {
+    for (const [as, source, drawn] of [['uppercase', 'Active', 'ACTIVE'], ['lowercase', 'Active', 'active'], ['capitalize', 'not <b>ac</b>tive', 'Not Active'], ['capitalize', 'not_active', 'Not_active'], ['capitalize', '_active a·b', '_Active A·b'], ['capitalize', "ada's non-active.one", "Ada's Non-Active.One"], ['none', 'Active', 'Active']]) {
       assert.equal(await read(styled(as, source), drawn), drawn, as);
       if (as !== 'none') assert.equal(await read(styled(as, source), source.replace(/<.*?>/g, '')), 'TIMEOUT', `the source of ${as}`);
     }
