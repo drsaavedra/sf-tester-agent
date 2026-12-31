@@ -25,6 +25,7 @@ test('objectContext merges access across permission sets, lets a required field 
       { PermissionsCreate: false, PermissionsRead: true, PermissionsEdit: true, PermissionsDelete: false },
     ] }],
     [/FROM PermissionSet WHERE .*AssigneeId = '005QA'/, { records: [] }],
+    [/FROM FieldPermissions .*GROUP BY Field$/, { records: [{ Field: 'SfUiProbe__c.Kind__c' }] }],
     [/FROM EntityParticle .*IsPermissionable = true/, { records: [{ QualifiedApiName: 'Count__c' }, { QualifiedApiName: 'Kind__c' }] }],
     [/^\/ui-api\/object-info\/SfUiProbe__c$/, { label: 'SF UI Probe', fields: { Count__c: { label: 'Count', required: false }, Tags__c: { label: 'Tags', required: true }, Kind__c: { label: 'Kind', required: false } } }],
     [/FROM ValidationRule/, { records: [{ ValidationName: 'SfUi_Count_Not_Negative', ErrorDisplayField: 'Count__c', ErrorMessage: 'Count cannot be negative' }] }],
@@ -135,8 +136,8 @@ function stubAccess(t, { fields, own = [], fieldRows = [], objectRows = [], anyR
     asked.push(path);
     if (path.startsWith('/ui-api/object-info/')) return { label: 'L', fields };
     if (/FROM EntityParticle/.test(path)) return { records: own.map((n) => ({ QualifiedApiName: n })) };
-    // orgFields: the fields some set of the org has a row for, asked with no user.
-    if (/FROM FieldPermissions .*GROUP BY Field$/.test(path)) return { records: orgFields.map((n) => ({ Field: `${path.match(/SobjectType = '(\w+)'/)[1]}.${n}` })) };
+    // orgFields: the fields some set of the org has a row for; a GROUP BY names them under another object, as the org does (measured).
+    if (/FROM FieldPermissions .*GROUP BY Field$/.test(path)) return { records: orgFields.map((n) => ({ Field: `Other.${n}` })) };
     if (/FROM FieldPermissions/.test(path)) return { records: fieldRows };
     if (/FROM PermissionSet WHERE .*AssigneeId/.test(path)) return { records: systemRows };
     if (/FROM ObjectPermissions .*AssigneeId/.test(path)) return { records: objectRows };
@@ -183,6 +184,23 @@ test('objectContext counts View All Data as read, and Modify All Data as create,
   assert.deepEqual([asleep.object, asleep.notCounted.split(':')[0]], [NONE, 'S'], 'a set a session must activate is named, not counted');
   // An object no set has a row for (Task): the permission decides what it gives, and the rest stays open.
   assert.deepEqual((await read([set(true, false)], { anyRow: false })).object, { create: 'not decided', read: true, edit: 'not decided', delete: 'not decided' });
+});
+
+// No org: users read Event.Location though no set has a row for it, so its false alone is no answer.
+test('objectContext names the fields that no permission set in the org has a row for', { timeout: 30_000 }, async (t) => {
+  const fields = { Subject: { updateable: true }, Location: { updateable: true }, Rated__c: { updateable: true }, City: { updateable: true, compoundFieldName: 'Address' }, Town: { updateable: true, compoundFieldName: 'Place' }, Mine__c: { updateable: true } };
+  const own = ['Location', 'Rated__c', 'City', 'Town', 'Mine__c'];
+  const opts = { fields, own, objectRows: [ALL], fieldRows: [{ Field: 'Event.Mine__c', PermissionsRead: true }], orgFields: ['Mine__c', 'Rated__c', 'Address'] };
+  const asked = stubAccess(t, opts);
+  const got = await discover.objectContext({}, 'Event', { users: [U, '005000000000002AAA'] });
+  assert.equal(got.noFieldRow, 'Location, Town: no permission set in the org has a row for these fields, so read and edit are not decided here: the page or a grants check decides');
+  assert.deepEqual([got.access[U].fields.Location, got.access[U].fields.Rated__c], [{ read: false, edit: false }, { read: false, edit: false }], 'the values stay');
+  const orgWide = () => asked.filter((p) => p.endsWith('GROUP BY Field')).length;
+  assert.equal(orgWide(), 1, 'one query for all users and fields');
+  // Every asked field has a row, or takes none: nothing is asked and nothing is said.
+  const none = await discover.objectContext({}, 'Event', { users: [U], fields: ['Mine__c', 'Subject'] });
+  assert.deepEqual([orgWide(), 'noFieldRow' in none], [1, false]);
+  assert.equal('noFieldRow' in await discover.objectContext({}, 'Event', { users: [U], fields: ['Rated__c'] }), false, 'a field other sets grant');
 });
 
 // No org: an address part is permissionable but holds no row in any set; the row is on the compound (measured 2026-12-01).

@@ -244,6 +244,10 @@ async function contextOf(s, objectApiName, { users = [], fields } = {}) {
   const unknown = names.filter((n) => !info.fields[n] && !own.has(n)); // a typo would otherwise follow the object's access
   if (unknown.length) throw new SfUiError('NOT_FOUND', `${obj} has no field ${unknown.join(', ')}${fieldList ? ` (all fields ${fieldList})` : ''}`, { objectApiName: obj, fields: unknown });
   const access = {};
+  // The field whose row decides: a compound's part (BillingCity) is permissionable but the row is on its compound (BillingAddress).
+  const rowOf = (name) => info.fields[name]?.compoundFieldName || name;
+  const takesRow = (name) => own.has(name) || own.has(rowOf(name));
+  const rowsHeld = new Set();
   // Task and Event have no object row in any set: a user with none there is not decided. Asked once, and only when a user has none.
   let ruled;
   const anyRow = () => (ruled ??= q(`SELECT Id FROM ObjectPermissions WHERE SobjectType = '${obj}' LIMIT 1`).then((rows) => rows.length > 0));
@@ -264,19 +268,25 @@ async function contextOf(s, objectApiName, { users = [], fields } = {}) {
     const systemRows = system.map((r) => ({ Parent: r, PermissionsRead: true, ...Object.fromEntries(['Create', 'Edit', 'Delete'].map((v) => [`Permissions${v}`, r.PermissionsModifyAllData])) }));
     const [fieldRows, objectRows] = [allFieldRows, [...allObjectRows, ...systemRows]].map((rows) => rows.filter((r) => !bySession(r)));
     const session = [...new Set([...allObjectRows, ...systemRows, ...allFieldRows].filter(bySession).map(({ Parent: p }) => require('./validity').permName({ PermissionSet: p, PermissionSetGroup: p.PermissionSetGroup })))];
+    allFieldRows.forEach((r) => rowsHeld.add(r.Field));
     const any = (rows, key) => rows.some((r) => r[key]);
     const decided = allObjectRows.length > 0 || await anyRow();
     const may = (verb) => any(objectRows, `Permissions${verb}`) || (decided ? false : 'not decided');
     const follow = { create: may('Create'), read: may('Read'), edit: may('Edit'), delete: may('Delete') };
     access[user] = { object: decided || objectRows.length ? follow : `not decided: no permission set in the org has a row for ${obj}`, fields: Object.fromEntries(names.map((name) => {
       const f = info.fields[name] || {};
-      // A compound's part (BillingCity) is permissionable but holds no row: the row is on its compound (BillingAddress).
-      const by = f.compoundFieldName || name;
-      if (!own.has(name) && !own.has(by)) return [name, { read: follow.read, edit: f.updateable !== false && follow.edit, ...(f.required && f.updateable !== false && { required: true }) }];
-      const rows = fieldRows.filter((r) => r.Field === `${obj}.${by}`);
+      if (!takesRow(name)) return [name, { read: follow.read, edit: f.updateable !== false && follow.edit, ...(f.required && f.updateable !== false && { required: true }) }];
+      const rows = fieldRows.filter((r) => r.Field === `${obj}.${rowOf(name)}`);
       return [name, { read: any(rows, 'PermissionsRead'), edit: any(rows, 'PermissionsEdit') }];
     })), ...(session.length && { notCounted: `${session.join(', ')}: session-based, so each grants only in a session that activates it` }) };
   }
+  // A field with no row in any set reads false for all, though users read some (Event.Location). GROUP BY names another object's field
+  // of that name (Lead.Rating for Account.Rating; 122 objects of a scratch org), so only the name after the dot is compared.
+  const inNone = async (missing) => {
+    const rows = new Set(missing.length ? (await q(`SELECT Field FROM FieldPermissions WHERE SobjectType = '${obj}' GROUP BY Field`)).map((r) => r.Field.split('.').pop()) : []);
+    return missing.filter((n) => !rows.has(rowOf(n)));
+  };
+  const noRow = users.length ? await inNone(names.filter((n) => takesRow(n) && !rowsHeld.has(`${obj}.${rowOf(n)}`))) : [];
   const part = (read, shape) => read.then((rows) => rows.map(shape), (e) => { if (refused(e)) return `not read: ${e.message}`; throw e; });
   const [validationRules, triggers, flows] = await Promise.all([
     part(tooling(`SELECT ValidationName, ErrorDisplayField, ErrorMessage FROM ValidationRule WHERE Active = true AND EntityDefinition.QualifiedApiName = '${obj}'`), (r) => ({ name: r.ValidationName, field: r.ErrorDisplayField, message: r.ErrorMessage })),
@@ -290,6 +300,7 @@ async function contextOf(s, objectApiName, { users = [], fields } = {}) {
     ...(readAs && { readAs }),
     ...(fieldList && { fieldList }),
     ...(users.length && { access }),
+    ...(noRow.length && { noFieldRow: `${noRow.join(', ')}: no permission set in the org has a row for these fields, so read and edit are not decided here: the page or a grants check decides` }),
     onSave: { validationRules, triggers, flows },
   };
 }
