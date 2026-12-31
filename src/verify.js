@@ -895,7 +895,7 @@ async function runRecords(checks, { s, api, proj, sf, org, since, items, live = 
     const lostOf = new Map(checks.filter((c) => c.kind === 'grants').map((c) => [c.id, c.persona.permissionSets.filter((n) => lostSets.has(n))]));
     const kept = rows.map((r) => (!lostOf.get(r.check)?.length ? r : { check: r.check, name: r.name, status: 'error',
       error: `the branch's sets of ${lostOf.get(r.check).join(', ')} failed the validate, so runAs ran without them and gives no answer: ${lostSets.get(lostOf.get(r.check)[0])}` }));
-    return [...early, ...await sessionHandoffs(kept, run, { s, api, proj })];
+    return [...early, ...await sessionHandoffs(kept, run, { s, api, proj }, setFails.length ? [] : sets.files.map((f) => f.file))];
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
@@ -903,19 +903,21 @@ async function runRecords(checks, { s, api, proj, sf, org, since, items, live = 
 const final = (k, r) => (r.status === 'pass' ? k.expect.saves !== false && !('throws' in k.expect) : r.status !== 'fail' || r.error.startsWith(SAVED) || r.error.startsWith(RETURNED));
 // A test cannot activate a session-based set (measured), so for a persona naming one, a no on an expected grants yes goes to
 // the page; so does each record, apex or flow case that is not final.
-async function sessionHandoffs(rows, checks, { s, api, proj }) {
+async function sessionHandoffs(rows, checks, { s, api, proj }, carried) {
   const { sessionBased } = require('./validity'); // at call time: validity loads the browser helpers
   const ctx = { s, api, proj };
   const byId = new Map(checks.map((c) => [c.id, c]));
   const memo = new Map();
+  // What the test ran with: the branch's file only if the validate carried it. A grants no reads the file, as sessionGrant does.
   const sessionOf = (c) => {
-    const k = c.persona.permissionSets.join('|');
+    const carries = (f) => c.kind === 'grants' || carried.includes(path.relative(proj.root, f));
+    const k = [c.kind === 'grants', ...c.persona.permissionSets].join('|');
     if (!memo.has(k)) {
       memo.set(k, (async () => {
         const out = [];
         for (const full of c.persona.permissionSets) {
-          const xml = ownFile(proj, setFile, full) ?? ownFile(proj, groupFile, full);
-          if (xml != null ? sessionFile(xml) : sessionBased((await queryOf(s, api)(setQuery(full, proj)))[0])) out.push(full);
+          const f = ownPath(proj, setFile, full) ?? ownPath(proj, groupFile, full);
+          if (f && carries(f) ? sessionFile(readIn(f, 'utf8')) : sessionBased((await queryOf(s, api)(setQuery(full, proj)))[0])) out.push(full);
         }
         return out;
       })());

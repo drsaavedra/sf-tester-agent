@@ -2524,6 +2524,33 @@ test('a record, apex or flow case of a persona with a session-based set is NEEDS
   assert.deepEqual(status(await go(org(), refused)), [F, F, F, F, F, P]);
 });
 
+test('for a record case, session-based is what the test ran with: the branch file only when the validate carried it, else the org', { timeout: 30_000 }, async (t) => {
+  const NO = { c0_1: 'expected a save, got: "no access"' };
+  const go = async (rel, session, { inOrg, carry, fails }) => {
+    const p = project(t, [rec('r', [RULE]), ...(carry ? [grants('g', { read: true })] : [])]);
+    put(p, rel, `<X><hasActivationRequired>${session}</hasActivationRequired></X>`);
+    const failed = JSON.stringify({ status: 0, result: { status: 'Failed', details: { componentFailures: [{ componentType: 'PermissionSet', fullName: 'SfUi_Probe', problem: 'bad' }] } } });
+    const answers = [...(fails ? [OK_ENVELOPE, failed] : []), OK_ENVELOPE, REPORT_OF(['c0_0', 'c1_0'], NO)];
+    const r = await run(['verify', '--org', 'o', '--checks', p.file], { sf: async () => answers.shift(), api: org({ sessionSets: inOrg ? ['SfUi_Probe'] : [] }).api });
+    return r.out.find((l) => / r accepts /.test(l)).split(' r ')[0];
+  };
+  for (const rel of ['permissionsets/SfUi_Probe.permissionset-meta.xml', 'permissionsetgroups/SfUi_Probe.permissionsetgroup-meta.xml']) {
+    assert.equal(await go(rel, false, { inOrg: true }), 'NEEDS BROWSER', `${rel}: not carried, session-based in the org`);
+    assert.equal(await go(rel, true, { inOrg: false }), 'FAIL', `${rel}: not carried, regular in the org`);
+    assert.equal(await go(rel, false, { inOrg: true, carry: true }), 'FAIL', `${rel}: carried for a grants check, regular on the branch`);
+    assert.equal(await go(rel, true, { inOrg: false, carry: true }), 'NEEDS BROWSER', `${rel}: carried, session-based on the branch`);
+    assert.equal(await go(rel, true, { inOrg: false, carry: true, fails: true }), 'FAIL', `${rel}: dropped from the second validate, regular in the org`);
+  }
+  // Under since an unchanged file is not carried: a grants check of the same persona still reads it, as the grant is read there.
+  const persona = { profile: 'Standard Platform User', permissionSets: ['SfUi_Probe', 'Other'] };
+  const p = project(t, [rec('r', [RULE], { persona }), grants('g', { read: true }, { persona, covers: ['permissionsets/Other'] })]);
+  const files = [`${D}${RULE}.validationRule-meta.xml`, `${D}permissionsets/Other.permissionset-meta.xml`];
+  touch(p.dir, files);
+  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', '<PermissionSet><hasActivationRequired>true</hasActivationRequired><objectPermissions><allowRead>true</allowRead><object>SfUiProbe__c</object></objectPermissions></PermissionSet>');
+  const both = await run(['verify', '--org', 'o', '--checks', p.file, '--since', 'main'], { git: gitOf(files), api: org({ objectReadable: false }).api, sf: async (args) => (args[2] === 'validate' ? OK_ENVELOPE : REPORT_OF(['c0_0'], { ...NO, c1_0: 'Standard Platform User + SfUi_Probe + Other cannot read SfUiProbe__c' })) });
+  assert.ok(both.out.some((l) => l.startsWith('FAIL r accepts ')) && both.out.some((l) => l.startsWith('NEEDS BROWSER g read SfUiProbe__c ')), both.out.join('\n'));
+});
+
 test('a runAs no on Task, whose access no permission row decides, stays a FAIL for a persona with a session-based set', { timeout: 30_000 }, async (t) => {
   const { file } = project(t, [grants('t1', { read: true }, { object: 'Task' })]);
   const o = org({ sessionSets: ['SfUi_Probe'], grantIds: [], objectRows: false });
