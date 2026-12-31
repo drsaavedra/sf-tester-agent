@@ -33,7 +33,9 @@ const gitOf = (changed) => (args) => { if (args.includes('--name-only')) return 
 async function run(argv, more = {}) {
   const out = [];
   const calls = [];
-  const code = await cli.main(argv, { log: (l) => out.push(l), warn: (l) => out.push(l), connect: async () => ({ production: false, orgApiVersion: '68.0' }), sf: async (args) => { calls.push(args); throw new Error('no validate expected'); }, ...more });
+  // The org knows each set the persona names, as a regular one: a hand-off asks it for each.
+  const api = { call: async (x, p) => { assert.match(decodeURIComponent(p), /FROM PermissionSet WHERE Name = /); return { records: [{ Id: '0PSnamed', Type: 'Regular', HasActivationRequired: false, PermissionSetGroup: null }] }; } };
+  const code = await cli.main(argv, { log: (l) => out.push(l), warn: (l) => out.push(l), api, connect: async () => ({ production: false, orgApiVersion: '68.0' }), sf: async (args) => { calls.push(args); throw new Error('no validate expected'); }, ...more });
   return { code, out, calls };
 }
 const REPORT = (ok, bad = {}) => JSON.stringify({ status: 0, result: { status: Object.keys(bad).length ? 'Failed' : 'Succeeded', details: { runTestResult: { successes: ok.map((methodName) => ({ methodName })), failures: Object.entries(bad).map(([methodName, message]) => ({ methodName, message: `System.AssertException: Assertion Failed: ${message}` })) } } } });
