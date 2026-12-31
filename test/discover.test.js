@@ -77,6 +77,9 @@ test('lwcOnPage takes the one shown copy of a component placed twice, AMBIGUOUS 
   await assert.rejects(discover.lwcOnPage({ page }, 'Probe_Page', 'sfUiProbe'), (e) => e.code === 'AMBIGUOUS' && /give lwcNth/.test(e.message)
     && e.evidence.places.map((p) => p.identifier).join() === 'c_sfUiProbe,c_sfUiProbe2' && e.evidence.places[1].visibilityRule === rule);
   assert.equal((await discover.lwcOnPage({ page }, 'Probe_Page', 'sfUiProbe', { nth: 2 })).tag, 'c-sf-ui-probe', 'nth says which, so no tie');
+  await assert.rejects(discover.lwcOnPage({ page }, 'Probe_Page', 'sfUiProbe', { numbered: false }), (e) => e.code === 'AMBIGUOUS' && !/lwcNth/.test(e.message), 'no advice that the caller\'s tool cannot take');
+  await page.evaluate(() => setTimeout(() => document.querySelector('[data-component-id]').remove(), 500));
+  assert.equal((await discover.lwcOnPage({ page }, 'Probe_Page', 'sfUiProbe')).identifier, 'c_sfUiProbe2', 'a redraw showed both for a moment');
   await page.setContent('<p>no copy shows</p>');
   assert.equal((await discover.lwcOnPage({ page }, 'Probe_Page', 'sfUiProbe')).identifier, 'c_sfUiProbe', 'none shows: the first, whose tabs locate opens');
   t.mock.method(api, 'call', async () => placed('c_sfUiProbe'));

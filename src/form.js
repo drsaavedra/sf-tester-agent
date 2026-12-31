@@ -175,7 +175,7 @@ async function editInline(s, recordId, apiName, { timeout = 30_000, actionTimeou
   // The detail panel may sit in a tab that is not open: the FlexiPage says which; a standard page names it Details.
   if (!(await pencil.isVisible())) {
     const page = await discover.renderedPage(s);
-    const place = page && (await discover.lwcOnPage(s, page, 'detailPanel'));
+    const place = page && (await discover.lwcOnPage(s, page, 'detailPanel', { numbered: false }));
     const details = s.page.getByRole('tab', { name: 'Details', exact: true });
     if (place) await lwc.openTabs(s, place);
     else if ((await details.count()) === 1) await details.click();
