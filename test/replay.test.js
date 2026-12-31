@@ -1206,7 +1206,8 @@ test('a red route restarts the session before the next route, in that route\'s a
 // A fake git for --since: the merge base, the diff's files, and the catalogue at the base (absent when then is not given).
 const fakeGit = (file, files, then) => (args) => {
   if (args[0] === 'merge-base') return 'abc1234def\n';
-  if (args[0] === 'diff') return assert.deepEqual(args.slice(1), ['-z', '--name-only', '--no-renames', 'origin/main...HEAD'], 'the merge-base diff, a rename as both paths') ?? `${files.join('\0')}\0`;
+  if (args[2] === 'diff') return args.at(-1) === 'HEAD' ? '' : assert.deepEqual(args, ['-C', path.dirname(file), 'diff', '-z', '--name-only', '--no-renames', '--relative', 'origin/main...HEAD'], 'the merge-base diff, a rename as both paths') ?? `${files.join('\0')}\0`;
+  if (args.join(' ').endsWith('ls-files -z --others --exclude-standard')) return ''; // test/since.test.js has the untracked files, on real git
   if (args[0] === 'rev-parse') return `${path.dirname(file)}\n`;
   // Every sfdx-project.json under the fake repo's top, as ls-files prints them.
   if (args[2] === 'ls-files') {
@@ -1256,7 +1257,8 @@ test('--since selects the route that opens a changed tab by its old label', { ti
   const tab = 'test/fixture/force-app/main/default/tabs/X.tab-meta.xml';
   const git = (args) => {
     if (args[0] === 'merge-base') return 'abc1234def\n';
-    if (args[0] === 'diff') return `${tab}\0`;
+    if (args[2] === 'diff') return `${tab}\0`;
+    if (args[2] === 'ls-files') return '';
     if (args[0] === 'rev-parse') return `${path.dirname(file)}\n`;
     if (args[1] === `abc1234def:${tab}`) return '<CustomTab><label>Old Label</label></CustomTab>';
     if (args[1].endsWith(tab)) return '<CustomTab><label>New Label</label></CustomTab>';

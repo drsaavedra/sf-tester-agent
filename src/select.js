@@ -89,7 +89,7 @@ const stepsOf = (e) => [...e.route, ...(e.cleanup || [])];
 // A tab or app is opened by its API name or its label, in any case, as sf_open_tab and sf_start match them.
 const OPENS = { tabs: (e) => stepsOf(e).filter((s) => s.tool === 'sf_open_tab').map((s) => s.args?.tab), applications: (e) => [e.app] };
 
-// files: paths from git diff, repo-relative. before, after: the parsed catalogue at the merge base and now. labels: a
+// files: paths from verify.changedFiles, repo-relative. before, after: the parsed catalogue at the merge base and now. labels: a
 // tab or app file's <label> then and now, since routes open them by the label the requirement or brief quotes.
 // packages: the package directories of every sfdx-project.json in the repo, each under its file's folder.
 function select(files, before, after, labels = {}, packages = []) {

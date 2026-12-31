@@ -13,7 +13,7 @@ const { resolveCI } = require('../src/verify');
 const FIXTURE = path.join(__dirname, 'fixture');
 const D = 'force-app/main/default/';
 const RULE = 'objects/S4Map_Item__c/validationRules/S4Map_Qty_Not_Negative';
-const gitOf = (changed) => (args) => { if (args.includes('--name-only')) return args.includes('HEAD') && !args.some((x) => x.includes('...')) ? '' : changed.join('\n'); throw new Error(`git ${args}`); };
+const gitOf = (changed) => (args) => { if (args.includes('--name-only')) return args.includes('HEAD') && !args.some((x) => x.includes('...')) ? '' : changed.join('\0'); if (args.includes('--others')) return ''; throw new Error(`git ${args}`); };
 
 // A copy of the fixture project the test may cut a link out of.
 function copy(t, checks) {

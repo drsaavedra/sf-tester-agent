@@ -28,7 +28,7 @@ function project(t, checks, flows = {}) {
   fs.writeFileSync(file, JSON.stringify({ checks }));
   return { dir, file };
 }
-const gitOf = (changed) => (args) => { if (args.includes('--name-only')) return args.includes('HEAD') && !args.some((x) => x.includes('...')) ? '' : changed.join('\n'); throw new Error(`unexpected git ${args}`); };
+const gitOf = (changed) => (args) => { if (args.includes('--name-only')) return args.includes('HEAD') && !args.some((x) => x.includes('...')) ? '' : changed.join('\0'); if (args.includes('--others')) return ''; throw new Error(`unexpected git ${args}`); };
 // calls holds every sf call the default stub saw: validate() catches a throw, so a test that expects no validate asserts it empty.
 async function run(argv, more = {}) {
   const out = [];

@@ -18,13 +18,11 @@ const OPTIONS = { org: { type: 'string' }, app: { type: 'string' }, catalogue: {
 // Past the 1 MiB default: git show prints the whole base catalogue.
 const gitRun = (args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
 
-// The selection for --since: the diff from the merge base of ref and HEAD, and the catalogue at that merge base.
+// The selection for --since: what verify's --since counts as changed, and the catalogue at the merge base of ref and HEAD.
 function affected(ref, file, git, warn) {
-  const base = git(['merge-base', ref, 'HEAD']).trim();
-  // --no-renames: a rename lists the old path too, so routes naming the old component are selected.
-  // -z: a path git would quote (non-ASCII) comes through as it is on disk.
-  const files = git(['diff', '-z', '--name-only', '--no-renames', `${ref}...HEAD`]).split('\0').filter(Boolean);
   const top = git(['rev-parse', '--show-toplevel']).trim();
+  const files = verify.changedFiles(ref, top, git); // first: it refuses a ref git would read as an option
+  const base = git(['merge-base', ref, 'HEAD']).trim();
   const rel = path.relative(fs.realpathSync(top), fs.realpathSync(file));
   let then = '{}';
   try { then = git(['show', `${base}:${rel}`]); } catch (e) {

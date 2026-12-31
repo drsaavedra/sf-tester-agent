@@ -30,7 +30,8 @@ function project(t, checks) {
 // The changed files exist on disk unless a test means them deleted.
 const touch = (dir, files) => files.forEach((f) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), '<x/>'); });
 const gitOf = (changed, head = []) => (args) => {
-  if (args.includes('--name-only')) return (args.includes('HEAD') && !args.some((x) => x.includes('...')) ? head : changed).join('\n');
+  if (args.includes('--name-only')) return (args.includes('HEAD') && !args.some((x) => x.includes('...')) ? head : changed).join('\0');
+  if (args.includes('--others')) return ''; // test/since.test.js has the untracked files, on real git
   throw new Error(`unexpected git ${args}`);
 };
 const D = 'force-app/main/default/';

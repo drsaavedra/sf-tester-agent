@@ -168,7 +168,7 @@ function rig(t, { result = RESULT, log = LOG, polls = 1, post, signal, checks = 
   const api = { PINNED_VERSION: '60.0', async call(s, p, { method = 'GET' } = {}) { apiCalls.push(`${method} ${decodeURIComponent(p)}`); throw new Error(`unexpected api ${p}`); } };
   const out = [];
   const slept = [];
-  const go = async (argv = ['verify', '--org', 'o', '--checks', path.join(dir, 'checks.json'), '--cascade']) => ({ code: await cli.main(argv, { log: (l) => out.push(l), warn: (l) => out.push(l), api, sf, git: (args) => (args.includes('--name-only') ? Object.keys(files).join('\n') : ''), connect: async () => ({ production: false, orgApiVersion: '68.0', username: 'u@x' }), soap, signal, sleep: async (ms) => { slept.push(ms); } }), out });
+  const go = async (argv = ['verify', '--org', 'o', '--checks', path.join(dir, 'checks.json'), '--cascade']) => ({ code: await cli.main(argv, { log: (l) => out.push(l), warn: (l) => out.push(l), api, sf, git: (args) => (args.includes('--name-only') ? Object.keys(files).join('\0') : ''), connect: async () => ({ production: false, orgApiVersion: '68.0', username: 'u@x' }), soap, signal, sleep: async (ms) => { slept.push(ms); } }), out });
   return { go, sfCalls, apiCalls, posts, zipped, slept, checks: path.join(dir, 'checks.json') };
 }
 

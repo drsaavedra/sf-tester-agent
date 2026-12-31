@@ -400,10 +400,14 @@ function readImports(proj, bundle) {
   return [...new Set(found)];
 }
 
-// ponytail: the diff is the committed range plus uncommitted edits to tracked files; an untracked new file is not in it.
+// What --since counts as changed, for verify and replay: commits from the merge base, uncommitted edits, and untracked
+// files git does not ignore, relative to root. A rename gives both paths, and -z keeps a path git would quote as it is.
 function changedFiles(ref, root, git) {
-  const diff = (...rest) => git(['-C', root, 'diff', '--name-only', '--no-renames', '--relative', ...rest]).split('\n').filter(Boolean);
-  return [...new Set([...diff(`${ref}...HEAD`), ...diff('HEAD')])];
+  // git reads a leading - as an option, and --output writes a file.
+  if (ref.startsWith('-')) throw new Usage(`--since must be a git ref, not an option: ${ref}`);
+  const paths = (...args) => git(['-C', root, ...args]).split('\0').filter(Boolean);
+  const diff = (range) => paths('diff', '-z', '--name-only', '--no-renames', '--relative', range);
+  return [...new Set([...diff(`${ref}...HEAD`), ...diff('HEAD'), ...paths('ls-files', '-z', '--others', '--exclude-standard')])];
 }
 
 // Passed, failed, errored: one word per result, the line a reader scans; a PASS or FAIL ends its detail with its evidence tag.
@@ -2577,4 +2581,4 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
   return uncovered.length || n('fail') || n('error') ? 1 : 0;
 }
 
-module.exports = { describeOf, describeField, NOT_PLACED, sq, sharingDiffers, visibleVerdicts, execSf, pkgDir, main, defaultConnect, notAdmin, generate, flowPlan, flowCheck, layoutXml, pageXml, itemOf, sameName, badChecks, changes, loadProject, readProject, Usage, apexImports, classFile, resolveCI, RUNNERS, validates, userObjectRead, USAGE };
+module.exports = { changedFiles, describeOf, describeField, NOT_PLACED, sq, sharingDiffers, visibleVerdicts, execSf, pkgDir, main, defaultConnect, notAdmin, generate, flowPlan, flowCheck, layoutXml, pageXml, itemOf, sameName, badChecks, changes, loadProject, readProject, Usage, apexImports, classFile, resolveCI, RUNNERS, validates, userObjectRead, USAGE };
