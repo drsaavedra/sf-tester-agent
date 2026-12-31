@@ -1455,11 +1455,11 @@ Some codes have cases that their message in the table does not show:
     parts two words, and so does a new line or a button.
   - Japanese, Chinese, Thai, Lao, Khmer and Burmese put no space between words. In these scripts, a text is also found in a longer word.
     A Korean text must start at the start of a word, but a particle can follow it.
-  - With `exact`, the text is the whole text of one element, in the letter case that you give. A component that draws more text round its own text does not match.
+  - With `exact`, the text is the whole text of one element, in the letter case that the page shows: a CSS `text-transform` counts. A component that draws more text round its own text does not match.
   - The text of a toast also matches in a longer word.
 - `found` in an `sf_wait` result is the text of the element that matched, cut to about 200 characters. It is the first copy that shows. The check in `sf_scenario` keeps it.
 - `neverSeen` and `coverUnchecked` of an `sf_wait` are in the result, and in its check in `sf_scenario`. They do not change the verdict.
-  `neverSeen` can also show when the last action removed a text that was immediately beside a button.
+  With `exact`, `neverSeen` can also show when the last action removed a text that was only a part of its line.
 - Text with nothing drawn is not shown: a font size of 0, a place off the page that no scroll gets to, or `content-visibility: hidden`.
   `sf_wait` takes it as gone, also when only a part of the text is not drawn. `sf_assert_field` answers `FIELD_NOT_SHOWN` with `hidden: true`. An opacity of 0 and `slds-assistive-text` still count as shown.
 - `visible` of `sf_measure` and `sf_on_top` is 0 for an element that CSS hides with `visibility` or `content-visibility`. `inView` of `sf_measure` does not count it.

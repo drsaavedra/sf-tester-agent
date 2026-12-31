@@ -333,18 +333,17 @@ const armToasts = async (page) => {
   lists.get(page.context())?.splice(0);
   texts.set(page, saidIn(page)); // not waited for: the page answers it before the press sent after it
 };
-// In the page: the text that shows, native shadow roots included, of the whole of it (body) and of each part a call can
-// read alone: the components by their tag, and the dialogs. An element's own text holds that of a synthetic root.
-const shownText = (platform) => {
-  const under = (n) => [...(n.shadowRoot ? under(n.shadowRoot) : []), ...[...n.querySelectorAll('*')].flatMap((c) => (c.shadowRoot ? [c, ...under(c.shadowRoot)] : [c]))];
-  const say = (n) => [n, ...under(n).filter((c) => c.parentNode?.host && !c.parentNode.synthetic)].map((x) => x.innerText ?? '').join('\n');
-  const said = { body: document.body ? say(document.body) : '' };
-  for (const n of under(document)) {
+// In the page: the text it draws, as a wait reads it, of the whole of it (body) and of each part a call can read alone:
+// the components by their tag, and the dialogs.
+const shownText = composed((platform) => {
+  const { text, at } = document.body ? drawnOf(document.body) : { text: '', at: [] };
+  const said = { body: text };
+  for (const [n, [from, to]] of at) {
     const part = n.matches('dialog, [role=dialog], [role=alertdialog]') ? 'dialog' : n.localName.includes('-') && !new RegExp(platform).test(n.localName) && n.localName;
-    if (part) said[part] = `${said[part] ?? ''}\n${say(n)}`;
+    if (part) said[part] = `${said[part] ?? ''}\n${text.slice(from, to)}`;
   }
   return said;
-};
+});
 const standard = () => `^${require('./lwc').PLATFORM}-`; // the tags of the components that have no entry of their own
 // One entry a frame: { frame, body, dialog, and each component's tag }.
 const saidIn = (page) => Promise.all((page.frames?.() ?? []).map(async (frame) => ({ frame, ...await inTime(frame.evaluate(shownText, standard()).catch(() => ({})), 2_000, {}) })));
@@ -357,7 +356,7 @@ async function wentSince(page, { text, exact }, scope) {
   const part = kind && !new RegExp(standard()).test(kind) && kind; // a standard component has no entry: the whole page tells
   const frame = part === 'body' && await el.ownerFrame();
   const say = (said) => said.filter((x) => !frame || x.frame === frame).map((x) => x[part || 'body'] ?? '').join('\n');
-  const copies = (said) => (exact ? say(said).split(wordsOf(text, { whole: 'line' })) : norm(say(said)).split(wordsOf(text))).length;
+  const copies = (said) => say(said).split(wordsOf(text, { whole: exact && 'line' })).length;
   const [before, now] = await Promise.all([texts.get(page) ?? [], saidIn(page)]);
   return copies(before) > copies(now);
 }
@@ -965,7 +964,7 @@ const DIGIT = '\\p{Nd}';
 const GROUP = `['\\u2019\\u00a0\\u202f](?=${DIGIT}{3}(?!${DIGIT}))`;
 const MINUS = `(?<!${LETTER})[-\\u2212]\\p{Sc}?`;
 const ZEROS = `(?:0{1,2}|0{4,})(?!${DIGIT}|[.,]${DIGIT})`;
-// whole: the text of an element from end to end, in the case given. 'line' finds it in a page's innerText: a line, or a cell of one.
+// whole: the text of an element from end to end, in the case given. 'line' finds it in the text of a page: a line.
 const GAP = '[\\s\\u200b\\u00ad]*';
 function wordsOf(text, { edges = true, whole = false } = {}) {
   const chars = [...`${text}`.replace(/[\u200b\u00ad]/g, '').replace(/\s+/g, ' ').trim()];

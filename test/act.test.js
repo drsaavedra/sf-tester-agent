@@ -2759,6 +2759,12 @@ test('waitFor matches a page text on word edges, any case, no org', { timeout: 3
     await page.locator('p').evaluate((e) => new Promise((ok) => { setTimeout(() => { e.remove(); ok(); }, 100); }));
     assert.equal((await look({ text: 'Active', gone: true })).neverSeen, true);
     assert.equal((await look({ text: 'Inactive', gone: true })).neverSeen, undefined, 'control');
+    for (const [html, text, never] of [['<button>X</button><span id="go">Saving</span>', 'Saving'], ['<span style="margin-right:9px">3</span><span id="go">Saving</span>', 'Saving'], ['In<span id="go">active</span>', 'active', true]]) {
+      await page.setContent(`<main><div>${html}</div></main>`);
+      await act.armToasts(page);
+      await page.locator('#go').evaluate((e) => new Promise((ok) => { setTimeout(() => { e.remove(); ok(); }, 100); }));
+      assert.equal((await look({ text, gone: true })).neverSeen, never, html);
+    }
   });
   await t.test('a script with no space between words has no edge, on the side that ends in it', async () => {
     for (const [html, text] of [['日本語テスト', '日本'], ['日本語テスト', '本語'], ['新しいひらがなです', 'ひらがな'], ['ユーザー名', 'ユーザー'], ['新ｻｰﾊﾞｰ名', 'ｻｰﾊﾞｰ'], ['ไม่อนุมัติแล้ว', 'อนุมัติ'], ['ບໍ່ອະນຸມັດແລ້ວ', 'ອະນຸມັດ'], ['មិនអនុម័តទេ', 'អនុម័ត'], ['မအတည်ပြုပါ', 'အတည်ပြု'],
@@ -2851,6 +2857,12 @@ test('waitFor with exact matches the whole text of an element, in the case given
     }
     assert.equal(await read('<main><div><div>Stage</div><div>Working</div></div><p>Other</p></main>', 'Stage Working'), 'Stage Working', 'across elements');
     assert.equal(await read('<main><input type="submit" value="Send"></main>', 'Send'), 'Send');
+    const styled = (as, text) => `<main><p style="text-transform:${as}">${text}</p></main>`;
+    for (const [as, source, drawn] of [['uppercase', 'Active', 'ACTIVE'], ['lowercase', 'Active', 'active'], ['capitalize', 'not <b>ac</b>tive', 'Not Active'], ['none', 'Active', 'Active']]) {
+      assert.equal(await read(styled(as, source), drawn), drawn, as);
+      if (as !== 'none') assert.equal(await read(styled(as, source), source.replace(/<.*?>/g, '')), 'TIMEOUT', `the source of ${as}`);
+    }
+    assert.equal(await read(styled('uppercase', 'Active'), 'active'), 'TIMEOUT');
   });
   await t.test('a component that draws more round its own text is not that text', async () => {
     const show = async (inside) => { await page.setContent('<main><x-b>Approved</x-b><p>Other</p></main>'); await page.evaluate((h) => { document.querySelector('x-b').attachShadow({ mode: 'open' }).innerHTML = h; }, inside); return look({ text: 'Approved' }); };
@@ -2880,6 +2892,10 @@ test('waitFor with exact matches the whole text of an element, in the case given
     assert.equal(await leave('<p id="go">Approved</p>', 'Approved'), undefined);
     assert.equal(await leave('<table><tr id="go"><td>Ada</td><td>Approved</td><td>Yes</td></tr></table>', 'Approved'), undefined, 'a cell');
     assert.equal(await leave('<div id="go"><div>Stage</div><div>Working</div></div>', 'Stage Working'), undefined, 'across elements');
+    assert.equal(await leave('<p id="go" style="text-transform:uppercase">Approved</p>', 'APPROVED'), undefined, 'the case that the page draws');
+    assert.equal(await leave('<p id="go" style="text-transform:uppercase">Approved</p>', 'Approved'), true, 'a case that it does not');
+    assert.equal(await leave('<div><button>Go</button><span id="go">Approved</span></div>', 'Approved'), undefined, 'beside a button');
+    assert.equal(await leave('<x-b id="go"></x-b><script>document.querySelector("x-b").attachShadow({ mode: "open" }).innerHTML = "<b>Not </b><i>Approved</i>"</script>', 'Not Approved'), undefined, 'in a shadow root');
     await page.setContent('<main><p>Approved</p></main>');
     assert.equal(await look({ text: 'Approved', gone: true }), 'TIMEOUT');
   });
