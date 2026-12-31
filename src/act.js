@@ -331,7 +331,7 @@ async function recordToasts(context) {
   });
   return lists.get(context);
 }
-// What a session has read: each page's text just before an action, what its waits saw, and its toasts. A password is in none of them, nor what was typed in a box still open to edits.
+// What a session has read: each page's text just before an action or a page open, what its waits saw, and its toasts. A password is in none of them, nor what was typed in a box still open to edits.
 const SEEN_MAX = 2_000_000; // characters; the text read longest ago is dropped first
 const seen = new WeakMap(); // context -> { texts: text -> when it was last read, size, since: the last read of what was dropped last, reading }
 function remember(context, ...said) {
@@ -363,14 +363,19 @@ async function neverSeen(page, c, unshown) {
 const texts = new WeakMap(); // page -> what each of its frames said just before the last action (saidIn); a page open drops it
 const showed = new WeakMap(); // page -> what its waits saw since the last action or page open: { text, scope, at: the part of the page }
 const forgetTexts = (page) => { texts.delete(page); showed.delete(page); };
-const armToasts = async (page) => {
-  lists.get(page.context())?.splice(0);
-  const said = saidIn(page); // not waited for: the page answers it before the press sent after it
-  texts.set(page, said);
-  showed.delete(page);
-  const own = seen.get(page.context());
+// Reads the page into what the session has read. A press sent after it need not wait for it: the page answers in turn. A page load
+// can overtake it, so a call that opens a page waits, for ms at most.
+const readPage = (page, ms) => {
+  const said = saidIn(page);
+  const own = seen.get(page.context?.());
   const before = own?.reading;
   if (own) own.reading = said.then((frames) => { remember(page.context(), ...frames.map((x) => x.body)); return before; });
+  return ms ? inTime(said, ms) : said;
+};
+const armToasts = async (page) => {
+  lists.get(page.context())?.splice(0);
+  texts.set(page, readPage(page));
+  showed.delete(page);
 };
 // In the page: the text it draws, as a wait reads it, and what each box holds (boxText) on a line of its own; of the whole of it (body)
 // and of each part a call can read alone: the components by their tag, and the dialogs. typed: what the boxes that no wait reads hold.
@@ -1267,4 +1272,4 @@ async function waitFor(scope, { text, gone = false, exact = false, stays = false
   throw new SfUiError('TIMEOUT', `none of ${what.join(', ')} within ${timeout} ms`, { conditions: conds, timeout, toasts: raised(page), snapshot: await shot() });
 }
 
-module.exports = { SECRET, lost, near, coverOver, click, hover, oneAim, knowCustomHome, press, refuseTabKey, fill, within, openRich, richGroup, replaceText, boxValue, readBack, NUMBER, hostNumber, plainNumber, typeNumber, WAIT_MS, GONE_MS, STAYS_MS, TOAST_TYPES, conditions, waitFor, toasts, armToasts, forgetTexts, recordToasts, raised, mainOf, ariaOf, snapshot, marked, cut, DIALOG_MAX, resolve, rowsOf, newContext };
+module.exports = { SECRET, lost, near, coverOver, click, hover, oneAim, knowCustomHome, press, refuseTabKey, fill, within, openRich, richGroup, replaceText, boxValue, readBack, NUMBER, hostNumber, plainNumber, typeNumber, WAIT_MS, GONE_MS, STAYS_MS, TOAST_TYPES, conditions, waitFor, toasts, armToasts, readPage, forgetTexts, recordToasts, raised, mainOf, ariaOf, snapshot, marked, cut, DIALOG_MAX, resolve, rowsOf, newContext };

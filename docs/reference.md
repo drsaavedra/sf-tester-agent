@@ -1473,7 +1473,7 @@ Some codes have cases that their message in the table does not show:
   change the verdict, so read them before you trust a PASS.
 - `maybeUnsaved` comes with `inBox` when the session typed in the box that met the `sf_wait`, or when a user can still edit that box. The value is
   possibly not saved, so the check is weak. Read the saved value with `sf_api` or `sf_assert_field`.
-- `neverSeen` knows only the page text just before each action, the text that a wait saw, and the toasts. Thus it can also show for a text that you
+- `neverSeen` knows only the page text just before each action, each page open and each `sf_login_as`, the text that a wait saw, and the toasts. Thus it can also show for a text that you
   saw only in `sf_page_snapshot`, `sf_lwc_read` or `sf_screenshot`. With `exact`, it can also show for a text that the session read only as a part of
   its line. The session keeps 2,000,000 characters. After it drops older text, `neverSeenSince` replaces `neverSeen`.
 - Text with nothing drawn is not shown: a font size of 0, a place off the page that no scroll gets to, `content-visibility: hidden`, or a closed

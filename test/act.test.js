@@ -3880,6 +3880,12 @@ test('waitFor gone says neverSeen only for a text that the session has not read,
   assert.deepEqual([await mark('Not Approved', { exact: true }), await mark('Approved', { exact: true })], [undefined, true], 'exact is the whole line');
   const inAny = async (text) => (await act.waitFor(page, { any: [{ text: 'Nowhere' }, { text, gone: true }], timeout: 0 })).neverSeen;
   assert.deepEqual([await inAny('Draft'), await inAny('Drfat')], [undefined, true]);
+  await t.test('a page that a look left to open a record is read first', async () => {
+    await page.route('http://org.test/**', (r) => r.fulfill({ contentType: 'text/html', body: `<main>Record ${r.request().url().slice(-1)}</main>` }));
+    await page.goto('http://org.test/a');
+    await windows.visit({ page }, 'http://org.test/b');
+    assert.deepEqual([await mark('Record a'), await mark('Recrod a')], [undefined, true]);
+  });
   await t.test('it waits for a page text that is still being read, in any window', async () => {
     const busy = await page.context().newPage();
     await busy.setContent('<main>Slow words</main>');
