@@ -292,6 +292,7 @@ function badChecks(file, proj = null, mapped = true) {
       if (c.flexiPage != null && (typeof c.app !== 'string' || !FIELD.test(c.app))) return fail('a check that names a flexiPage needs app, a plain API name: the app decides the persona\'s page');
       if (c.app != null && (typeof c.app !== 'string' || !FIELD.test(c.app))) return fail('app must be a plain API name');
       if (typeof c.expect?.required !== 'boolean') return fail('expect.required must be true or false');
+      if ('form' in c) return fail('form is no key of a check');
       return;
     }
     const cases = c.cases;
@@ -1359,6 +1360,8 @@ async function appPages(c, ctx, objectName) {
 async function pageCheck(c, ctx) {
   const { s, api, proj } = ctx;
   const q = toolingOf(s, api);
+  // What explain's session saw on the page: a layout is then in no doubt, and its reader can give no page or app.
+  const form = ctx.forms?.[c.object];
   let on, label, from;
   // The field on the org's describe, else the branch's file: a field the branch adds is not in the org yet.
   const fieldXml = branchField(proj, c.object, c.field);
@@ -1419,9 +1422,8 @@ async function pageCheck(c, ctx) {
     if (!xml && !md) throw new Error(`no layout ${row.Layout.Name} on the branch or in the org`);
     const items = Object.entries(xml ? layoutXml(xml) : layoutJson(md));
     on = (name) => items.filter(([n]) => same(n, name)).map(([, behavior]) => ({ behavior, rules: [] }));
-    // c.form is what explain's session saw on the page: a layout is then in no doubt, and its reader can give no page or app.
-    if (c.form !== 'pageLayout') pages = fieldPages(c.object, ctx);
-    unread = `; not checked: the Lightning page, only the layout was read (${pages.length ? `the Dynamic Forms page ${pages.join(', ')} can differ${c.form ? '' : ': give flexiPage and app for a persona who gets that page'}` : 'a Dynamic Forms page can differ'})`;
+    if (form !== 'pageLayout') pages = fieldPages(c.object, ctx);
+    unread = `; not checked: the Lightning page, only the layout was read (${pages.length ? `the Dynamic Forms page ${pages.join(', ')} can differ${form ? '' : ': give flexiPage and app for a persona who gets that page'}` : 'a Dynamic Forms page can differ'})`;
   }
   const base = { check: c.id, name: c.field };
   // A form lists a compound field (Name, MailingAddress), not its parts, so a part it does not list is read by its compound.
@@ -1429,6 +1431,12 @@ async function pageCheck(c, ctx) {
   let copies = on(c.field);
   const whole = copies.length ? undefined : compound;
   if (whole) copies = on(whole);
+  // Required on the field counts on every form: the branch's field file first, else the org describe.
+  const fieldReq = fromFile ? REQUIRED_FILE.test(fieldXml) : !f.nillable && f.createable && !f.defaultedOnCreate;
+  const byField = `field required ${fieldReq} from ${fromFile ? 'branch file' : 'org'}`;
+  // The session saw a Dynamic Forms page, so the layout says nothing: only the field's own definition does.
+  if (form === 'page' && !fieldReq) return { ...base, status: 'handoff', error: `the form was a Dynamic Forms page of ${c.object}, not the layout: only the rendered page answers`, detail: `${label} from ${from}; ${byField}${unread}` };
+  if (form === 'page' && !copies.length) return { ...base, status: 'pass', detail: byField };
   if (!copies.length) return { ...base, status: 'fail', error: `not on ${label}`, detail: `${label} from ${from}${whole ? `; its compound field ${whole} is not on it either` : ''}${landed}${unread}` };
   // Required on Name holds for LastName alone; on any other compound the form does not say for which part.
   const ofName = same(whole, 'Name');
@@ -1443,10 +1451,8 @@ async function pageCheck(c, ctx) {
   let detail = `${label} from ${from}: ${held}${via}${security}${landed}`;
   // ponytail: the record type's IsPersonType would tell the two apart; every Account goes to the page instead.
   if (ofName && same(c.object, 'Account')) return { ...base, status: 'handoff', error: "Name on an Account is a person's name only on a person account: only the rendered page answers", detail: detail + unread };
-  // Required on the field counts on every form: the branch's field file first, else the org describe.
-  const fieldReq = fromFile ? REQUIRED_FILE.test(fieldXml) : !f.nillable && f.createable && !f.defaultedOnCreate;
   const actual = onForm || fieldReq;
-  if (!onForm || (fieldReq && pages.length)) detail += `; field required ${fieldReq} from ${fromFile ? 'branch file' : 'org'}`;
+  if (!onForm || (fieldReq && pages.length)) detail += `; ${byField}`;
   const known = detail;
   detail += unread;
   if (!actual && required.length) {
@@ -1468,7 +1474,7 @@ async function pageCheck(c, ctx) {
       const dyn = got.find((x) => x.places);
       if (dyn) return { ...base, status: 'handoff', error: `the persona gets the Dynamic Forms page ${dyn.page}${dyn.type ? ` for record type ${dyn.type}` : ''} in ${c.app}, ${differs}: give flexiPage ${dyn.page}${dyn.type ? ` and recordType ${dyn.type}` : ''} too`, detail };
       detail = `${known}; the persona gets ${[...new Set(got.map((x) => x.page ?? "Lightning's own page"))].join(', ')} in ${c.app}, which places no fields`;
-    } else if (pages.length) return { ...base, status: 'handoff', error: `the project holds the Dynamic Forms page ${pages.join(', ')} of ${c.object}, ${differs}: ${c.form ? 'only the rendered page answers' : 'give app, or flexiPage and app for a persona who gets that page'}`, detail };
+    } else if (pages.length) return { ...base, status: 'handoff', error: `the project holds the Dynamic Forms page ${pages.join(', ')} of ${c.object}, ${differs}: give app, or flexiPage and app for a persona who gets that page`, detail };
   }
   return { ...base, status: 'pass', detail };
 }
@@ -2492,7 +2498,7 @@ async function main(a, o = {}) {
   }
 }
 // counts gets the last line's numbers, and each result with the check that asked it, so a caller parses no line.
-async function run(a, { log = console.log, warn = console.error, git, sf, api = require('./api'), connect, signal, soap, sleep, now, counts } = {}) {
+async function run(a, { log = console.log, warn = console.error, git, sf, api = require('./api'), connect, signal, soap, sleep, now, counts, forms } = {}) {
   const time = {};
   const began = performance.now(); // not Date.now: a clock correction mid-run would bend a stage
   let proj;
@@ -2674,7 +2680,7 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
     if (signal?.aborted) break;
     const group = [...runnable, ...generated].filter((c) => runnerFor(c) === runner);
     if (!group.length) continue;
-    const ctx = { s, api, proj, sf: sf || execSf, org: a.org, since: a.since, items, live, files, signal, unrun, time, sleep, now, soap, cascade: a.cascade ? { post: soap, sleep } : undefined };
+    const ctx = { s, api, proj, sf: sf || execSf, org: a.org, since: a.since, items, live, files, signal, unrun, time, sleep, now, soap, forms, cascade: a.cascade ? { post: soap, sleep } : undefined };
     const held = [];
     for (const c of items.size ? group : []) { const error = await notDeployed(c, ctx); if (error) held.push({ check: c.id, name: c.object ?? c.class ?? c.flow ?? c.permission ?? c.covers[0], status: 'error', error }); }
     if (signal?.aborted) break;

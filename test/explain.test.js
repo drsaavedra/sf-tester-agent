@@ -483,7 +483,7 @@ test('explain names a field the layout or its definition requires beside a Dynam
   };
   const { run } = access;
   let api;
-  t.mock.method(access, 'run', (a) => run(a, { main: (x, o) => verify.main(x, { ...o, api, connect: async () => ({ orgApiVersion: '67.0' }) }) }));
+  t.mock.method(access, 'run', (a, given) => run(a, { ...given, main: (x, o) => verify.main(x, { ...o, api, connect: async () => ({ orgApiVersion: '67.0' }) }) }));
   t.mock.method(require('../src/discover'), 'objectContext', async () => ({ onSave: { validationRules: [] } }));
   t.mock.method(require('../src/validity'), 'personaOf', async () => ({ profile: 'P', permissionSets: [] }));
   assert.match(await saved('pageLayout'), /^Req__c\.Amount__c is required for profile P \(layout L from org: Required/);
@@ -494,6 +494,13 @@ test('explain names a field the layout or its definition requires beside a Dynam
     assert.match(line, /^NOT SEARCHED: required field: Req__c\.Amount__c: .*Req_Page/);
     assert.doesNotMatch(line, /give /);
   }
+  // The definition decides on that page also for a field that the layout does not hold.
+  assert.match(await saved('dynamicForms', { own: true, on: false, fields: [] }), /^Req__c\.Amount__c is required for profile P \(field required true from org/);
+  // Only the org holds the page: the form the session saw still says that the layout is no cause.
+  fs.rmSync(path.join(project, 'app/flexipages'), { recursive: true });
+  for (const line of [await saved('dynamicForms'), await saved('dynamicForms', { on: false, fields: [] })]) assert.match(line, /^NOT SEARCHED: required field: Req__c\.Amount__c: NEEDS BROWSER .*Dynamic Forms page/);
+  assert.match(await saved('dynamicForms', { own: true }), /^Req__c\.Amount__c is required for profile P /);
+  assert.match(await saved('pageLayout'), /^Req__c\.Amount__c is required for profile P \(layout L from org: Required/);
 });
 
 test('gather marks a required-field check that did not run, or could not be read, as not searched, per asking object', async (t) => {

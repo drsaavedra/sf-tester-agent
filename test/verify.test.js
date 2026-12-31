@@ -987,6 +987,7 @@ test('pageRequired with an app and no flexiPage asks which page the persona gets
   const beta = await besideDyn(t, { ...untyped, appMd, flexi: placing('Size__c') });
   assert.match(beta.line, /^NEEDS BROWSER size Size__c the persona gets the Dynamic Forms page SfUi_Dyn_Typed for record type Beta_Type in SfUi_App, .*: give flexiPage SfUi_Dyn_Typed and recordType Beta_Type too \(/, beta.line);
   assert.match(verify.badChecks({ checks: [{ ...page('p', [LAYOUT]), app: 'a b' }] })[0], /^p: app must be a plain API name/);
+  assert.match(verify.badChecks({ checks: [{ ...page('p', [LAYOUT]), form: 'pageLayout' }] })[0], /^p: form is no key of a check/);
 });
 
 test('a layout check lists the bench key once for all the FlexiPage files of the project', { timeout: 30_000 }, async (t) => {

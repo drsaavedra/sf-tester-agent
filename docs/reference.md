@@ -299,9 +299,9 @@ Some rules for each family:
   check of the field, with the profile and sets of the session's user, through the same runner as
   `sf_verify_checks`. That check names no page, so it reads the layout only. The form of the blocked save shows if the
   user got the layout or a Dynamic Forms page. On the layout, the answer of the check is the cause. On a Dynamic Forms
-  page, only a field that is required on its own definition gives a cause. When the check says that the field is not on
-  the layout, but the form was a Dynamic Forms page or had the field, the layout is not the cause. The line is then
-  `NOT SEARCHED` and ends with the line of the check. A NEEDS BROWSER answer of the check is `NOT SEARCHED` too.
+  page, only a field that is required on its own definition gives a cause, also when only the org holds the page. When
+  the check says that the field is not on the layout, but the form had the field, the layout is not the cause. The line
+  is then `NOT SEARCHED` and ends with the line of the check. A NEEDS BROWSER answer of the check is `NOT SEARCHED` too.
 - **api/ui split.** Explain loads the record page again and reads the field as `sf_assert_field` reads it. It does
   this only when the page still shows that record, and no form or dialog is open. Else it prints `NOT SEARCHED` with
   the reason. `STALE` and `NOT STALE` lines are observations, not causes, so they are `[verified]`.
