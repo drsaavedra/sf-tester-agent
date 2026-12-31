@@ -439,6 +439,8 @@ keep such a check in a check file.
   an ERROR that names the persona and the app, read as for a `componentVisible` check. An app that is not on the branch or in the org is
   an ERROR. When the app gives no page for the persona, the default page of the object decides. The org gives that
   default only for a custom object, so for a standard object its file must be on the branch, else the check is an ERROR.
+  A PASS is NEEDS BROWSER, and the line names the set or group, when only a session-based set or group gives the
+  persona the read of the field or the access to the app. A FAIL stays a FAIL.
 - **`classAccess` checks** say whether the persona can call an Apex class, which a `record` check cannot see because
   `System.runAs` ignores class access. A permission set file on the branch decides for itself (its `<classAccesses>`
   block), else the org's `SetupEntityAccess` for the profile, the named sets and a group's component sets, less what the
@@ -449,6 +451,8 @@ keep such a check in a check file.
   class. The result names the class's API version, as from 67.0 Apex runs in user mode by default. Author Apex on the
   profile or a set reaches every class, as Salesforce Help says; Modify All Data and View All Data are not modelled, as
   no page checked says what they do to class access.
+  An expected yes that only a session-based set or group gives is NEEDS BROWSER, and the line names the set or group. An
+  unexpected yes from such a source stays a FAIL.
 - **`grants` checks** say whether the persona holds a grant. Give an `object` and `expect` with one or more of `read`,
   `create`, `edit` and `delete`; or an `object`, a `field` and `expect` with `read`, `edit` or both; or a `permission`
   (a custom permission or a user permission, with no object) and `expect.held`. Each verb gives one result.
@@ -577,6 +581,9 @@ keep such a check in a check file.
     `classAccess`. The persona does not need Run Flows for a restricted flow. For an unrestricted
     flow, the persona needs the Run Flows or the Manage Flow user permission (Help: "Run Flow or Manage Flow"). When
     the persona cannot run the flow and `expect.run` is true, the FAIL names the sets that give access, as for `grants`.
+    When only a session-based set or group lets the persona run the flow, an expected yes is NEEDS BROWSER, and the line
+    names the set or group. An unexpected yes stays a FAIL. If Run Flows comes only from such a source, the check
+    also reads Manage Flow. When a different source gives Manage Flow, the line is a PASS.
     For a restricted flow that only the branch holds, the FAIL names the branch sets that enable it. The check sends
     no query for it. When no branch set enables it, the FAIL says that no branch set grants it and that the org does
     not hold the flow.
@@ -740,6 +747,10 @@ keep such a check in a check file.
   rows over-predict standard apps: on a scratch org they gave Standard User 4 standard Lightning apps that the user cannot
   open (measured 2026-12-02), so a check on a standard app can pass for a persona that cannot open it. Not read: a profile
   file on the branch, so a profile change to app visibility counts only after it is deployed.
+  A PASS is NEEDS BROWSER when the answer is different without the session-based sets and groups of the persona. This
+  applies to a component that shows and to a component that does not show. The check looks at the object read, the field
+  reads, the permissions that a rule names, the access to the app and Lightning Console User. The line names the set or
+  group, and says what a session without it shows. A FAIL stays a FAIL.
   Two record Ids are equal when they name one record, in the form of 15 or 18 characters. Two values of 15 characters that
   differ only in case are `UNKNOWN`, because they can be two records or one text code. A value is read as an Id when it has 15 or 18 letters and digits, with 4 digits
   or more. This is not measured against the rendered page.
@@ -761,7 +772,7 @@ keep such a check in a check file.
   namespace name a local bundle. The change selects the check and covers the bundle unless the bundle imports Apex, which
   stays `UNCOVERED` until a `classAccess` check covers it.
 - **`verify --matrix`** prints who sees each component the `componentVisible` checks name, grouped by app, record type, page
-  and target: every persona of a group's checks against every record state (a second state with a taken name is numbered, `high (2)`), as shown, hidden or UNKNOWN, whatever each check expects. A persona the org cannot read, or one that cannot open
+  and target: every persona of a group's checks against every record state (a second state with a taken name is numbered, `high (2)`), as shown, hidden or UNKNOWN, whatever each check expects. When a shown or hidden answer holds only with a session-based set or group, the cell adds `only in a session that activates <set>`. A persona the org cannot read, or one that cannot open
   the app, is an ERROR line, and the matrix goes on but fails. When the component is an LWC on the branch and is named by its componentName, its
   `@salesforce/customPermission` gates are added per persona if a getter or field is exactly the import (or its negation) read by
   `lwc:if` or `if:true`; blocks that read the permission both ways get a line each. A getter that mixes other values, a method or

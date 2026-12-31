@@ -179,6 +179,12 @@ test('the agent asks a PASS for one typed check', () => {
   assert.doesNotMatch(agent, /report that pass as weak/);
 });
 
+// Access is not the page, so only a requirement about the API itself may end at a check's PASS.
+test('the agent ends only a requirement about the user\'s own API call at a PASS, with no page', () => {
+  const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
+  assert.match(agent, /A requirement about the user's own API call \(what the API gives or refuses that user, with no page named\) ends at its checks' `PASS`, with no scenario and no page: report those lines as its row\. Every other requirement runs in the browser as below, a `PASS` one too: access is not the page\./);
+});
+
 // verify's user lookup leaves out an assignment that expired, so a persona with that set matches no user.
 test('the agent reads a persona from active assignments only', () => {
   const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
