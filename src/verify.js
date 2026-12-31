@@ -519,9 +519,6 @@ function flowCheck(c, proj, items) {
 
 // What a fault of the check itself ends in, for each persona: an ERROR, not an answer.
 const SETUP = "catch (Exception e) { System.assert(false, 'SETUP: ' + e.getMessage()); }";
-// The two asserts of an act that went through against an expected refusal: sessionHandoffs keeps such a FAIL.
-const SAVED = 'expected a rejection, but it saved';
-const RETURNED = 'expected a throw, but it returned ';
 // The one test class a run deploys: a method per case, each building its persona and saving as it, or calling the act, under runAs.
 // A permission set name is a PermissionSet first, else a PermissionSetGroup; a name found in neither fails, named.
 // A group's own set shares its name and is not assignable: skipped by PermissionSetGroupId, as Type Session is also a plain set's.
@@ -559,7 +556,7 @@ function generate(checks, namespace = null) {
           "        try { have = JSON.deserializeUntyped(JSON.serialize(got)); } catch (Exception ex) { System.assert(false, 'SETUP: returned a value JSON cannot serialize: ' + ex.getMessage()); }",
           `        Object want = JSON.deserializeUntyped(${aq(JSON.stringify(k.expect.returns))});`,
           "        if (!same(have, want)) System.assert(false, 'expected ' + JSON.serialize(want) + ', got ' + JSON.serialize(have));"].join('\n')
-        : [`        if (threw == null) System.assert(false, '${RETURNED}' + String.valueOf(got));`,
+        : [`        if (threw == null) System.assert(false, 'expected a throw, but it returned ' + String.valueOf(got));`,
           `        if (!threw.contains(${aq(k.expect.throws)})) System.assert(false, 'expected an error containing ' + ${aq(k.expect.throws)} + ', got: ' + threw);`].join('\n');
       body.push(`    @IsTest static void ${m}() {
         User u = persona(${aq(c.persona.profile)}, new List<String>{${c.persona.permissionSets.map(aq).join(', ')}});
@@ -576,7 +573,7 @@ ${want}
     const puts = Object.entries(k.fields).map(([f, v]) => `            rec.put(${aq(f)}, ${apexValue(v)});`);
     const want = k.expect.saves
       ? "        System.assert(res.isSuccess(), 'expected a save, got: ' + msgs);"
-      : [`        System.assert(!res.isSuccess(), '${SAVED}');`,
+      : ["        System.assert(!res.isSuccess(), 'expected a rejection, but it saved');",
         `        Boolean hit = false;\n        for (Database.Error e : res.getErrors()) { if (e.getMessage().equals(${aq(k.expect.error)})) hit = true; }`,
         `        System.assert(hit, 'expected the error "' + ${aq(k.expect.error)} + '", got: ' + msgs);`].join('\n');
     body.push(`    @IsTest static void ${m}() {
@@ -903,10 +900,8 @@ async function runRecords(checks, { s, api, proj, sf, org, since, items, live = 
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
-// Whether activation, which only adds access, cannot change a record, apex or flow case: its act went through, as expected or not.
-const final = (k, r) => (r.status === 'pass' ? k.expect.saves !== false && !('throws' in k.expect) : r.status !== 'fail' || r.error.startsWith(SAVED) || r.error.startsWith(RETURNED));
-// A test cannot activate a session-based set (measured), so for a persona naming one, a no on an expected grants yes goes to
-// the page; so does each record, apex or flow case that is not final.
+// A test cannot activate a session-based set (measured). For a persona that names one, a no on an expected grants yes goes to
+// the page; so does each PASS and FAIL of a record, apex or flow case, as the test ran without the set.
 async function sessionHandoffs(rows, checks, { s, api, proj }, carried) {
   const { sessionBased } = require('./validity'); // at call time: validity loads the browser helpers
   const ctx = { s, api, proj };
@@ -932,15 +927,16 @@ async function sessionHandoffs(rows, checks, { s, api, proj }, carried) {
     const c = byId.get(r.check);
     if (!c) return r;
     const verb = c.kind === 'grants' && r.name.split(' ')[0];
-    if (verb ? r.status !== 'fail' || c.expect[verb] !== true : final(c.cases.find((k) => k.name === r.name), r)) return r;
-    const got = r.error ?? 'refused as expected';
-    const as = (status, error) => ({ ...r, evidence: undefined, detail: undefined, status, error }); // what ran under it stays
+    if (verb ? r.status !== 'fail' || c.expect[verb] !== true : !['pass', 'fail'].includes(r.status)) return r;
+    const got = r.error ?? 'the case went as expected';
+    const as = (status, error) => ({ ...r, evidence: undefined, detail: verb ? undefined : r.detail, status, error }); // what ran under it stays
     let sets;
     try { sets = await sessionOf(c); } catch (e) { notUsage(e); return as('error', `${got}; whether a set is session-based could not be read: ${e.message}`); }
     if (!sets.length) return r;
+    if (!verb) return as('handoff', `${got}; the test ran without the session-based ${sets.join(', ')}, which it cannot activate, so this is not the persona's answer; ${noFlow(sets)}`);
     // Only a session-based set that grants this verb can be why runAs said no; one that grants something else leaves the FAIL.
-    if (verb) try { sets = await sessionGrant(c, verb, ctx); } catch (e) { notUsage(e); return as('error', `${got}; whether a session-based set grants it could not be read: ${e.message}`); }
-    return sets?.length ? as('handoff', `${verb ? '' : `${got}; `}runAs cannot activate the session-based ${sets.join(', ')}, so it cannot show a grant that rests on ${sets.length > 1 ? 'them' : 'it'}; ${noFlow(sets)}`) : r;
+    try { sets = await sessionGrant(c, verb, ctx); } catch (e) { notUsage(e); return as('error', `${got}; whether a session-based set grants it could not be read: ${e.message}`); }
+    return sets?.length ? as('handoff', `runAs cannot activate the session-based ${sets.join(', ')}, so it cannot show a grant that rests on ${sets.length > 1 ? 'them' : 'it'}; ${noFlow(sets)}`) : r;
   }));
 }
 

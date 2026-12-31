@@ -476,11 +476,10 @@ keep such a check in a check file.
   A permission check gives NEEDS BROWSER for an expected yes that only a session-based set or group gives. In the two
   cases, the grant holds only in a session that activates the set or group. `sf_login_as` runs no login flow, so its
   session can be without it: a "no" there is not a FAIL. An unexpected yes from such a source stays a FAIL.
-  A `record`, `apex` or `flow` case of a persona that names a session-based set or group is NEEDS BROWSER. In a session
-  that activates the set or group, the answer can be different. Two cases keep their answer: a PASS of a save or call
-  that went through as expected, and a FAIL of one that went through when the case expects a refusal. The NEEDS BROWSER
-  line starts with what the test got. Read that text: the run counts the line as "needs browser" and exits 0, thus a
-  real failure can be behind it. The same check without the session-based name in the persona gives the PASS or FAIL.
+  Each PASS and FAIL of a `record`, `apex` or `flow` case is NEEDS BROWSER when the persona names a session-based set or
+  group. The test runs without the set or group, so its answer is not the answer of the persona. The line starts with
+  what the test got. The same check without the session-based name in the persona gives the PASS or FAIL. The run counts
+  the line as "needs browser" and exits 0.
   For these cases, a set or group is session-based as its file says only when the validate carries that file, else as
   the org says. A field name or value that a `record` or `flow`
   case cannot set, and a returned value that JSON cannot serialize, is an ERROR (`SETUP:`) for each persona.

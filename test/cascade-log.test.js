@@ -190,9 +190,9 @@ test('--cascade is one check-only validate over SOAP, debug header on the deploy
   assert.equal(got.out[i + 1], '  RAN flow S4Cas Probe Flow; trigger S4Cas_ProbeTrigger (SfUiProbe BeforeInsert); rule SfUi_Count_Not_Negative FAIL; rule SfUi_Due_Not_Before_2000 PASS; class S4Cas_Tally');
   assert.equal(got.out[i + 2], 'PASS count-rule accepts (not checked: Apex class access, the page layer, real records and their sharing, a real user\'s role and groups) [verified]');
   assert.equal(got.out[i + 3], '  RAN no trigger, flow, rule or class ran');
-  // A refused save of a persona with a session-based set is the browser's, and still says what ran.
+  // A case of a persona with a session-based set is the browser's, and still says what ran.
   const sess = await rig(t, { sets: [{ Type: 'Session', HasActivationRequired: true }] }).go();
-  const at = sess.out.findIndex((l) => l.startsWith('NEEDS BROWSER count-rule rejects refused as expected; runAs cannot activate the session-based SfUi_Probe'));
+  const at = sess.out.findIndex((l) => l.startsWith('NEEDS BROWSER count-rule rejects the case went as expected; the test ran without the session-based SfUi_Probe'));
   assert.equal(sess.out[at + 1], got.out[i + 1], sess.out.join('\n'));
 });
 

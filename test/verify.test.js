@@ -2484,7 +2484,7 @@ test('a runAs no on an expected grants yes is NEEDS BROWSER naming the session-b
   assert.ok(gr.out.includes('ERROR g1 read SfUiProbe__c Standard Platform User + SfUi_Probe cannot read SfUiProbe__c; whether a session-based set grants it could not be read: API_ERROR: down (requirement: req g1)'), gr.out.join('\n'));
 });
 
-test('a record, apex or flow case of a persona with a session-based set is NEEDS BROWSER, unless its act went through as expected or against an expected refusal', { timeout: 30_000 }, async (t) => {
+test('each PASS and FAIL of a record, apex or flow case is NEEDS BROWSER for a persona with a session-based set, and starts with what the test got', { timeout: 30_000 }, async (t) => {
   const persona = { profile: 'Standard Platform User', permissionSets: ['SfUi_Probe'] };
   const flow = { id: 'f', kind: 'flow', requirement: 'req f', covers: ['flows/F'], persona, flow: 'F', cases: [{ name: 'greets', expect: { returns: { out: 'hi' } } }, { name: 'stops', expect: { throws: 'no' } }] };
   const p = project(t, [rec('r', [RULE]), apex('a'), flow]);
@@ -2498,22 +2498,23 @@ test('a record, apex or flow case of a persona with a session-based set is NEEDS
   };
   const passes = { c0_0: null, c0_1: null, c1_0: null, c1_1: null, c2_0: null, c2_1: null };
   const refused = { c0_0: 'expected the error "Count cannot be negative", got: "no access"', c0_1: 'expected a save, got: "no access"', c1_0: 'expected a return, but it threw System.NoAccessException: x', c1_1: 'expected an error containing Invalid id, got: x', c2_0: 'System.LimitException: x', c2_1: null };
-  const went = { ...passes, c0_0: 'expected a rejection, but it saved', c1_0: 'expected "pong null", got true', c1_1: 'expected a throw, but it returned a', c2_0: 'expected true, got null', c2_1: 'returned a value JSON cannot serialize: x' };
+  const went = { ...passes, c0_0: 'expected a rejection, but it saved', c1_0: 'expected "pong null", got true', c1_1: 'expected a throw, but it returned a', c2_0: 'expected true, got null', c2_1: 'expected a throw, but it returned a' };
   const status = (rows) => rows.map((l) => l.match(/^(NEEDS BROWSER|[A-Z]+) /)[1]);
   const [N, P, F] = ['NEEDS BROWSER', 'PASS', 'FAIL'];
   const sess = () => org({ sessionSets: ['SfUi_Probe'] });
+  const by = 'the test ran without the session-based SfUi_Probe, which it cannot activate, so this is not the persona\'s answer; sf_login_as runs no login flow, so ';
+  // The test ran without the set, so no answer is that persona's: each PASS too, whatever its case expects.
   const passed = await go(sess(), passes);
-  assert.deepEqual(status(passed), [N, P, P, N, P, N], passed.join('\n'));
-  assert.match(passed[0], /^NEEDS BROWSER r rejects refused as expected; runAs cannot activate the session-based SfUi_Probe, so it cannot show a grant that rests on it; sf_login_as runs no login flow, so .* \(requirement: req r\)$/);
-  const failed = await go(sess(), refused);
-  assert.deepEqual(status(failed), [N, N, N, N, N, N], failed.join('\n'));
-  assert.ok(failed[1].startsWith('NEEDS BROWSER r accepts expected a save, got: "no access"; runAs cannot activate the session-based SfUi_Probe'), 'what the test got stays in the line');
-  const through = await go(sess(), went);
-  assert.deepEqual(status(through), [F, P, N, F, N, N], through.join('\n'));
-  assert.ok(through[2].startsWith('NEEDS BROWSER a returns pong expected "pong null", got true; runAs cannot activate the session-based SfUi_Probe'), 'a no the act returned may be the session\'s');
-  // The two that stay a FAIL say what generate's own asserts say.
+  assert.deepEqual(status(passed), [N, N, N, N, N, N], passed.join('\n'));
+  assert.ok(passed[0].startsWith(`NEEDS BROWSER r rejects the case went as expected; ${by}`) && passed[0].endsWith('(requirement: req r)'), passed[0]);
+  assert.match(passed[4], /^NEEDS BROWSER f greets the case went as expected; .*\(the flow ran with system access, not the persona's; /, 'a note of the row stays');
+  for (const rows of [refused, went]) {
+    const lines = await go(sess(), rows);
+    assert.deepEqual(status(lines), [N, N, N, N, N, N], lines.join('\n'));
+    ['r rejects', 'r accepts', 'a returns pong', 'a a bad id throws', 'f greets', 'f stops'].forEach((n, i) => assert.ok(lines[i].startsWith(`NEEDS BROWSER ${n} ${rows[['c0_0', 'c0_1', 'c1_0', 'c1_1', 'c2_0', 'c2_1'][i]] ?? 'the case went as expected'}; ${by}`), lines[i]));
+    assert.ok(lines[4].includes("(the flow ran with system access, not the persona's)"), lines[4]);
+  }
   const { apex: src } = verify.generate([rec('r', [RULE]), apex('a')]);
-  for (const m of [went.c0_0, 'expected a throw, but it returned ']) assert.ok(src.includes(`System.assert(!res.isSuccess(), '${m}')`) || src.includes(`System.assert(false, '${m}' + `), m);
   // A value the record does not take fails before the act, so no session changes it: SETUP, an ERROR.
   assert.match(src, /try \{\n( +rec\.put\(.*\);\n)+ +\} catch \(Exception e\) \{ System\.assert\(false, 'SETUP: ' \+ e\.getMessage\(\)\); \}/);
   const fault = await go(sess(), { ...passes, c0_1: 'SETUP: Invalid field Nope__c for SfUiProbe__c' });

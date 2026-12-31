@@ -188,7 +188,7 @@ But a test proves the access it sets up. I measured where that stops on a 14-ite
 And two it can't see by design:
 
 - **Real records and real users.** A test sees no org data, so its persona has no shares. Rebuilt as a test user, a record shared by hand read as no access where the real user had it. `recordAccess` reads `UserRecordAccess` for a real user.
-- **A session-based permission set.** A test has no session, so it can't activate one (I tried one route). A `runAs` no on a set like that goes to the browser.
+- **A session-based permission set.** A test has no session, so it can't activate one (I tried one route). For a persona that names one, a `grants` no and every `record`, `apex` or `flow` answer go to the browser.
 
 On the same bench, `grants` under `runAs` got 9 of 9 of its items right. My permission-row reads had 1 wrong and 2 errors on those 9. Every `runAs` PASS now ends with what it didn't check, such as Apex class access and the page layer.
 
