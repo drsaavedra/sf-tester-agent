@@ -1454,6 +1454,58 @@ test('pageRequired reads a compound field\'s part by its compound\'s row', { tim
   assert.ok(o.asked.some((q) => q.includes("Field = 'SfUiTyped__c.Whole__c'")), o.asked.join('\n'));
 });
 
+// A standard Contact's parts as the describe gives them: LastName is required on the field, the others are not.
+const partOf = (name, compoundFieldName, nillable = true) => ({ name, compoundFieldName, nillable, createable: true, defaultedOnCreate: false });
+const PARTS = [partOf('Name', 'Name'), partOf('LastName', 'Name', false), partOf('FirstName', 'Name'), partOf('MailingCity', 'MailingAddress'), partOf('OtherCity', 'OtherAddress'), partOf('Geo__Latitude__s', 'Geo__c')];
+// The answer for one field of a layout that lists the items given, from the branch file and from the org.
+const onLayout = async (t, field, items, { object = 'Contact', required = true, describe = PARTS } = {}) => {
+  const make = () => project(t, [{ id: 'part', kind: 'pageRequired', covers: [`layouts/${object}-Std Layout`], persona: { profile: 'Standard Platform User', permissionSets: [] }, object, field, expect: { required } }]);
+  const o = () => org({ objectName: object, describe, rows: [{ LayoutId: '00hSTD', Layout: { Name: 'Std Layout' }, RecordTypeId: null }], md: { layoutSections: [{ layoutColumns: [{ layoutItems: items.map(([name, behavior]) => ({ field: name, behavior })) }] }] } });
+  const p = make();
+  put(p, `layouts/${object}-Std Layout.layout-meta.xml`, `<Layout><layoutSections><layoutColumns>${items.map(([name, behavior]) => `<layoutItems><behavior>${behavior}</behavior><field>${name}</field></layoutItems>`).join('')}</layoutColumns></layoutSections></Layout>`);
+  return Object.entries({ 'branch file': (await go(p, o())).out[0], org: (await go(make(), o())).out[0] });
+};
+
+test('pageRequired reads the compound field for a part the layout does not list, and says so', { timeout: 30_000 }, async (t) => {
+  for (const [from, line] of await onLayout(t, 'LastName', [['Name', 'Required']])) assert.ok(line.startsWith(`PASS part LastName (layout Std Layout from ${from}: Required, read from its compound field Name; readable from org`), line);
+  // Required on Name alone answers for LastName, with nothing from the field.
+  const loose = PARTS.map((f) => ({ ...f, nillable: true }));
+  for (const [, line] of await onLayout(t, 'lastname', [['Name', 'Required']], { describe: loose })) assert.match(line, /^PASS part lastname /);
+  for (const [, line] of await onLayout(t, 'MailingCity', [['MailingAddress', 'Edit']], { required: false })) assert.match(line, /^PASS part MailingCity \(.*: Edit, read from its compound field MailingAddress; .*field required false from org/);
+});
+
+test('pageRequired: Name required on the layout does not make FirstName required', { timeout: 30_000 }, async (t) => {
+  for (const [, line] of await onLayout(t, 'FirstName', [['Name', 'Required']])) assert.match(line, /^FAIL part FirstName required is false, the requirement says true \(.*: Required, read from its compound field Name, whose Required holds for LastName only; .*field required false from org/);
+  for (const [, line] of await onLayout(t, 'FirstName', [['Name', 'Required']], { required: false })) assert.match(line, /^PASS part FirstName /);
+});
+
+test('pageRequired hands off a part whose compound the layout requires, since it does not say which parts', { timeout: 30_000 }, async (t) => {
+  for (const [field, whole] of [['MailingCity', 'MailingAddress'], ['Geo__Latitude__s', 'Geo__c']]) for (const required of [true, false]) {
+    for (const [, line] of await onLayout(t, field, [[whole, 'Required']], { required })) assert.ok(line.startsWith(`NEEDS BROWSER part ${field} ${whole} is required, which does not say whether its part ${field} is: only the rendered page answers (`), line);
+  }
+  // A part required on the field itself needs no answer from its compound.
+  const own = PARTS.map((f) => (f.name === 'MailingCity' ? { ...f, nillable: false } : f));
+  for (const [, line] of await onLayout(t, 'MailingCity', [['MailingAddress', 'Required']], { describe: own })) assert.match(line, /^PASS part MailingCity .*field required true from org/);
+});
+
+test('pageRequired hands off a name part of an Account, whose Name is the company on a business account', { timeout: 30_000 }, async (t) => {
+  for (const field of ['LastName', 'FirstName']) for (const [, line] of await onLayout(t, field, [['Name', 'Required']], { object: 'Account' })) assert.ok(line.startsWith(`NEEDS BROWSER part ${field} Name on an Account is a person's name only on a person account: only the rendered page answers (`), line);
+});
+
+test('pageRequired reads the part itself when the layout lists it, and fails one whose compound is not there either', { timeout: 30_000 }, async (t) => {
+  for (const [, line] of await onLayout(t, 'MailingCity', [['MailingCity', 'Required'], ['MailingAddress', 'Edit']])) { assert.match(line, /^PASS part MailingCity \(.*: Required; readable/); assert.doesNotMatch(line, /compound/); }
+  for (const [from, line] of await onLayout(t, 'OtherCity', [['Name', 'Required'], ['MailingAddress', 'Required']])) assert.ok(line.startsWith(`FAIL part OtherCity not on layout Std Layout (layout Std Layout from ${from}; its compound field OtherAddress is not on it either; `), line);
+  // The describe names a Contact's Name as its own compound: that is no other field to look for.
+  for (const [, line] of await onLayout(t, 'Name', [['MailingAddress', 'Edit']])) { assert.match(line, /^FAIL part Name not on layout Std Layout /); assert.doesNotMatch(line, /compound/); }
+});
+
+test('pageRequired reads the compound field on a Lightning page too, with its visibility rule', { timeout: 30_000 }, async (t) => {
+  const describe = [partOf('Size__c', 'Whole__c')];
+  const whole = (list) => JSON.parse(JSON.stringify(placements(list)).replaceAll('Record.Size__c', 'Record.Whole__c'));
+  for (const r of Object.values(await onPage(t, { ...whole([['none']]), describe, required: false }))) assert.match(r.out[0], /^PASS dyn Size__c \(page SfUi_Dyn_Typed from (org|branch file): none, read from its compound field Whole__c;/, r.out[0]);
+  for (const r of Object.values(await onPage(t, { ...whole([['required', 'Lost']]), describe }))) assert.match(r.out[0], /^NEEDS BROWSER dyn Size__c Whole__c is required, which .*; required only while a visibility rule shows it \(Size_required: /, r.out[0]);
+});
+
 test('a field with no permissions to set is always readable, and a branch-added required field too', { timeout: 30_000 }, async (t) => {
   const p = pageProject(t, LAYOUT_XML('Required'));
   const c = JSON.parse(fs.readFileSync(p.file, 'utf8'));

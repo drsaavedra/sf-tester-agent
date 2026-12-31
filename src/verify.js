@@ -1336,7 +1336,7 @@ async function grantedBy(ctx, granted, from, p = '', none) {
 async function pageCheck(c, ctx) {
   const { s, api, proj } = ctx;
   const q = toolingOf(s, api);
-  let copies, label, from;
+  let on, label, from;
   // The field on the org's describe, else the branch's file: a field the branch adds is not in the org yet.
   const fieldXml = branchField(proj, c.object, c.field);
   let f;
@@ -1365,9 +1365,9 @@ async function pageCheck(c, ctx) {
     security = `; readable from ${read.from}`;
   }
   let landed = '', unread = '';
-  // Every copy of the field on the form, each { behavior, rules }: a page may place one field more than once.
+  // on(name): every copy of a field on the form, each { behavior, rules }: a page may place one field more than once.
   // API names are case-insensitive: a form may spell the field differently from the check.
-  const same = (n) => n?.toLowerCase() === c.field.toLowerCase();
+  const same = (a, b) => a?.toLowerCase() === b?.toLowerCase();
   if (c.flexiPage) {
     landed = `; the persona gets it from ${lands.level}`;
     label = `page ${c.flexiPage}`;
@@ -1375,7 +1375,7 @@ async function pageCheck(c, ctx) {
     from = xml ? 'branch file' : 'org';
     if (!xml && !md) throw new Error(`no FlexiPage ${c.flexiPage} on the branch or in the org`);
     const all = components(xml ?? md);
-    copies = all.filter((x) => same(x.field)).map((x) => ({ behavior: x.behavior, rules: rulesFor(all, x) }));
+    on = (name) => all.filter((x) => same(x.field, name)).map((x) => ({ behavior: x.behavior, rules: rulesFor(all, x) }));
   } else {
     // A namespaced object ns__Obj__c is its DeveloperName Obj and its NamespacePrefix ns.
     const [ns, devName] = c.object.endsWith('__c') ? splitNs(c.object.slice(0, -3)) : [null, null];
@@ -1394,17 +1394,30 @@ async function pageCheck(c, ctx) {
     from = xml ? 'branch file' : 'org';
     const md = xml ? null : (await q(`SELECT Metadata FROM Layout WHERE Id = '${sq(row.LayoutId)}'`))[0]?.Metadata;
     if (!xml && !md) throw new Error(`no layout ${row.Layout.Name} on the branch or in the org`);
-    copies = Object.entries(xml ? layoutXml(xml) : layoutJson(md)).filter(([n]) => same(n)).map(([, behavior]) => ({ behavior, rules: [] }));
+    const items = Object.entries(xml ? layoutXml(xml) : layoutJson(md));
+    on = (name) => items.filter(([n]) => same(n, name)).map(([, behavior]) => ({ behavior, rules: [] }));
     unread = '; not checked: the Lightning page, only the layout was read (a Dynamic Forms page can differ)';
   }
   const base = { check: c.id, name: c.field };
-  if (!copies.length) return { ...base, status: 'fail', error: `not on ${label}`, detail: `${label} from ${from}${landed}${unread}` };
-  const required = copies.filter((x) => x.behavior.toLowerCase() === 'required');
+  // A form lists a compound field (Name, MailingAddress), not its parts, so a part it does not list is read by its compound.
+  const compound = same(f?.compoundFieldName, c.field) ? undefined : f?.compoundFieldName;
+  let copies = on(c.field);
+  const whole = copies.length ? undefined : compound;
+  if (whole) copies = on(whole);
+  if (!copies.length) return { ...base, status: 'fail', error: `not on ${label}`, detail: `${label} from ${from}${whole ? `; its compound field ${whole} is not on it either` : ''}${landed}${unread}` };
+  // Required on Name holds for LastName alone; on any other compound the form does not say for which part.
+  const ofName = same(whole, 'Name');
+  const notLast = ofName && !same(c.field, 'LastName');
+  const required = notLast ? [] : copies.filter((x) => x.behavior.toLowerCase() === 'required');
+  const unsaid = whole && !ofName && required.length > 0;
   const ruled = required.flatMap((x) => x.rules);
   const held = copies.map((x) => x.behavior).join(' | ');
   // The form alone makes it required only when every copy says so and none of them can be hidden.
-  const onForm = required.length === copies.length && !ruled.length;
-  let detail = `${label} from ${from}: ${held}${security}${landed}`;
+  const onForm = required.length === copies.length && !ruled.length && !unsaid;
+  const via = whole ? `, read from its compound field ${whole}${notLast ? ', whose Required holds for LastName only' : ''}` : '';
+  let detail = `${label} from ${from}: ${held}${via}${security}${landed}`;
+  // ponytail: the record type's IsPersonType would tell the two apart; every Account goes to the page instead.
+  if (ofName && same(c.object, 'Account')) return { ...base, status: 'handoff', error: "Name on an Account is a person's name only on a person account: only the rendered page answers", detail: detail + unread };
   let actual = onForm;
   if (!onForm) {
     // Required on the field counts on the form too: the branch's field file first, else the org describe.
@@ -1417,6 +1430,7 @@ async function pageCheck(c, ctx) {
   detail += unread;
   if (!actual && required.length) {
     const why = [
+      unsaid && `${whole} is required, which does not say whether its part ${c.field} is`,
       ruled.length && `required only while a visibility rule shows it (${ruled.map((r) => `${r.by ?? c.field}: ${ruleLine(r.rule)}`).join('; ')})`,
       required.length < copies.length && `the page's ${copies.length} copies of the field differ in required`,
     ].filter(Boolean).join('; ');

@@ -302,6 +302,13 @@ test('gather marks a required-field check that did not run, or could not be read
   const { required } = await gather({}, blocked, { org: 'o', verify: { project: '/p' } });
   assert.deepEqual(required, [{ object: 'Req__c', field: 'Amount__c', message: 'Complete this field.', unread: 'not run: NOT_ADMIN_ALIAS' }]);
 
+  // A check verify hands to the page did run: its own line says why it gave no answer.
+  const handed = 'NEEDS BROWSER explain0 Amount__c Whole__c is required, which does not say whether its part Amount__c is: only the rendered page answers (layout L from org: Required)';
+  t.mock.method(require('../src/access'), 'run', async () => ({ lines: [handed], verdict: 'green' }));
+  const page = (await gather({}, blocked, { org: 'o', verify: { project: '/p' } })).required;
+  assert.equal(page[0].line, handed);
+  assert.deepEqual(requiredField({ required: page }).causes, [`NOT SEARCHED: required field: Req__c.Amount__c: ${handed}`]);
+
   // A read that throws names every object that asked for required fields, not the first block's.
   t.mock.method(require('../src/validity'), 'personaOf', async () => { throw new Error('VIEWER_UNKNOWN'); });
   const two = await gather({}, [{ object: 'Account', pageErrors: ['Rule says no'] }, ...blocked], { org: 'o', verify: { project: '/p' } });
