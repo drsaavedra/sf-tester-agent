@@ -990,6 +990,29 @@ test('pageRequired with an app and no flexiPage asks which page the persona gets
   assert.match(verify.badChecks({ checks: [{ ...page('p', [LAYOUT]), form: 'pageLayout' }] })[0], /^p: form is no key of a check/);
 });
 
+// The page the persona gets answers before the layout does, so a FAIL of the layout needs it as much as a PASS.
+test('pageRequired with an app finds the page before a FAIL of the layout too', { timeout: 30_000 }, async (t) => {
+  const check = { app: 'SfUi_App' };
+  const placing = (field) => ({ flexiPageRegions: [{ itemInstances: field ? [{ fieldInstance: { fieldItem: `Record.${field}` } }] : [{ componentInstance: { componentName: 'force:detailPanel' } }] }] });
+  for (const [md, said] of [[ORG_MD('Edit'), 'required is false, the requirement says true'], [{ layoutSections: [] }, 'not on layout SF UI Typed Layout']]) {
+    const ask = (o) => besideDyn(t, { md, check, ...o });
+    const dyn = await ask({ flexi: placing('Size__c') });
+    assert.match(dyn.line, /^NEEDS BROWSER size Size__c the persona gets the Dynamic Forms page SfUi_Dyn_Typed in SfUi_App, .*: give flexiPage SfUi_Dyn_Typed too \(layout SF UI Typed Layout from org/, dyn.line);
+    const bare = await ask({ flexi: placing(null) });
+    assert.match(bare.line, new RegExp(`^FAIL size Size__c ${said} \\(.*; the persona gets SfUi_Dyn_Typed in SfUi_App, which places no fields\\)`), bare.line);
+    const standard = await ask({ appMd: { actionOverrides: [], profileActionOverrides: [] } });
+    assert.match(standard.line, new RegExp(`^FAIL size Size__c ${said} \\(.*; the persona gets Lightning's own page in SfUi_App`), standard.line);
+    assert.match((await ask({ appMd: null })).line, /^ERROR size Size__c no app SfUi_App on the branch or in the org/);
+    assert.match((await ask({ flexi: placing(null), appSets: [] })).line, /^ERROR size Size__c Standard Platform User cannot open app SfUi_App/);
+  }
+  // Required on the field itself: the layout's answer holds on each form that has the field, and only then.
+  const describe = { name: 'Size__c', nillable: false, createable: true, defaultedOnCreate: false };
+  const own = await besideDyn(t, { check, describe, md: ORG_MD('Edit'), flexi: placing('Size__c') });
+  assert.match(own.line, /^PASS size Size__c /, own.line);
+  assert.ok(!own.asked.some((q) => /FROM CustomApplication/.test(q)), 'the field decides, so no page is looked for');
+  assert.match((await besideDyn(t, { check, describe, md: { layoutSections: [] }, flexi: placing('Size__c') })).line, /^NEEDS BROWSER size Size__c the persona gets/);
+});
+
 test('a layout check lists the bench key once for all the FlexiPage files of the project', { timeout: 30_000 }, async (t) => {
   const homes = t.mock.method(require('node:os'), 'homedir');
   const count = async (n) => { homes.mock.resetCalls(); await besideDyn(t, { pages: Object.fromEntries(Array.from({ length: n }, (_, i) => [`P${i}`, dynFile('Account')])) }); return homes.mock.callCount(); };

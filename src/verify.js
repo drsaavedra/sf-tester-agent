@@ -1355,6 +1355,7 @@ async function appPages(c, ctx, objectName) {
   }
   return out;
 }
+const DIFFERS = 'which can hold the field differently from the layout';
 // A layout-required field is enforced only by the UI, so this reads metadata: which form the persona gets, whether the
 // field is on it and required there or on the field itself, each fact from the branch's file else the org.
 async function pageCheck(c, ctx) {
@@ -1437,6 +1438,15 @@ async function pageCheck(c, ctx) {
   // The session saw a Dynamic Forms page, so the layout says nothing: only the field's own definition does.
   if (form === 'page' && !fieldReq) return { ...base, status: 'handoff', error: `the form was a Dynamic Forms page of ${c.object}, not the layout: only the rendered page answers`, detail: `${label} from ${from}; ${byField}${unread}` };
   if (form === 'page' && !copies.length) return { ...base, status: 'pass', detail: byField };
+  // The app says which page the persona gets, so it answers before the layout does; only the field's own definition stands without it.
+  if (c.app && !c.flexiPage && (!fieldReq || !copies.length)) {
+    const got = await appPages(c, ctx, objectName);
+    const refused = await appRefusal(c, ctx);
+    if (refused) throw new Error(refused);
+    const dyn = got.find((x) => x.places);
+    if (dyn) return { ...base, status: 'handoff', error: `the persona gets the Dynamic Forms page ${dyn.page}${dyn.type ? ` for record type ${dyn.type}` : ''} in ${c.app}, ${DIFFERS}: give flexiPage ${dyn.page}${dyn.type ? ` and recordType ${dyn.type}` : ''} too`, detail: `${label} from ${from}${unread}` };
+    unread = `; the persona gets ${[...new Set(got.map((x) => x.page ?? "Lightning's own page"))].join(', ')} in ${c.app}, which places no fields`;
+  }
   if (!copies.length) return { ...base, status: 'fail', error: `not on ${label}`, detail: `${label} from ${from}${whole ? `; its compound field ${whole} is not on it either` : ''}${landed}${unread}` };
   // Required on Name holds for LastName alone; on any other compound the form does not say for which part.
   const ofName = same(whole, 'Name');
@@ -1453,7 +1463,6 @@ async function pageCheck(c, ctx) {
   if (ofName && same(c.object, 'Account')) return { ...base, status: 'handoff', error: "Name on an Account is a person's name only on a person account: only the rendered page answers", detail: detail + unread };
   const actual = onForm || fieldReq;
   if (!onForm || (fieldReq && pages.length)) detail += `; ${byField}`;
-  const known = detail;
   detail += unread;
   if (!actual && required.length) {
     const why = [
@@ -1464,18 +1473,8 @@ async function pageCheck(c, ctx) {
     return { ...base, status: 'handoff', error: `${why}: only the rendered page answers`, detail };
   }
   if (actual !== c.expect.required) return { ...base, status: 'fail', error: `required is ${actual}, the requirement says ${c.expect.required}`, detail };
-  // A PASS of the layout alone stands only for a persona whose page places no fields: the app says which page that is.
-  if (!c.flexiPage && !fieldReq) {
-    const differs = 'which can hold the field differently from the layout';
-    if (c.app) {
-      const got = await appPages(c, ctx, objectName);
-      const refused = await appRefusal(c, ctx);
-      if (refused) throw new Error(refused);
-      const dyn = got.find((x) => x.places);
-      if (dyn) return { ...base, status: 'handoff', error: `the persona gets the Dynamic Forms page ${dyn.page}${dyn.type ? ` for record type ${dyn.type}` : ''} in ${c.app}, ${differs}: give flexiPage ${dyn.page}${dyn.type ? ` and recordType ${dyn.type}` : ''} too`, detail };
-      detail = `${known}; the persona gets ${[...new Set(got.map((x) => x.page ?? "Lightning's own page"))].join(', ')} in ${c.app}, which places no fields`;
-    } else if (pages.length) return { ...base, status: 'handoff', error: `the project holds the Dynamic Forms page ${pages.join(', ')} of ${c.object}, ${differs}: give app, or flexiPage and app for a persona who gets that page`, detail };
-  }
+  // A PASS of the layout alone stands only for a persona whose page places no fields.
+  if (pages.length && !c.app && !fieldReq) return { ...base, status: 'handoff', error: `the project holds the Dynamic Forms page ${pages.join(', ')} of ${c.object}, ${DIFFERS}: give app, or flexiPage and app for a persona who gets that page`, detail };
   return { ...base, status: 'pass', detail };
 }
 

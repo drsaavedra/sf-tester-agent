@@ -409,15 +409,19 @@ keep such a check in a check file.
   layout, or a FlexiPage the check names, from the branch's file, else from the org. They save nothing: a field
   required only on a layout is enforced only by the UI. An object with active record types needs one named, and a
   record type the object lacks is an ERROR, an inactive one is an ERROR, and `Master` is always valid.
-  A check with no `flexiPage` reads the layout only, and its line says
-  `not checked: the Lightning page, only the layout was read`. A Dynamic Forms page can differ from the layout. Thus
-  when the project holds a record page of the object that places fields, the line names the page. A FAIL of the layout
-  stays a FAIL. A field that is required on its own definition is required on each form, thus its PASS stays a PASS. A
-  PASS that the layout alone gives becomes NEEDS BROWSER: give `app`, or `flexiPage` and `app`. With `app` and no
-  `flexiPage`, the check finds the page that the persona gets in that app, before it gives such a PASS. A page that
-  places no fields, or the standard page, gives the PASS. A page that places fields is NEEDS BROWSER, and the line
-  gives its name. With no `recordType` on an object with active record types, the check finds the page for each record
-  type. A persona that cannot open the app is an ERROR. The check finds a layout file on
+  A check with no `flexiPage` reads the layout only, and a Dynamic Forms page can differ from the layout. A field that
+  is required on its own definition is required on each form, thus the check answers from the definition when the layout
+  holds the field. In all other cases:
+  - With no `app`, the line says `not checked: the Lightning page, only the layout was read`. When the project holds a
+    record page of the object that places fields, the line names the page. A PASS of the layout is then NEEDS BROWSER:
+    give `app`, or `flexiPage` and `app`. A FAIL of the layout stays a FAIL.
+  - With `app`, the check finds the page that the persona gets in that app before it gives a PASS or a FAIL of the
+    layout. A page that places fields is NEEDS BROWSER, and the line gives its name. A page that places no fields, or the
+    standard page, gives the PASS or the FAIL of the layout, and the line names the page in place of `not checked:`. An
+    app that does not exist, or that the persona cannot open, is an ERROR. With no `recordType` on an object with active
+    record types, the check finds the page for each record type.
+
+  The check finds a layout file on
   the branch by its name in any case, also when the file name has escaped characters (`%28` for a bracket).
   On a `flexiPage`, the check reads each copy of the field, with its visibility rule and the rules of its containers.
   The line is NEEDS BROWSER when a required copy has such a rule, or when only some of the copies are required. A field
