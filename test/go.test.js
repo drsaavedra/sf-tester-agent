@@ -221,9 +221,9 @@ test('a browser key counts as a change to the open form, as any key does', { tim
   assert.equal((await call('sf_save')).touched, true);
 });
 
-test('a route is checked for the limits of sf_go, the keys and a report id before its first step', { timeout: 30_000 }, async (t) => {
+test('a route is checked for the limits of sf_go, the keys, a report id and lwcNth before its first step', { timeout: 30_000 }, async (t) => {
   const call = await server(t);
-  for (const step of [{ tool: 'sf_go', args: { to: 'flow', name: '../x' } }, { tool: 'sf_go', args: { to: 'home', name: 'x' } }, { tool: 'sf_press', args: { key: 'Control+w' } }, { tool: 'sf_click', args: { recordId: '00O000000000001', name: 'x' } }]) {
+  for (const step of [{ tool: 'sf_go', args: { to: 'flow', name: '../x' } }, { tool: 'sf_go', args: { to: 'home', name: 'x' } }, { tool: 'sf_press', args: { key: 'Control+w' } }, { tool: 'sf_click', args: { recordId: '00O000000000001', name: 'x' } }, { tool: 'sf_click', args: { name: 'Edit', lwcNth: 2 } }]) {
     const r = await call('sf_run_route', { steps: [{ tool: 'sf_open_tab', args: { tab: 'First' } }, step] });
     assert.deepEqual([r.code, r.evidence?.step, r.evidence?.done], ['BAD_ARGS', 1, undefined], JSON.stringify(r));
   }

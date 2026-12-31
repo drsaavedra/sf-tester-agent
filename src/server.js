@@ -1257,8 +1257,9 @@ const where = {
   frame: z.string().optional().describe('CSS selector of the one visible iframe to work inside, e.g. iframe[title="Report Viewer"] or iframe[name^=vfFrameId]'),
 };
 // timeout: how long a dialog has to open, a wait's own.
+const refuseLoneNth = ({ lwcNth, lwcApiName }) => { if (lwcNth && !lwcApiName) throw new lib.SfUiError('BAD_ARGS', 'lwcNth is a copy of a component: give lwcApiName with it, or nth for an element', { lwcNth }); };
 const scopeOf = async (s, { recordId, lwcApiName, lwcNth: nth, flexiPageApiName, inModal, frame }, timeout) => {
-  if (nth && !lwcApiName) throw new lib.SfUiError('BAD_ARGS', 'lwcNth is a copy of a component: give lwcApiName with it, or nth for an element', { lwcNth: nth });
+  refuseLoneNth({ lwcNth: nth, lwcApiName });
   let scope = s.page;
   if (inModal) scope = await lib.modal.find(s, { timeout, inModal });
   else if (lwcApiName) {
@@ -1502,6 +1503,7 @@ const STEP_REF = /\{\{step(\d+)\.([\w.]+)\}\}/g;
 // A route meets its steps' limits before its first step runs; a value only a run can fill is judged by the step itself.
 function stepLimits(name, { path, recordId, objectApiName, ...rest }) {
   const plain = (v) => typeof v === 'string' && !v.includes('{{');
+  refuseLoneNth(rest);
   if (name === 'sf_list') list.check(rest); // each action's own arguments
   if (name === 'sf_api' && plain(path)) lib.api.assertRead(path);
   if (name === 'sf_screenshot' && plain(path)) assertPng(path);
