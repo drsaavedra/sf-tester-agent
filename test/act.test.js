@@ -2971,10 +2971,21 @@ test('waitFor does not take text with nothing drawn as shown, and takes it as go
     ['left of its scroller', `<div style="position:relative;overflow:auto;width:200px;height:50px">${p('position:absolute;left:-9999px')}</div>`],
     ['a closed drawer, fixed past the window', '<div style="position:fixed;right:0;top:0;width:200px;transform:translateX(100%)">Saved words</div><div style="width:4000px">wide</div>'],
   ]) await t.test(what, async () => assert.deepEqual(await look(html, opts), ['TIMEOUT', 'shown']));
+  for (const [what, html, opts] of [
+    ['one word of the text at font size 0', '<p><span style="font-size:0">Saved</span> words</p>'],
+    ['the end of the text at font size 0', '<div>Saved <span style="font-size:0">words</span></div>'],
+    ['a part of a word at font size 0, across elements', '<div style="font-size:0"><p style="line-height:9px">Saved</p>wor<b>ds</b></div>'],
+    ['one word of the text in a collapsed box', '<div><div style="height:0;overflow:hidden">Saved</div>words</div>'],
+    ['one word of the text under content-visibility: hidden', '<div>Saved <div style="content-visibility:hidden"><p>words</p></div></div>'],
+    ['one word of the text left of the page', '<div>Saved <span style="position:absolute;left:-9999px">words</span></div>'],
+    ['one word of the text in the hidden box around a slot', '<x-f>Saved</x-f>', { before: () => { document.querySelector('x-f').attachShadow({ mode: 'open' }).innerHTML = '<div style="content-visibility:hidden;height:9px"><slot></slot></div>words'; } }],
+  ]) await t.test(what, async () => assert.deepEqual(await look(html, opts), ['TIMEOUT', 'shown']));
   // Controls: what a scroll reaches, a text box's or a list's own copy, and a 1x1 assistive box wherever it sits.
   const far = '<div style="height:4000px"></div>';
   for (const [what, html, opts] of [
     ['below the fold', far + p('')],
+    ['an undrawn text beside all of it', '<div><i style="font-size:0">Saved</i> Saved words <i style="font-size:0">words</i></div>'],
+    ['a second copy at font size 0', '<div>Saved words <i style="font-size:0">Saved words</i></div>'],
     ['at the end of an element taller than the window', `<div>x${far}Saved words</div>`],
     ['above a page scrolled down', p('') + far, { before: () => window.scrollTo(0, 2000) }],
     ['right of the window', p('position:absolute;left:4000px')],

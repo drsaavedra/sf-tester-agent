@@ -1461,7 +1461,7 @@ Some codes have cases that their message in the table does not show:
 - `neverSeen` and `coverUnchecked` of an `sf_wait` are in the result, and in its check in `sf_scenario`. They do not change the verdict.
   `neverSeen` can also show when the last action removed a text that was immediately beside a button.
 - Text with nothing drawn is not shown: a font size of 0, a place off the page that no scroll gets to, or `content-visibility: hidden`.
-  `sf_wait` takes it as gone. `sf_assert_field` answers `FIELD_NOT_SHOWN` with `hidden: true`. An opacity of 0 and `slds-assistive-text` still count as shown.
+  `sf_wait` takes it as gone, also when only a part of the text is not drawn. `sf_assert_field` answers `FIELD_NOT_SHOWN` with `hidden: true`. An opacity of 0 and `slds-assistive-text` still count as shown.
 - `visible` of `sf_measure` and `sf_on_top` is 0 for an element that CSS hides with `visibility` or `content-visibility`. `inView` of `sf_measure` does not count it.
 - `AMBIGUOUS` for a component (`lwcApiName`): more than one copy shows. `copies` gives the text of each copy and the components that it is in. When the page
   has the component in two places, `places` gives them. Give `lwcNth`, the number of the copy in page order, from 1. `nth` counts the elements in the component, not

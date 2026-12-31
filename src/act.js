@@ -1006,6 +1006,7 @@ function conditions({ text, gone = false, exact = false, any }) {
 const toastsFor = (page, c) => raised(page).filter((t) => (!c.type || norm(t.type) === c.type) && [t.title, t.message].some((x) => norm(x).includes(norm(c.toast))));
 // A covered read of a text that no user sees: hidden by the box around its slot, with nothing drawn, or cut to nothing by a collapsed box.
 const collapsed = (r) => !!r && (!!r.hidden || (!r.checked && r.clipped));
+const unseen = (r) => collapsed(r) || !!r?.cut; // a wait asks for all of its text, so a part cut away counts too
 // stop ends it early with nothing: another page met the condition first.
 async function waitFor(scope, { text, gone = false, exact = false, any, timeout = WAIT_MS, stop = () => false } = {}) {
   const conds = conditions({ text, gone, exact, any });
@@ -1067,7 +1068,7 @@ async function waitFor(scope, { text, gone = false, exact = false, any, timeout 
     if (c.gone) { // gone once every copy is collapsed, as shown reads them; a lost read or an 11th copy is still there
       covers.delete(index);
       let [i, r] = [0, null];
-      while (i < Math.min(n, 10) && collapsed((r = await readCopy(shown, i, false, words)))) i++;
+      while (i < Math.min(n, 10) && unseen((r = await readCopy(shown, i, false, words)))) i++;
       if (i < Math.min(n, 10) && r && !r.detached) seenOnce.add(index); // a stop at an uncollapsed copy; a lost read, a copy removed mid-read or an unread 11th is none
       return i >= n;
     }
@@ -1080,7 +1081,7 @@ async function waitFor(scope, { text, gone = false, exact = false, any, timeout 
       if (i && Date.now() >= end) { cut = true; break; } // the first copy is always read; no later one past the deadline
       const r = await readCopy(shown, i, true, words);
       if (!r || r.detached) { cut = true; continue; } // lost, timed out or removed before the read: unread, as past the deadline
-      if (collapsed(r)) { clipped = true; continue; } // not shown
+      if (unseen(r)) { clipped = true; continue; } // not shown
       if (r.covered.length < r.checked || !r.checked) { covers.delete(index); if (r.said) found.set(index, foundIn(r.said, words)); return true; }
       list = list.concat(r.covered);
     }

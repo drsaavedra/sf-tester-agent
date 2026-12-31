@@ -188,7 +188,7 @@ const read = composed(function read(el, { centre = false, hit = true, styles = [
   };
   // Each drawn text node under n, with its box parent and start offset; hidden text is skipped, and aria-hidden
   // subtrees with skipAria. Light children are walked as well as the shadow root: they hold its slotted text.
-  // unshown is told each of a host's own texts that a box around its slot hides, not fades: the host still reads as visible.
+  // unshown is told each text node that CSS hides, not fades.
   function* drawnTexts(n, { skipAria = false, unshown = () => {} } = {}) {
     const stack = [kids(n)];
     while (stack.length) {
@@ -200,7 +200,7 @@ const read = composed(function read(el, { centre = false, hit = true, styles = [
       if (start < 0) continue;
       const parent = boxOf(c);
       if (!parent) continue;
-      if (!unhidden(c)) { if (parent.checkVisibility({ visibilityProperty: true })) unshown(v); continue; }
+      if (!unhidden(c)) { unshown(c); continue; }
       if (!boxAt(c).checkVisibility({ opacityProperty: true })) continue;
       yield { c, v, start, parent };
     }
@@ -306,30 +306,30 @@ const read = composed(function read(el, { centre = false, hit = true, styles = [
     const pass = () => {
       const out = [];
       let [checked, drawn, stopped, clipped] = [0, false, false, false]; // clipped: drawn text a collapsed box cut to nothing
-      const hiddenTexts = [];
-      const undrawn = new Set(); // texts with nothing drawn: no box at all (font-size 0), or off the page
-      const away = (c, v) => { undrawn.add(c); hiddenTexts.push(v); };
-      for (const { c, v, start, parent } of drawnTexts(el, { skipAria: true, unshown: (x) => hiddenTexts.push(x) })) {
+      const undrawn = new Set(); // texts with nothing drawn: hidden, no box at all (font-size 0), or off the page
+      const cutAway = new Set(); // texts that a collapsed box cut to nothing
+      for (const { c, v, start, parent } of drawnTexts(el, { skipAria: true, unshown: (x) => undrawn.add(x) })) {
         const range = document.createRange();
         range.setStart(c, start);
         range.setEnd(c, v.trimEnd().length);
         const rects = [...range.getClientRects()].filter((q) => q.width > 1 && q.height > 1);
         // A text box and a list show their text from a copy of their own, so its node has no box.
-        if (!rects.length) { if (!c.parentElement?.closest('textarea, select') && !assistive(c)) away(c, v); continue; }
+        if (!rects.length) { if (!c.parentElement?.closest('textarea, select') && !assistive(c)) undrawn.add(c); continue; }
         const isOff = () => rects.every((q) => offPage(c, q)) && !assistive(c);
         const cuts = rects.map((q) => clipFrom(c, { left: q.left, right: q.right, top: q.top, bottom: q.bottom }));
         const b = cuts.map((k) => k.box).find((k) => k.right - k.left > 1 && k.bottom - k.top > 1);
         // A 1x1 assistive box (slds-assistive-text) or a scroller's hidden part is not collapsed, so not clipped.
         if (!b) {
           const shut = cuts.some((k) => k.shut);
-          if (!shut && isOff()) { away(c, v); continue; }
-          [drawn, clipped] = [true, clipped || shut];
+          const off = !shut && isOff();
+          if (shut || off) (shut ? cutAway : undrawn).add(c);
+          if (!off) [drawn, clipped] = [true, clipped || shut];
           continue;
         }
         if (checked >= 100) { stopped = true; break; }
         const [x, y] = [(b.left + b.right) / 2, (b.top + b.bottom) / 2];
         const top = hitAt(x, y);
-        if (!top && isOff()) { away(c, v); continue; }
+        if (!top && isOff()) { undrawn.add(c); continue; }
         drawn = true;
         if (!top) { unseen = true; continue; }
         checked++;
@@ -337,14 +337,12 @@ const read = composed(function read(el, { centre = false, hit = true, styles = [
         if (cover) pinned ||= pinnedOf(cover.by) || outside(cover.by, scroller);
         if (cover) out.push({ text: v.trim().replace(/\s+/g, ' ').slice(0, 60), top: describe(cover.by) });
       }
-      // hidden: the text asked for is one that a box around its slot hides, or has nothing drawn, and no other text of el holds it.
-      // The pieces are read run together, as in "Act<b>ive</b>", and apart, as in two blocks.
-      const inAny = (all) => ['', ' '].map((by) => all.join(by)).find((x) => want.test(x));
-      const drawnNow = () => inAny([...drawnTexts(el)].filter((x) => !undrawn.has(x.c)).map((x) => x.v));
-      const hidden = want && hiddenTexts.length > 0 && inAny(hiddenTexts) != null && drawnNow() == null;
-      // said: the element's text that holds want, as the page shows it, else (a shadow root's) as it is drawn; a button box's is its value, and no other box's.
-      const said = want && [drawnOf(el, undrawn).text].find((x) => want.test(x));
-      return { covered: out, checked, drawn, stopped, clipped, ...(hidden && { hidden }), ...(said && { said }), ...(!el.isConnected && { detached: true }) }; // detached: removed before this read
+      // said: what el draws, when that holds want. hidden: only with the texts that are not drawn does el hold it; cut: with those cut away.
+      const holds = (...without) => { const text = drawnOf(el, new Set(without.flatMap((x) => [...x]))).text; return want.test(text) && text; };
+      const said = want && holds(undrawn, cutAway);
+      const cut = want && !said && cutAway.size > 0 && holds(undrawn) !== false;
+      const hidden = want && !said && !cut && (holds() !== false || want.test([...undrawn].map((c) => c.data).join(' ')));
+      return { covered: out, checked, drawn, stopped, clipped, ...(hidden && { hidden }), ...(cut && { cut }), ...(said && { said }), ...(!el.isConnected && { detached: true }) }; // detached: removed before this read
     };
     const r = pass();
     // scroll: drawn text all covered by a fixed or sticky layer or one outside its scroller, or off-screen where it sits, is centred and read again, as a
