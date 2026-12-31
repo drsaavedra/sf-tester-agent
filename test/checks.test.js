@@ -17,6 +17,10 @@ test('sf_assert_field records its oracle and both sides, on a pass and on a mism
   // A field the page does not show is a failed check, so a scenario ended PASS over it is FAIL.
   const gone = checks.map('sf_assert_field', args, null, fail('FIELD_NOT_SHOWN', { apiName: 'Rating', tabs: ['Related'], hidden: true }));
   assert.deepEqual([gone.pass, gone.actual], [false, { ui: null, notShown: true, hidden: true }]);
+  // The other field that the page shows under the label is kept beside the verdict, and never in the key.
+  const other = checks.map('sf_assert_field', args, null, fail('FIELD_NOT_SHOWN', { apiName: 'Rating', shows: 'Contact.Rating', hidden: false }));
+  assert.deepEqual([other.shows, other.target, other.actual], ['Contact.Rating', gone.target, { ui: null, notShown: true, hidden: false }]);
+  assert.equal(checks.latest([other, gone]).length, 1, 'one check with the fail that has no shows');
   assert.equal(checks.map('sf_assert_field', args, null, fail('LOCATOR_TIMEOUT', {})), null, 'control: another error is no check');
 });
 
