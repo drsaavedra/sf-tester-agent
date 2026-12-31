@@ -504,7 +504,8 @@ keep such a check in a check file.
   Sharing that an async job writes, for example a sharing rule recalculation, can be late. With `timeoutMs` (a maximum of
   120000), the check reads the answer again each 500 ms. When `expect` has only true values, the check stops at the first
   answer that agrees. When `expect` has a false value, the check reads until the time ends and the last answer decides,
-  because a late share can still arrive. Thus the example below always takes 30 s, unless the read fails. Without
+  because a late share can still arrive. Thus the example below always takes 30 s, unless the read fails. The checks
+  with `timeoutMs` wait at the same time, thus a run waits for the longest one, not for the sum. Without
   `timeoutMs`, the check reads one time. The check reads the org's sharing, not the branch's. With `--since`, when a covered sharing
   rule or object file changed, the check compares the branch file with the org. For a sharing rule file, it compares
   the names of the rules, read with `readMetadata`, and each value that a rule in the branch file sets. It does not

@@ -3520,6 +3520,15 @@ test('recordAccess pairs the persona\'s sets with the user\'s one to one, the pr
   assert.match(await run1(['SfUi_Probe', 'ns__SfUi_Probe'], ['ns__SfUi_Probe', 'SfUi_Probe']), /^PASS ra /, 'two names, two assignments');
 });
 
+test('recordAccess checks with timeoutMs wait at the same time, and each keeps its own line in the order given', { timeout: 30_000 }, async (t) => {
+  const p = project(t, [ra('r1', { read: false }, { timeoutMs: 2000 }), ra('r2', { read: false }), ra('r3', { read: false }, { timeoutMs: 1000 }), ra('r4', { read: true }, { timeoutMs: 1000 })]);
+  let [waiting, most] = [0, 0];
+  const sleep = async () => { waiting += 1; most = Math.max(most, waiting); await new Promise((r) => { setTimeout(r, 20); }); waiting -= 1; };
+  const r = await gora(p, org({ access: [URA(false)] }), { sleep });
+  assert.equal(most, 3, 'the three that wait');
+  assert.deepEqual(r.out.slice(0, 4).map((l) => l.split(' ').slice(0, 2).join(' ')), ['PASS r1', 'PASS r2', 'PASS r3', 'FAIL r4'], r.out.join('\n'));
+});
+
 test('recordAccess stops reading when the clock passes timeoutMs, though naps are left', { timeout: 30_000 }, async (t) => {
   const q = project(t, [ra('ra', { read: true }, { timeoutMs: 1000 })]);
   // Each nap and its slow read take 1500 ms of the clock: the second read is past the time.

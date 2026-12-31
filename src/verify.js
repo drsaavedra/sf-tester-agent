@@ -2343,13 +2343,16 @@ async function ruleOpen(c, ctx, { rest, sobject, user, yes }) {
   return { verbs, note: `${which}${verbs.length < yes.length ? `; the user bypasses it for ${yes.filter((v) => !verbs.includes(v)).join(', ')} (${modify ? 'Modify All' : 'View All'})` : ''}` };
 }
 async function runRecordAccess(checks, ctx) {
+  // A read the stop cut short is no answer: the run lists the check STOPPED.
+  const one = async (c) => {
+    if (ctx.signal?.aborted) return null;
+    try { return await recordAccessCheck(c, ctx); } catch (e) { if (ctx.signal?.aborted) return null; notUsage(e); return { check: c.id, name: c.object, status: 'error', error: e.message }; }
+  };
+  // The checks that wait for sharing wait together: one after another, ten of them could take 20 minutes.
+  const waited = new Map(await Promise.all(checks.filter((c) => c.timeoutMs).map(async (c) => [c, await one(c)])));
   const out = [];
-  for (const c of checks) {
-    if (ctx.signal?.aborted) break;
-    // A read the stop cut short is no answer: the run lists the check STOPPED.
-    try { const r = await recordAccessCheck(c, ctx); if (r) out.push(r); } catch (e) { if (ctx.signal?.aborted) break; notUsage(e); out.push({ check: c.id, name: c.object, status: 'error', error: e.message }); }
-  }
-  return out;
+  for (const c of checks) out.push(waited.has(c) ? waited.get(c) : await one(c));
+  return out.filter(Boolean);
 }
 
 // One result per class: the check's own, else the entry classes its covered bundles import.

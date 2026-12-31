@@ -160,7 +160,7 @@ const TIMEOUT_MS = { sf_run_route: 300_000, sf_start: 180_000, sf_login_as: 180_
 // A recordAccess check's last read may start just before its timeoutMs ends. ponytail: a nominal margin, not measured.
 const POLL_READ_MS = 30_000;
 // A verify step adds VALIDATE.minutes for a check-only validate or an unreadable (absolute) checksFile, and each
-// recordAccess check's timeoutMs plus one last read, since those checks wait one after another.
+// recordAccess check's timeoutMs plus one last read: a ceiling, as those checks wait at the same time.
 const verifyStepBudgetMs = (s) => {
   const { validates } = require('./verify'); // at call time: verify requires replay at load
   let checks = s.args?.checks;
