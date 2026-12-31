@@ -114,6 +114,13 @@ test('a name with two declared types gives ambiguous writes', () => {
   assert.deepEqual(g.edges.filter((e) => e.kind === 'writes').map((e) => `${e.to} ${e.confidence}`).sort(), ['Field:A__c.X__c ambiguous', 'Field:A__c.X__c ambiguous', 'Field:B__c.X__c ambiguous', 'Field:B__c.X__c ambiguous']);
 });
 
+test('a variable written in another case than it is declared in keeps its type and its new record', () => {
+  const g = r.triggerGraph('T', `trigger T on A__c (after insert) { for (A__c Row : Trigger.new) { ROW.X__c = 1; } B__c Made = new B__c(); MADE.Y__c = 2; insert made; }`, null, new Map());
+  assert.deepEqual(g.edges.map((e) => [e.kind, e.to, !!e.built]), [['writes', 'Field:A__c.X__c', false], ['writes', 'Field:B__c.Y__c', true], ['dml', 'CustomObject:B__c', false]]);
+  const h = r.triggerGraph('T', 'trigger T on A__c (after insert) { new H().go(Trigger.new[0]); }', null, classes({ H: 'public class H { A__c Rec = new A__c(); void go(A__c rEC) { REC.X__c = 1; } }' }));
+  assert.deepEqual(h.edges.filter((e) => e.kind === 'writes').map((e) => [e.to, !!e.built]), [['Field:A__c.X__c', false]], 'the parameter, not the new record of the field');
+});
+
 test('async calls, callouts as blind spots, one level only, and Type.forName as a limit', () => {
   const cs = classes({
     Job: 'public class Job implements Queueable, Database.AllowsCallouts { public void execute(QueueableContext c) { HttpRequest q = new HttpRequest(); Deep.go(); } }',

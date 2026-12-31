@@ -637,22 +637,18 @@ const typesIn = (c, name, classes) => [c, ...basesOf(c, classes)].flatMap((k) =>
 function apexFacts(code, classes, own = null, object = null, part = null) {
   const guardOf = guards(code, classes, own);
   const guard = (at) => { const g = guardOf(at); return g ? { guard: g.id, ...(g.once ? { once: g.once, setAt: g.setAt } : {}) } : {}; };
-  const types = new Map();
-  const colls = new Set();
+  // Each lower-case name's declarations, a property's too; Apex names ignore case.
   const decls = new Map();
-  // Each lower-case name's whole declared types, a property's too.
-  const raws = new Map();
   const mine = new Set();
   for (const m of declarations(code)) {
     const n = m[2].toLowerCase();
     if (part && (m.index < part[0] || (m.index >= part[1] && mine.has(n)))) continue;
     if (part && m.index < part[1]) mine.add(n);
-    if (!NOT_TYPES.test(m[1])) (raws.get(n) ?? raws.set(n, new Set()).get(n)).add(m[1]);
-    if (m[3]) continue;
-    (decls.get(m[2]) ?? decls.set(m[2], []).get(m[2])).push(m.index);
-    (types.get(m[2]) ?? types.set(m[2], new Set()).get(m[2])).add(inner(m[1]));
-    if (/^(?:list|set|map)\s*</i.test(m[1]) || m[1].endsWith('[]')) colls.add(m[2]);
+    if (!NOT_TYPES.test(m[1])) (decls.get(n) ?? decls.set(n, []).get(n)).push({ type: m[1], at: m.index });
   }
+  const declared = (name) => decls.get(name.toLowerCase()) ?? [];
+  const types = new Map([...decls].map(([n, ds]) => [n, [...new Set(ds.map((d) => d.type))]]));
+  const typesOfName = (name) => types.get(name.toLowerCase()) ?? [];
   const sobject = (t) => !PRIMITIVE.test(t) && !classes.has(t.toLowerCase());
   const inners = new Set([...code.matchAll(/\b(?:class|interface|enum)\s+(\w+)/gi)].map((m) => m[1].toLowerCase()));
   // The whole types an expression can have, or null when the reader cannot tell.
@@ -666,7 +662,7 @@ function apexFacts(code, classes, own = null, object = null, part = null) {
       subs = rest[0].subs;
       next = rest.slice(1);
     } else if (!first.name) { ts = [subs[0]?.match(/^\(\s*\(\s*([\w.]+(?:\s*<[^()]*>)?(?:\[\])?)\s*\)/)?.[1]]; subs = subs.slice(1); }
-    else ts = subs[0]?.[0] === '(' ? null : [...(raws.get(first.name.toLowerCase()) ?? (classes.has(first.name.toLowerCase()) ? [first.name] : []))];
+    else ts = subs[0]?.[0] === '(' ? null : !decls.has(first.name.toLowerCase()) && classes.has(first.name.toLowerCase()) ? [first.name] : typesOfName(first.name);
     const into = (xs) => { for (const x of xs) ts = x[0] === '[' ? ts?.map(elementOf) : null; };
     into(subs);
     for (const p of next) {
@@ -677,9 +673,9 @@ function apexFacts(code, classes, own = null, object = null, part = null) {
       else {
         const name = p.name.toLowerCase();
         const owners = ts?.map((t) => classes.get(t?.split('.')[0].toLowerCase())) ?? [];
-        const declared = owners.map((c) => (c ? typesIn(c, name, classes) : []));
+        const own = owners.map((c) => (c ? typesIn(c, name, classes) : []));
         // With no class of the project that declares the field, only a collection this file declares by that name is taken for it.
-        ts = declared.length && declared.every((x) => x.length) ? declared.flat() : [...(raws.get(name) ?? [])].filter(isColl);
+        ts = own.length && own.every((x) => x.length) ? own.flat() : typesOfName(name).filter(isColl);
       }
       into(called ? p.subs.slice(1) : p.subs);
     }
@@ -694,7 +690,6 @@ function apexFacts(code, classes, own = null, object = null, part = null) {
   // u = new X(...) before the write, in its own method or outside every method in the write's own class body (a field, a static block), not an inner class's.
   const innerOf = (at) => (ms ? holder(ms.inners, at) : undefined);
   const methodAt = (at) => (ms ? holder(ms.ranges, at) : undefined);
-  // Indexed so a write looks up only its own name: each method's first u = new by name, and those outside every method.
   // An Id taken from a Trigger.new row saves the trigger's own rows; a loop name is a row only inside its loop.
   // ponytail: Trigger.newMap.keySet() and SOQL on those Ids read as other rows.
   const rowLoops = [...code.matchAll(/\bfor\s*\(\s*\w+\s+(\w+)\s*:\s*Trigger\s*\.\s*new(?:Map\s*\.\s*values\s*\(\s*\))?\s*\)/gi)].map((m) => {
@@ -704,34 +699,29 @@ function apexFacts(code, classes, own = null, object = null, part = null) {
   const triggerRow = (v, at) => /^Trigger\s*\.\s*new\s*\[[^\]]*\]\s*\.\s*Id$/i.test(v) || rowLoops.some((l) => l.from < at && at < l.to && l.name === (v.match(/^(\w+)\s*\.\s*Id$/i) || [])[1]);
   const argsOf = (paren) => topLevel(argsAt(code, paren)).map((a) => a.match(/^\s*(\w+)\s*=(?!=)\s*([\s\S]*?)\s*$/)).filter(Boolean);
   const rowId = (paren, at) => argsOf(paren).some(([, f, v]) => f.toLowerCase() === 'id' && triggerRow(v, at));
-  const newIn = new Map();
-  const newOut = new Map();
-  const rowNews = new Set();
   // The name's last plain assignment or declaration before at: u = <a query>, or a later for (A__c u : ...), rebinds u.
   // Apex names ignore case, so U = ... and for (A__c U : ...) rebind u too.
   const lastSet = (name, at) => {
     let p = -1;
     for (const a of code.slice(0, at).matchAll(new RegExp(`(?<![\\w.])${name}\\s*=(?![=>])`, 'gi'))) p = a.index;
-    for (const [k, ds] of decls) if (k.toLowerCase() === name.toLowerCase()) for (const d of ds) if (d > p && d < at) p = d;
-    return p;
+    return Math.max(p, ...declared(name).map((d) => d.at).filter((d) => d < at));
   };
-  for (const m of code.matchAll(/\b(\w+)\s*=\s*new\s+\w+\s*\(/g)) {
-    const r = methodAt(m.index);
-    const n = { at: m.index, c: innerOf(m.index), rows: rowId(m.index + m[0].length - 1, m.index) };
-    if (n.rows) rowNews.add(m.index);
-    if (r) { const k = newIn.get(r) ?? newIn.set(r, new Map()).get(r); if (!k.has(m[1])) k.set(m[1], n); }
-    else (newOut.get(m[1]) ?? newOut.set(m[1], []).get(m[1])).push(n);
-  }
+  // Each u = new X(...) by its method and name: c its inner class, rows: built with the Id of a Trigger.new row.
+  const made = [...code.matchAll(/\b(\w+)\s*=\s*new\s+\w+\s*\(/g)].map((m) => ({ name: m[1].toLowerCase(), at: m.index, c: innerOf(m.index), rows: rowId(m.index + m[0].length - 1, m.index) }));
+  const news = Map.groupBy(made, (n) => `${methodAt(n.at)?.open}.${n.name}`);
+  const newsIn = (method, name) => news.get(`${method?.open}.${name.toLowerCase()}`) ?? [];
+  const rowNews = new Set(made.filter((n) => n.rows).map((n) => n.at));
   // r.Field__c = x (and +=), never == or !=; the record's object comes from the name's declared type.
   for (const m of code.matchAll(/(?<![\w.])(\w+)\s*\.\s*(\w+)\s*(?:[-+*/|&]?=(?![=>])|\+\+|--)/g)) {
-    if (m[2].toLowerCase() === 'id' || colls.has(m[1])) continue;
-    const ts = [...(types.get(m[1]) || [])].filter(sobject);
+    const named = typesOfName(m[1]);
+    if (m[2].toLowerCase() === 'id' || named.some(isColl)) continue;
+    const ts = [...new Set(named.map(inner))].filter(sobject);
     // u.F = x where u = new Obj(...): a row saved by its DML, a Trigger.new row when built with that row's Id.
     const r = methodAt(m.index);
     // A field counts only when the write's method does not declare the name itself (a parameter, loop variable or local).
-    const shadowed = () => { if (!r) return false; const ds = decls.get(m[1]) ?? []; return ds[atOrAfter(ds, r.head, (d) => d)] < m.index; };
-    const ni = newIn.get(r)?.get(m[1]);
-    const by = ni?.at < m.index ? [ni] : (newOut.get(m[1]) ?? []).filter((n) => n.at < m.index && n.c === innerOf(m.index) && !shadowed());
+    const shadowed = () => !!r && declared(m[1])[atOrAfter(declared(m[1]), r.head, (d) => d.at)]?.at < m.index;
+    const [first] = r ? newsIn(r, m[1]) : [];
+    const by = first?.at < m.index ? [first] : newsIn(undefined, m[1]).filter((n) => n.at < m.index && n.c === innerOf(m.index) && !shadowed());
     // u = new Obj(Id = <a Trigger.new row>.Id); u.F = x saves the trigger's own rows, as the one-step form does.
     const built = by.length > 0;
     const rows = built && by.every((n) => n.rows) && rowNews.has(lastSet(m[1], m.index));
@@ -754,17 +744,17 @@ function apexFacts(code, classes, own = null, object = null, part = null) {
     const rec = receiverAt(code, m.index);
     const [{ name, subs }, more] = rec.parts;
     // One plain name is read above; here only one with no type in this file (an inherited field), never a class or this.
-    if (!more && !subs.length && (types.has(name) || raws.has(name.toLowerCase()) || classes.has(name.toLowerCase()) || inners.has(name.toLowerCase()) || /^(?:this|super)$/i.test(name))) continue;
+    if (!more && !subs.length && (decls.has(name.toLowerCase()) || classes.has(name.toLowerCase()) || inners.has(name.toLowerCase()) || /^(?:this|super)$/i.test(name))) continue;
     note(rec, { name: m[1] }, `writes ${m[1]} on a record the reader cannot type`);
   }
   for (const m of code.matchAll(/(?<=[\w\])]\s*)\.\s*put\s*\(/gi)) {
     const rec = receiverAt(code, m.index);
     const root = rec.parts[0].name.toLowerCase();
-    if (!raws.has(root) && ((classes.has(root) && !typesOf(rec)) || inners.has(root) || (STANDARD.has(root) && root !== 'trigger'))) continue;
+    if (!decls.has(root) && ((classes.has(root) && !typesOf(rec)) || inners.has(root) || (STANDARD.has(root) && root !== 'trigger'))) continue;
     const arg = (topLevel(argsAt(code, m.index + m[0].length - 1))[0] ?? '').trim();
     // 'F', or the token Obj.F: its object must look like one, since Consts.F is a value the reader does not know.
     const token = arg.match(/^(?:Schema\s*\.\s*)?(\w+)\s*\.\s*(\w+)$/i);
-    const known = token && !raws.has(token[1].toLowerCase()) && !classes.has(token[1].toLowerCase()) && (/__\w$/.test(token[1]) || [object, ...(typesOf(rec) ?? [])].some((t) => t?.toLowerCase() === token[1].toLowerCase()));
+    const known = token && !decls.has(token[1].toLowerCase()) && !classes.has(token[1].toLowerCase()) && (/__\w$/.test(token[1]) || [object, ...(typesOf(rec) ?? [])].some((t) => t?.toLowerCase() === token[1].toLowerCase()));
     const field = arg.match(/^'(\w+)'$/)?.[1];
     note(rec, field ? { name: field } : known ? { obj: token[1], name: token[2] } : null, field || known ? 'put on a record the reader cannot type' : 'put with a field name the reader cannot read');
   }
@@ -781,7 +771,8 @@ function apexFacts(code, classes, own = null, object = null, part = null) {
     const n = e.match(/^new\s+([\w.]+)\s*(<[^>]*>)?/);
     if (n) return [n[2] ? inner(n[2]) : n[1]];
     const v = e.match(/^(\w+)(\s*\.\s*\w+(\s*\()?)?/);
-    return v && types.has(v[1]) && (!v[2] || (v[3] && colls.has(v[1]))) ? [...types.get(v[1])] : [];
+    const ts = v ? typesOfName(v[1]) : [];
+    return !v?.[2] || (v[3] && ts.some(isColl)) ? ts.map(inner) : [];
   };
   for (const m of code.matchAll(DML)) {
     const op = (m[1] ?? m[3]).toLowerCase();
@@ -822,13 +813,13 @@ function apexFacts(code, classes, own = null, object = null, part = null) {
     // A call on the result of another call, or of an index: that expression was judged where it starts.
     if (/[)\]]\s*\??\s*\.\s*$/.test(code.slice(Math.max(0, m.index - lead.length - 60), m.index - lead.length))) return null;
     if (DATA_METHODS.has(m[2].toLowerCase()) || /^(?:this|super)\b/i.test(path) || /\.(?:sobjecttype|fields)\b/i.test(path)) return null;
-    const declared = raws.get(path.split('.')[0].toLowerCase());
-    if (!declared) return alien(path) ? path : null;
-    return path.includes('.') ? null : [...declared].find((t) => /^[\w.]+$/.test(t) && alien(t)) ?? null;
+    const ts = typesOfName(path.split('.')[0]);
+    if (!ts.length) return alien(path) ? path : null;
+    return path.includes('.') ? null : ts.find((t) => /^[\w.]+$/.test(t) && alien(t)) ?? null;
   };
   for (const m of code.matchAll(/\b(\w+)\s*\.\s*(\w+)\s*\(|\bnew\s+(\w+)\s*\(/g)) {
     // In a trigger body h.go() is a call on the variable h, also when a class has that name.
-    const c = !own && raws.has(m[1]?.toLowerCase()) ? null : classes.get((m[1] ?? m[3]).toLowerCase());
+    const c = !own && decls.has(m[1]?.toLowerCase()) ? null : classes.get((m[1] ?? m[3]).toLowerCase());
     if (!c) { const cls = outsideAt(m); if (cls) outside.push({ cls, at: m.index, async: jobOf(m) }); continue; }
     // new X(...).m( is a sync call to m, unless it is the argument of enqueueJob, executeBatch, schedule or scheduleBatch.
     // new H.In( makes the inner class '.In'.
