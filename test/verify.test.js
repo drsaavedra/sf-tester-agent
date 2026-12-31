@@ -1013,6 +1013,18 @@ test('pageRequired with an app finds the page before a FAIL of the layout too', 
   assert.match((await besideDyn(t, { check, describe, md: { layoutSections: [] }, flexi: placing('Size__c') })).line, /^NEEDS BROWSER size Size__c the persona gets/);
 });
 
+test('layout checks with an app read the profile, the app and each page once a run, not once a record type', { timeout: 30_000 }, async (t) => {
+  const p = pageProject(t);
+  const c = JSON.parse(fs.readFileSync(p.file, 'utf8'));
+  const { recordType, ...one } = { ...c.checks[0], app: 'SfUi_App' };
+  fs.writeFileSync(p.file, JSON.stringify({ checks: [one, { ...one, id: 'again' }] }));
+  const o = org({ typed: ['A_Type', 'B_Type', 'C_Type'], md: ORG_MD('Required'), rows: [{ LayoutId: '00hDEFAULT', Layout: { Name: 'Default Layout' }, RecordTypeId: null }], flexi: { flexiPageRegions: [] } });
+  const r = await go(p, o);
+  for (const id of ['size', 'again']) assert.ok(r.out.some((l) => l.startsWith(`PASS ${id} `) && l.includes('the persona gets SfUi_Dyn_Typed in SfUi_App')), r.out.join('\n'));
+  const count = (re) => o.asked.filter((q) => re.test(q)).length;
+  assert.deepEqual([/FROM Profile WHERE Name/, /FROM CustomApplication/, /FROM FlexiPage/].map(count), [1, 1, 1], o.asked.join('\n'));
+});
+
 test('a layout check lists the bench key once for all the FlexiPage files of the project', { timeout: 30_000 }, async (t) => {
   const homes = t.mock.method(require('node:os'), 'homedir');
   const count = async (n) => { homes.mock.resetCalls(); await besideDyn(t, { pages: Object.fromEntries(Array.from({ length: n }, (_, i) => [`P${i}`, dynFile('Account')])) }); return homes.mock.callCount(); };

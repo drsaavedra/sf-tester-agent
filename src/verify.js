@@ -1015,8 +1015,11 @@ const ownPath = (proj, rel, full, opt) => {
 const ownFile = (proj, rel, full, opt) => { const f = ownPath(proj, rel, full, opt); return f ? readIn(f, 'utf8') : null; };
 // The PermissionSetAssignment rows of a user's active session-based sets, as a WHERE clause.
 const assignedSession = (user) => `AssigneeId = '${sq(user)}' AND IsActive = true AND PermissionSet.HasActivationRequired = true`;
+// The profile, the app and each page a check reads, once a run.
+const pageReads = new WeakMap();
+const flexiPageOf = (c, proj, q) => perRun(pageReads, proj, `page ${c.flexiPage.toLowerCase()}`, () => readFlexiPage(c, proj, q));
 // The check's FlexiPage: the branch file (its own prefix dropped), else the org's Metadata by DeveloperName and prefix.
-async function flexiPageOf(c, proj, q) {
+async function readFlexiPage(c, proj, q) {
   const xml = ownFile(proj, (n) => `flexipages/${n}.flexipage-meta.xml`, c.flexiPage);
   if (xml) return { xml, md: null };
   const [ns, name] = splitNs(c.flexiPage);
@@ -1562,7 +1565,7 @@ async function orgCopy(type, names, { s, signal, soap = ranlog.soapPost }) {
 async function personaPage(c, ctx) {
   const { s, api, proj } = ctx;
   const q = toolingOf(s, api);
-  const profile = (await q(`SELECT FullName FROM Profile WHERE Name = '${sq(c.persona.profile)}' LIMIT 1`))[0]?.FullName;
+  const profile = await perRun(pageReads, proj, `profile ${c.persona.profile.toLowerCase()}`, async () => (await q(`SELECT FullName FROM Profile WHERE Name = '${sq(c.persona.profile)}' LIMIT 1`))[0]?.FullName);
   if (!profile) throw new Error(`no profile ${c.persona.profile} in the org`);
   // The describe's name is the prefixed one in a namespaced org, and an assignment row may spell either.
   const d = await describeOf(ctx, c.object);
@@ -1576,7 +1579,7 @@ async function personaPage(c, ctx) {
   const [ans, bareApp] = splitNs(c.app);
   const appMd = async (rule) => (await q(`SELECT Metadata FROM CustomApplication WHERE DeveloperName = '${sq(bareApp)}'${rule} ORDER BY NamespacePrefix NULLS FIRST LIMIT 1`))[0]?.Metadata;
   // A bare name that is no local app may be a standard one, which Tooling keeps under NamespacePrefix 'standard'.
-  const app = ownFile(proj, (n) => `applications/${n}.app-meta.xml`, c.app) ?? (await appMd(nsRule('NamespacePrefix', ans, proj))) ?? (ans ? undefined : await appMd(" AND NamespacePrefix = 'standard'"));
+  const app = await perRun(pageReads, proj, `app ${c.app.toLowerCase()}`, async () => ownFile(proj, (n) => `applications/${n}.app-meta.xml`, c.app) ?? (await appMd(nsRule('NamespacePrefix', ans, proj))) ?? (ans ? undefined : await appMd(" AND NamespacePrefix = 'standard'")));
   if (!app) throw new Error(`no app ${c.app} on the branch or in the org`);
   const key = { object: names, profile, recordType: rt ? c.recordType : null, namespace: proj.namespace };
   const levels = (objectOverrides) => resolvePage({ app: { actionOverrides: overrides(app, 'actionOverrides'), profileActionOverrides: overrides(app, 'profileActionOverrides') }, objectOverrides }, key);

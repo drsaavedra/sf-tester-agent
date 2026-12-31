@@ -478,10 +478,10 @@ test('the replay ceiling adds a validate\'s time only for a verify step whose ch
   assert.equal(replay.routeCeiling([{ tool: 'sf_open_record', args: {} }]), UI, 'control: no verify step');
   const wait = (timeoutMs) => ({ tool: 'sf_wait', args: { text: 'x', ...(timeoutMs !== undefined && { timeoutMs }) } });
   assert.equal(replay.routeCeiling([wait(120_000), wait(120_000), wait(120_000), wait(), wait(0)]), UI + 390_000, 'every wait can run out in turn, one with no timeoutMs at its 30 s');
-  // recordAccess checks wait at the same time: the longest timeoutMs counts once, and one last read for each.
+  // recordAccess checks wait at the same time: the longest timeoutMs and the last read each count once.
   const RA = (timeoutMs) => ({ kind: 'recordAccess', ...(timeoutMs !== undefined && { timeoutMs }) });
-  assert.equal(replay.routeCeiling([v({ checks: [RA(120_000), RA(120_000), RA(), RA('soon')] })]), UI + 120_000 + 2 * 30_000, 'two waiting checks');
-  assert.equal(replay.routeCeiling([v({ checks: [RA(60_000), RA(120_000), RA(1_000)] })]), UI + 120_000 + 3 * 30_000, 'the longest of three');
+  assert.equal(replay.routeCeiling([v({ checks: [RA(120_000), RA(120_000), RA(), RA('soon')] })]), UI + 120_000 + 30_000, 'two waiting checks');
+  assert.equal(replay.routeCeiling([v({ checks: [RA(60_000), RA(120_000), RA(1_000)] })]), UI + 120_000 + 30_000, 'the longest of three');
   assert.equal(replay.routeCeiling([v({ checks: [RA(120_000)] }), v({ checks: [RA(120_000)] })]), UI + 2 * (120_000 + 30_000), 'control: two steps run in turn');
   fs.writeFileSync(path.join(dir, 'wait.json'), JSON.stringify({ checks: [RA(60_000), { kind: 'record' }] }));
   assert.equal(replay.routeCeiling([v({ checksFile: path.join(dir, 'wait.json') })]), UI + VAL + 60_000 + 30_000, 'a file\'s wait beside its validate');
