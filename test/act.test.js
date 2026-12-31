@@ -2879,6 +2879,11 @@ test('waitFor with exact matches the whole text of an element, in the case given
     const show = async (inside) => { await page.setContent('<main><x-b>Approved</x-b><p>Other</p></main>'); await page.evaluate((h) => { document.querySelector('x-b').attachShadow({ mode: 'open' }).innerHTML = h; }, inside); return look({ text: 'Approved' }); };
     assert.equal(await show('<b>Not </b><slot></slot>'), 'TIMEOUT');
     assert.equal((await show('<b><slot></slot></b>')).found, 'Approved', 'control');
+    // The text that a slot shows when nothing fills it is no element: a slot has no box.
+    await page.setContent('<main><x-b></x-b><p>Other</p></main>');
+    await page.evaluate(() => { document.querySelector('x-b').attachShadow({ mode: 'open' }).innerHTML = '<p>Not <slot>Approved</slot></p>'; });
+    assert.equal(await look({ text: 'Approved' }), 'TIMEOUT', 'the text of an empty slot');
+    assert.equal((await look({ text: 'Not Approved' })).found, 'Not Approved', 'control: with the text beside it');
   });
   await t.test('inside any, each condition has its own, and a failure names it', async () => {
     await page.setContent('<main><p>Not Approved</p></main>');
@@ -3079,6 +3084,16 @@ test('a wait whose reads of the page all time out ends at its time limit, no org
     assert.equal(code, 'TIMEOUT', `gone ${gone}`);
     assert.ok(Date.now() - t0 < 1_500, `took ${Date.now() - t0} ms`);
   }
+});
+
+// No org: one read of the text that a busy page answers too late is asked again, on the same poll.
+test('a wait asks again when one read of the page times out, no org', { timeout: 30_000 }, async () => {
+  let reads = 0;
+  const stub = copiesOf({ count: async () => 1, nth: () => ({ evaluate: async () => ({ covered: [], checked: 1 }) }) });
+  const scope = { page: () => ({ context: () => ({}), evaluate: async () => 1 }), ariaSnapshot: async () => '', ...stub,
+    evaluate: async (...a) => { if ((reads += 1) === 1) throw Object.assign(new Error('Timeout'), { name: 'TimeoutError' }); return stub.evaluate(...a); } };
+  assert.equal((await act.waitFor(scope, { text: 'x', timeout: 2_000 }))?.coverUnchecked, undefined);
+  assert.equal(reads, 2);
 });
 
 // No org: a copy removed between the count and its read comes back detached, so it is no sighting either.

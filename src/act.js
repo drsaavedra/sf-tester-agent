@@ -974,7 +974,7 @@ const GAP = '[\\s\\u200b\\u00ad]*';
 function wordsOf(text, { edges = true, whole = false } = {}) {
   const chars = [...`${text}`.replace(/[\u200b\u00ad]/g, '').replace(/\s+/g, ' ').trim()];
   const is = (kind, ch) => new RegExp(kind, 'u').test(ch);
-  // Any other character goes in by its code: Playwright puts the pattern in a selector, where a quote or >> has a meaning.
+  // Any other character goes in by its code: some, as ( and ?, have a meaning in a pattern, and an escape of the others is an error in one.
   const body = chars.map((ch) => (ch === ' ' ? `(?:${UNSEEN}\\s)+` : is(LETTER, ch) ? ch : `\\u{${ch.codePointAt(0).toString(16)}}`)).join(UNSEEN);
   if (whole) return new RegExp(whole === 'line' ? `(?<![^\\n\\t])${GAP}${body}${GAP}(?![^\\n\\t])` : `^${GAP}${body}${GAP}$`, 'u');
   if (!edges) return new RegExp(body, 'iu');
