@@ -161,7 +161,8 @@ test('sf_open_record opens a report in its frame, and another tool names it inst
   for (const [id, frame] of [['2', 'iframe[name="rep:1"]'], ['3', 'iframe[title="The \\"big\\" one"]'], ['4', 'iframe']]) {
     const named = await call('sf_open_record', { recordId: `00O00000000000${id}` });
     assert.equal(named.frame, frame, JSON.stringify(named));
-    assert.equal((await call('sf_wait', { text: 'Total Records 3', frame: named.frame, timeoutMs: 5_000 })).ok, true, frame);
+    const met = await call('sf_wait', { text: 'Total Records 3', frame: named.frame, timeoutMs: 5_000 });
+    assert.deepEqual([met.code, met.found], [undefined, 'Total Records 3'], `${frame}: ${JSON.stringify(met)}`);
   }
 });
 

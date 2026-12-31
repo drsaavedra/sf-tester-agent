@@ -389,7 +389,8 @@ test('a wait in a dialog that had not opened yet, and passed when sent again, is
   await call('sf_click', { name: 'Late dialog' });
   const wait = (timeoutMs) => call('sf_wait', { text: 'Go late', inModal: true, timeoutMs });
   assert.equal((await wait(500)).code, 'NO_DIALOG');
-  assert.equal((await wait(5_000)).ok, true);
+  const met = await wait(5_000);
+  assert.deepEqual([met.code, met.found], [undefined, 'Go late'], JSON.stringify(met));
   const end = await call('sf_scenario', { end: 'Late', result: 'PASS' });
   assert.equal(end.route?.saved, true, JSON.stringify(end));
   const { combinations, candidates } = JSON.parse(fs.readFileSync(catalogue, 'utf8'));
@@ -444,7 +445,7 @@ test('a tool that names the record under a window goes back to it and does not r
   await call('sf_click', { recordId, name: 'Ask alert' }); // opens the record, and writes on it
   await call('sf_click', { recordId, role: 'link', name: 'Open second' });
   const r = await call('sf_wait', { recordId, text: 'noted', timeoutMs: 1_000 }); // a reload would lose it
-  assert.deepEqual([r.ok ?? r.code, r.windowClosed], [true, ['http://org.test/second']], JSON.stringify(r));
+  assert.deepEqual([r.code, r.found, r.windowClosed], [undefined, 'noted', ['http://org.test/second']], JSON.stringify(r));
   await call('sf_click', { recordId, role: 'link', name: 'Open second' });
   assert.equal((await call('sf_click', { recordId: '001000000000002', name: 'Ask alert' })).ok, true, 'another record opens on the first page');
 });
