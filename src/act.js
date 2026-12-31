@@ -1008,9 +1008,8 @@ function conditions({ text, gone = false, exact = false, any }) {
 }
 // The toasts raised since the last action or page open that hold a condition.
 const toastsFor = (page, c) => raised(page).filter((t) => (!c.type || norm(t.type) === c.type) && [t.title, t.message].some((x) => norm(x).includes(norm(c.toast))));
-// A covered read of a text that no user sees: hidden by the box around its slot, with nothing drawn, or cut to nothing by a collapsed box.
-const collapsed = (r) => !!r && (!!r.hidden || (!r.checked && r.clipped));
-const unseen = (r) => collapsed(r) || !!r?.cut; // a wait asks for all of its text, so a part cut away counts too
+// A covered read of a text that no user sees: hidden by the box around its slot, with nothing drawn, or cut to nothing, or in part, by a collapsed box.
+const unseen = (r) => !!r && (!!r.hidden || !!r.cut || (!r.checked && r.clipped));
 // stop ends it early with nothing: another page met the condition first.
 async function waitFor(scope, { text, gone = false, exact = false, any, timeout = WAIT_MS, stop = () => false } = {}) {
   const conds = conditions({ text, gone, exact, any });
@@ -1134,4 +1133,4 @@ async function waitFor(scope, { text, gone = false, exact = false, any, timeout 
   throw new SfUiError('TIMEOUT', `none of ${what.join(', ')} within ${timeout} ms`, { conditions: conds, timeout, toasts: raised(page), snapshot: await snapshot(scope) });
 }
 
-module.exports = { SECRET, lost, near, coverOver, click, hover, oneAim, knowCustomHome, press, refuseTabKey, fill, within, openRich, richGroup, replaceText, boxValue, readBack, NUMBER, hostNumber, plainNumber, typeNumber, WAIT_MS, TOAST_TYPES, conditions, collapsed, waitFor, toasts, armToasts, forgetTexts, recordToasts, raised, mainOf, ariaOf, snapshot, marked, cut, DIALOG_MAX, resolve, rowsOf, newContext };
+module.exports = { SECRET, lost, near, coverOver, click, hover, oneAim, knowCustomHome, press, refuseTabKey, fill, within, openRich, richGroup, replaceText, boxValue, readBack, NUMBER, hostNumber, plainNumber, typeNumber, WAIT_MS, TOAST_TYPES, conditions, waitFor, toasts, armToasts, forgetTexts, recordToasts, raised, mainOf, ariaOf, snapshot, marked, cut, DIALOG_MAX, resolve, rowsOf, newContext };

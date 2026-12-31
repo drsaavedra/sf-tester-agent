@@ -11,7 +11,7 @@ const { composed } = require('./composed');
 // where the element's text draws, one box per line, so a word's edge is readable where the element box is wider.
 // settle waits for a fade that is running, so the reading is of the page at rest.
 // centre reads nothing: it scrolls el to the centre when it is past the viewport edge, for onTop, and answers the way back.
-const read = composed(function read(el, { centre = false, hit = true, styles = [], textBox = false, withBox = false, settle = true, covered = false, scroll = false, budget = 1000, want = null } = {}) {
+const read = composed(function read(el, { centre = false, hit = true, styles = [], textBox = false, withBox = false, settle = true, covered = false, scroll = false, budget = 1000, want = null, field = null } = {}) {
   // Alpha from rgba(r, g, b, a) or a CSS Color 4 form (oklch(l c h / a), where "/ none" is 0); none given is opaque.
   const fill = (c) => {
     const a = c.backgroundColor.match(/^rgba\((?:[^,]+,){3}\s*([\d.]+)\)$|\/\s*([\d.]+|none)%?\s*\)$/);
@@ -150,9 +150,9 @@ const read = composed(function read(el, { centre = false, hit = true, styles = [
   };
   const placed = (n) => { const { position } = getComputedStyle(n); return ['absolute', 'fixed'].includes(position) ? position : null; };
   // b cut to the clipping ancestors from n up (not body or html), the first that cut it, and shut when a collapsed one
-  // clips it (a closed accordion).
+  // clips it (a closed accordion). empty: that box has no size of its own, so it shows no part of its text.
   const clipFrom = (n, b, out = null) => {
-    let [by, shut] = [null, false];
+    let [by, shut, empty] = [null, false, false];
     for (const [m, c] of holders(n, out)[0]) {
       if (m === document.body || m === document.documentElement) continue;
       const [cx, cy] = [c.overflowX !== 'visible', c.overflowY !== 'visible'];
@@ -164,14 +164,14 @@ const read = composed(function read(el, { centre = false, hit = true, styles = [
         top: cy ? Math.max(b.top, top) : b.top, bottom: cy ? Math.min(b.bottom, top + m.clientHeight) : b.bottom,
       };
       if (!by && area(next) < area(b) - 0.5) by = describe(m);
-      shut ||= (cx && m.clientWidth === 0) || (cy && m.clientHeight === 0);
+      empty ||= (cx && m.clientWidth === 0) || (cy && m.clientHeight === 0);
       // Cut to nothing by a box the user cannot scroll (a carousel stage): shut too. A 1x1 assistive box is no stage:
       // it does not shut its own text (whose line can start below its 1 px), and what it leaves has nothing to cut.
       shut ||= m.clientWidth > 1 && m.clientHeight > 1
         && ((cutOff(c.overflowX) && b.right - b.left > 1 && next.right - next.left <= 0.5) || (cutOff(c.overflowY) && b.bottom - b.top > 1 && next.bottom - next.top <= 0.5));
       b = next;
     }
-    return { box: b, by, shut };
+    return { box: b, by, shut: shut || empty, empty };
   };
   // A text in a 1x1 box is there for a screen reader (slds-assistive-text), wherever the box sits.
   const assistive = (t) => holders(t)[0].some(([n, c]) => c.overflowX !== 'visible' && n.clientWidth === 1 && n.clientHeight === 1);
@@ -312,8 +312,8 @@ const read = composed(function read(el, { centre = false, hit = true, styles = [
       const out = [];
       let [checked, drawn, stopped, clipped] = [0, false, false, false]; // clipped: drawn text a collapsed box cut to nothing
       const undrawn = new Set(); // texts with nothing drawn: hidden, no box at all (font-size 0), or off the page
-      const cutAway = new Set(); // texts that a collapsed box cut to nothing
-      for (const { c, v, start, parent } of drawnTexts(el, { skipAria: true, unshown: (x) => undrawn.add(x) })) {
+      const [cutAway, past] = [new Set(), new Set()]; // texts that a collapsed box cut to nothing; past: by the end of a box that has a size
+      for (const { c, v, start, parent } of drawnTexts(el, { skipAria: !field, unshown: (x) => undrawn.add(x) })) {
         const range = document.createRange();
         range.setStart(c, start);
         range.setEnd(c, v.trimEnd().length);
@@ -328,6 +328,7 @@ const read = composed(function read(el, { centre = false, hit = true, styles = [
           const shut = cuts.some((k) => k.shut);
           const off = !shut && isOff();
           if (shut || off) (shut ? cutAway : undrawn).add(c);
+          if (shut && !cuts.some((k) => k.empty)) past.add(c);
           if (!off) [drawn, clipped] = [true, clipped || shut];
           continue;
         }
@@ -341,6 +342,20 @@ const read = composed(function read(el, { centre = false, hit = true, styles = [
         const cover = covering(top, parent, x, y);
         if (cover) pinned ||= pinnedOf(cover.by) || outside(cover.by, scroller);
         if (cover) out.push({ text: v.trim().replace(/\s+/g, ' ').slice(0, 60), top: describe(cover.by) });
+      }
+      // field: el is a field's item, with the value as innerText reads it, and its labels. The value is hidden unless what el draws less
+      // the labels holds all of it, or its start when the end of a box cuts the rest. One that el words in another way needs any text.
+      if (field) {
+        const flat = (x) => x.replace(/\s+/g, '').toLowerCase();
+        const line = (x) => x.replace(/\s+/g, ' ').trim();
+        const [value, first, labels] = [flat(field.value), flat(field.value.split(/\s+/)[0]), field.labels.map(line)];
+        const { text, at, nodes } = drawnOf(el);
+        const named = [...at.values()].filter(([from, to]) => labels.includes(line(text.slice(from, to))));
+        const label = nodes.filter(([, start]) => named.some(([from, to]) => start >= from && start < to)).map(([c]) => c);
+        const less = (...without) => flat(drawnOf(el, new Set([...label, ...without.flatMap((x) => [...x])])).text);
+        const shows = less(undrawn, cutAway);
+        const held = less(undrawn, [...cutAway].filter((c) => !past.has(c))).includes(value);
+        return { covered: out, checked, drawn, hidden: !shows || (held ? !value.startsWith(shows) && !shows.includes(first) : less().includes(value)) };
       }
       // said: what el draws, when that holds want. hidden: only with the texts that are not drawn does el hold it; cut: with those cut away.
       const holds = (...without) => { const text = drawnOf(el, new Set(without.flatMap((x) => [...x]))).text; return want.test(text) && text; };

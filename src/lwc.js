@@ -44,7 +44,7 @@ async function locate(s, recordId, lwcApiName, { flexiPageApiName, nth, timeout 
 const whereabouts = composed((els, text) => els.map((el) => {
   const inside = [];
   for (let r = el.getRootNode(); r.host && inside.length < 3; r = r.host.getRootNode()) inside.push(r.host.localName);
-  return { tag: el.localName, inside, ...(text && { text: textOf(el, true).replace(/\s+/g, ' ').trim().slice(0, 80) }) };
+  return { tag: el.localName, inside, ...(text && { text: drawnOf(el).text.replace(/\s+/g, ' ').trim().slice(0, 80) }) };
 }));
 
 // The one copy that shows, or the nth: two or more with no nth are AMBIGUOUS, since the first would be a guess.

@@ -7,13 +7,13 @@ const nav = require('./nav');
 const discover = require('./discover');
 const A = require('./anchors');
 const { instantOf } = require('./iso');
-const { plainNumber, collapsed } = require('./act');
+const { plainNumber } = require('./act');
 const layer = require('./layer');
 const { composed } = require('./composed');
 const { whereabouts } = require('./lwc');
 
 // The fields among the items a label finds, in page order: an item inside another one is the same field. own: named so.
-const fieldsOf = composed((els, name) => {
+const fieldsOf = composed((_, [els, name]) => {
   const out = [];
   els.forEach((el, i) => {
     const above = chain(el);
@@ -32,18 +32,6 @@ async function fieldOn(item) {
   return (inside ?? await item.evaluate(nameOf, NAMED))?.slice(NAMED.length);
 }
 
-// Where a value itself is among the elements of its item: the innermost ones that hold words, less the label, help and Edit texts.
-const valueIn = composed((els, { words, labels }) => {
-  let out = [];
-  els.forEach((el, i) => {
-    const text = el.checkVisibility() ? textOf(el, true).replace(/\s+/g, ' ').trim() : '';
-    if (!words.test(text)) return;
-    const above = chain(el);
-    out = [...out.filter((o) => !above.includes(o.el)), { el, i, label: labels.includes(text) }];
-  });
-  return out.filter((o) => !o.label).map((o) => o.i);
-});
-
 // The value an item shows, as text, with the element at it is in and the other texts of the item.
 async function valueOf(item, label, itemLabel, lookup) {
   // A lookup's value is its link alone: the item can also hold a Change Owner button or a Created By date, and the
@@ -56,10 +44,10 @@ async function valueOf(item, label, itemLabel, lookup) {
   if (linked.length) lines = lines.filter((l) => l !== 'Preview' && !linked.includes(l)).map((l) => l.replace(/^,\s*/, ''));
   // A field with help text shows a help button whose assistive text ("Help <label>") innerText also reads.
   const help = (await item.locator(A.helptext).allInnerTexts()).map((t) => t.trim());
-  const labels = [label, itemLabel, `Edit ${label}`, `Edit ${itemLabel}`];
+  const labels = [label, itemLabel].filter(Boolean).flatMap((l) => [l, `Edit ${l}`]);
   // A blank line inside a Text Area's value is kept; blank lines around it are not.
   return { value: lines.filter((l) => !labels.includes(l) && !(l && help.includes(l))).join('\n').replace(/^\n+|\n+$/g, ''),
-    at: item, labels: [...labels, ...help].map((l) => String(l).replace(/\s+/g, ' ')) };
+    at: item, labels: [...labels, ...help] };
 }
 
 // View mode shows "<label>\n<value>\nEdit <label>" inside the layout item that carries field-label, or on a
@@ -79,18 +67,14 @@ async function uiValue(s, recordId, label, objectApiName, apiName, itemLabel = l
     return new SfUiError('FIELD_NOT_SHOWN', hidden ? `${label} is in the page but hidden (a collapsed section, a tab other than Details, or another console tab)`
       : `${label} is on this user's layout but the record page shows it on neither the landing tab nor Details`, { apiName, label, tabs, hidden });
   };
-  // innerText holds a text with nothing drawn (font-size 0, off the page, a collapsed box): the value's own text in at is
-  // read, scrolled to as a user would, or the item's first line, its label, when it is blank.
+  // innerText holds a text with nothing drawn (font-size 0, off the page, a collapsed box): the value's own text in at, less
+  // the labels, is read, scrolled to as a user would, or the item's first line, its label, when it is blank.
   const seen = async (copies) => {
     let want;
     for (const { value, at, labels = [] } of copies) {
       want = value.trim() || (await at.innerText()).trim().split('\n')[0];
-      const words = new RegExp(want.split(/\s+/).map(discover.escRe).join('\\s*'), 'iu'); // innerText alone applies a text-transform
-      const all = at.locator('*');
-      const own = value ? (await all.evaluateAll(valueIn, { words, labels })).map((i) => all.nth(i)) : [];
-      for (const el of own.length ? own : [at]) {
-        if (!want || !collapsed(await el.evaluate(layer.read, { covered: true, scroll: true, want: words }))) return value;
-      }
+      const field = { value: want, labels: value.trim() ? labels : [] };
+      if (!want || !(await at.evaluate(layer.read, { covered: true, scroll: true, field })).hidden) return value;
     }
     throw new SfUiError('FIELD_NOT_SHOWN', `${label} is in the page but its text ${JSON.stringify(want)} is not drawn`, { apiName, label, hidden: true });
   };
@@ -106,7 +90,8 @@ async function uiValue(s, recordId, label, objectApiName, apiName, itemLabel = l
   // Another record's panel can show the label too: the item named as this field is read, else none is. A redraw can
   // show two for a moment, so they are read again a second later, once.
   for (let last = false; ; last = true) {
-    const fields = await shown.evaluateAll(fieldsOf, named);
+    // Not evaluateAll, which counts in the page's own world, where synthetic shadow gives another order than nth does.
+    const fields = await s.page.locator('html').evaluate(fieldsOf, [await shown.elementHandles(), named]);
     const own = fields.filter((f) => f.own);
     // The page can hold the field twice (key fields, then the details): copies with one value are read as one.
     const read = [];

@@ -73,9 +73,11 @@ test('assert, no org: whether a value shows is read from its own text, not from 
   t.mock.method(require('../src/nav'), 'openRecord', async () => {});
   t.mock.method(require('../src/discover'), 'formModel', async () => ({ objectApiName: 'Account', fields: [{ apiName: 'Status', label: 'Active Status', dataType: 'Picklist' }] }));
   const shut = 'height:0;overflow:hidden';
-  const read = async (value, { style = '', around = '', rest = '', want = value } = {}) => {
+  const read = async (value, { style = '', around = '', rest = '', want = value, inside, before } = {}) => {
     await page.setContent(`<div style="${around}"><${A.layoutItem} field-label="Active Status" style="display:block"><div>Active Status</div>
       <div style="${style}"><span>${value}</span></div><button>Edit Active Status</button>${rest}</${A.layoutItem}></div>`);
+    if (inside) await page.evaluate((html) => { document.querySelector('x-b').attachShadow({ mode: 'open' }).innerHTML = html; }, inside);
+    if (before) await page.evaluate(before);
     return lib.assert.fieldValue({ page }, '001x', 'Status', want, { via: 'ui' }).then((r) => r.ui, (e) => [e.code, e.evidence?.ui ?? e.evidence?.hidden]);
   };
   const [none, below] = [['FIELD_NOT_SHOWN', true], 'margin:3000px 0'];
@@ -88,8 +90,45 @@ test('assert, no org: whether a value shows is read from its own text, not from 
   assert.deepEqual(await read('Closed', { style: shut }), none, 'the label is drawn, the value is in a collapsed box');
   assert.deepEqual(await read('Closed', { style: shut, around: below }), none, 'and below the fold');
   assert.equal(await read('Active'), 'Active', 'control');
+  for (const value of ['active status', 'ActiveStatus', 'undefined']) assert.equal(await read(value), value, 'a value close to the label');
   assert.equal(await read('Active', { rest: help }), 'Active', 'control: with a help text that holds the word');
+  // A value split over boxes of its own, or in the slot of a component, has no one element that holds it.
+  for (const css of ['display:inline-block', 'margin-right:9px']) {
+    const split = `<span style="${css}">USD</span><span style="${css}">100</span>`;
+    for (const hide of ['font-size:0', 'position:absolute;left:-9999px', shut]) assert.deepEqual(await read(split, { style: hide }), none, `${css}, ${hide}`);
+    assert.deepEqual(await read(split.replace('style="', 'style="font-size:0;')), none, `${css}, the first part alone`);
+    assert.equal(await read(split, { want: 'USD100' }), 'USD100', `control: ${css}`);
+  }
+  const slotted = (style) => read(`<x-b style="${style}">Warm</x-b>`, { inside: '<div><slot></slot></div>', want: 'Warm' });
+  assert.deepEqual(await slotted('font-size:0'), none, 'in a slot');
+  assert.equal(await slotted(''), 'Warm', 'control: in a slot');
+  assert.deepEqual(await read('<b aria-hidden="true" style="font-size:0">Warm</b>'), none, 'hidden from assistive tech too');
+  // Each part of a value counts, but the end of a box that has a size can cut the rest of it.
+  for (const hide of [shut, 'display:inline-block;width:0;height:9px;overflow:hidden', 'font-size:0']) {
+    for (const html of [`<div style="${hide}">Not</div>Approved`, `Approved<div style="${hide}">once</div>`]) assert.deepEqual(await read(html), none, `one word of it, ${html}`);
+  }
+  assert.deepEqual(await read('Not<br>Approved', { style: 'height:20px;line-height:20px;overflow:hidden;position:relative', before: () => { const [e] = document.querySelectorAll('br'); e.parentNode.style.cssText = 'position:absolute;top:-20px'; } }), none, 'its first line cut off');
+  assert.equal(await read('<b>Long name</b> <b>of it</b>', { style: 'width:70px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis', want: 'Long name of it' }), 'Long name of it', 'its end cut off at the side');
+  assert.equal(await read('<b>USD</b><b style="margin-left:9px">100</b>', { style: 'width:40px;overflow:hidden;white-space:nowrap', want: 'USD100' }), 'USD100', 'its second box cut off at the side');
+  assert.equal(await read('Many words. '.repeat(3_000).trim()).then((v) => v.length), 35_999, 'a long text');
+  assert.equal(await read('<details><summary>More</summary>Closed</details>', { want: 'More' }), 'More', 'what a closed details shows');
   assert.equal(await page.evaluate(() => scrollY), 0, 'the page is left where it was');
+});
+
+// Synthetic shadow hides a component's elements from a query in the page's own world, so an index means another element there.
+test('assert, no org: a field is found and judged alike when the page hides elements from its own queries', { timeout: 60_000 }, async (t) => {
+  const page = await localPage(t);
+  t.mock.method(require('../src/nav'), 'openRecord', async () => {});
+  t.mock.method(require('../src/discover'), 'formModel', async () => ({ objectApiName: 'Account', fields: [{ apiName: 'Rating', label: 'Rating', dataType: 'Picklist' }] }));
+  const item = (object, value, style = '') => `<${A.layoutItem} field-label="Rating" data-target-selection-name="sfdc:RecordField.${object}.Rating" style="display:block"><div><i data-own>Rating</i><i data-own></i></div><div><b style="${style}">${value}</b></div><button>Edit Rating</button></${A.layoutItem}>`;
+  const read = async (html) => {
+    await page.setContent(html);
+    await page.evaluate(() => { for (const { prototype: p } of [Document, Element]) { const all = p.querySelectorAll; p.querySelectorAll = function (q) { return [...all.call(this, q)].filter((e) => !e.closest('[data-own]')); }; } });
+    return lib.assert.fieldValue({ page }, '001x', 'Rating', 'x', { via: 'ui' }).catch((e) => e.evidence?.ui ?? e.code);
+  };
+  assert.equal(await read(item('Account', 'Warm', 'font-size:0')), 'FIELD_NOT_SHOWN');
+  assert.equal(await read(item('Account', 'Warm')), 'Warm', 'control');
+  assert.equal(await read(`<section data-own>${item('Contact', 'Cold')}</section>${item('Account', 'Warm')}`), 'Warm', 'the panel of another record comes first');
 });
 
 // No org: a panel of another record can show a field with the same label, and the first one on the page was read.
