@@ -723,6 +723,18 @@ test('check asks for the saved sets by name, and a set and a group of one name h
   assert.deepEqual(await validity.check({}, { persona: together }), { state: 'valid', unchecked: ['persona profile P, saved with no hash'] }, 'the group of that name is hashed with the set, not instead of it');
 });
 
+test('a saved set that now needs a session activation, by either column, is stale', { timeout: 30_000 }, async (t) => {
+  const persona = await asPersona(t);
+  for (const clause of ["Type != 'Session'", 'HasActivationRequired = false']) {
+    liveOrg(t);
+    assert.notEqual((await validity.check({}, { persona })).state, 'stale', 'control: the set as it was saved');
+    // The org applies the query's own filter: the set has the one column on.
+    const { call } = api;
+    t.mock.method(api, 'call', async (s, p, ...more) => { const q = decodeURIComponent(p); return q.includes('FROM PermissionSet WHERE (Name IN') && new RegExp(` AND ${clause}`).test(q) ? { records: [] } : call(s, p, ...more); });
+    assert.deepEqual((await validity.check({}, { persona })).stale, ['persona permission set SfUi_Probe_Read is gone'], clause);
+  }
+});
+
 test('a persona that holds only the set, or only the group, of one name is not stale because the other exists', { timeout: 30_000 }, async (t) => {
   const sets = { SfUi_Probe_Read: '0PS2', 'group:SfUi_Probe_Read': '0PG9' };
   liveOrg(t, { sets });

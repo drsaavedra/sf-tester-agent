@@ -346,7 +346,7 @@ async function liveSets(s, persona, unchecked, deadline) {
   if (!wanted.length) return profile;
   // Asked by the name without its namespace, and matched on the whole name: a set or a group, as permName names them.
   const bare = inIds(wanted.map((n) => n.split('__').pop().replace(/'/g, '')));
-  const rows = await queryPaged(s, deadline)(`SELECT Id, Name, NamespacePrefix, PermissionSetGroup.DeveloperName, PermissionSetGroup.NamespacePrefix FROM PermissionSet WHERE (Name IN (${bare}) OR PermissionSetGroup.DeveloperName IN (${bare})) AND IsOwnedByProfile = false AND Type != 'Session'`);
+  const rows = await queryPaged(s, deadline)(`SELECT Id, Name, NamespacePrefix, PermissionSetGroup.DeveloperName, PermissionSetGroup.NamespacePrefix FROM PermissionSet WHERE (Name IN (${bare}) OR PermissionSetGroup.DeveloperName IN (${bare})) AND IsOwnedByProfile = false AND ${NOT_SESSION.replaceAll('PermissionSet.', '')}`);
   const ids = idsByName(rows, (r) => permName({ PermissionSet: r, PermissionSetGroup: r.PermissionSetGroup }));
   // A set and a group of one name cannot be told apart from the name, so the saved hash may be of either alone or of both.
   const held = (n) => (ids[n].length > 1 ? [ids[n], ...ids[n].map((id) => [id])] : [ids[n]]);
