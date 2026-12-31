@@ -2997,6 +2997,8 @@ test('waitFor does not take text with nothing drawn as shown, and takes it as go
     ['left in a right-to-left scroller', '<div dir="rtl" style="width:300px;height:60px;overflow:auto"><div style="width:3000px"><span style="float:left">Saved words</span></div></div>'],
     ['left on a right-to-left page', `<script>document.documentElement.dir = 'rtl'</script>${p('position:absolute;left:-3000px')}`],
     ['above in a reversed scroller', `<div style="height:60px;overflow:auto;display:flex;flex-direction:column-reverse"><p>a</p><div style="height:900px;flex:none"></div>${p('')}</div>`],
+    ['content-visibility: hidden on a span, which it does not hide', '<span style="content-visibility:hidden">Saved words</span>'],
+    ['the same on a span round the text\'s own tag', '<p><span style="content-visibility:hidden">Saved <b>words</b></span></p>'],
     ['content-visibility: auto below the fold', `${far}<div style="content-visibility:auto">${p('')}</div>`],
     ['a text box', '<textarea>Saved words</textarea>'],
     ['an option of an open list', '<select size="3"><option>A<option>Saved words</select>'],

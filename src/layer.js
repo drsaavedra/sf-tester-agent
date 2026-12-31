@@ -98,6 +98,8 @@ const read = composed(function read(el, { centre = false, hit = true, styles = [
     while (n && getComputedStyle(n).display === 'contents') { n = up(n); if (n?.nodeType === 11) n = n.host; }
     return n;
   };
+  // content-visibility: hidden hides nothing on an inline box of text, but it hides an inline image or frame.
+  const skips = (n, c = getComputedStyle(n)) => c.contentVisibility === 'hidden' && (c.display !== 'inline' || n.matches('img, svg, iframe, video, canvas, embed, object'));
   // The nearest element with a box that a text draws in.
   const boxAt = (t) => { let n = up(t); while (n && (n.nodeType !== 1 || getComputedStyle(n).display === 'contents')) n = up(n); return n; };
   // A host's own text draws in its slot, so the boxes in the shadow root hide it too; the slot, which has no box, can show it again.
@@ -105,7 +107,7 @@ const read = composed(function read(el, { centre = false, hit = true, styles = [
     let n = up(t);
     if (n?.nodeType === 11) n = n.host;
     const box = boxAt(t);
-    return !!n && getComputedStyle(n).visibility === 'visible' && !!box?.checkVisibility() && getComputedStyle(box).contentVisibility !== 'hidden';
+    return !!n && getComputedStyle(n).visibility === 'visible' && !!box?.checkVisibility() && !skips(box);
   };
   // The hit and every ancestor up to the target are weighed: an overlay wrapping the hit covers the target too. An
   // ancestor with drawn text anywhere inside (shadow roots too, hidden text not) is a styled control (a badge in a wrapper), not an overlay.
@@ -383,9 +385,9 @@ const read = composed(function read(el, { centre = false, hit = true, styles = [
   const r = el.getBoundingClientRect();
   const box0 = { left: Math.max(r.left, 0), top: Math.max(r.top, 0), right: Math.min(r.right, innerWidth), bottom: Math.min(r.bottom, innerHeight) };
   const { box: cut, by: clippedBy } = clipFrom(up(el), box0, placed(el));
-  // CSS hides el by visibility, or by content-visibility on it (no effect on a span, an inline box of text) or above it: its box stays, but none shows.
+  // CSS hides el by visibility, or by content-visibility on it or above it: its box stays, but none shows.
   const c = getComputedStyle(el);
-  const hides = c.visibility !== 'visible' || !el.checkVisibility() || (c.contentVisibility === 'hidden' && (c.display !== 'inline' || el.matches('img, svg, iframe, video, canvas, embed, object')));
+  const hides = c.visibility !== 'visible' || !el.checkVisibility() || skips(el, c);
   const box = hides ? { left: 0, top: 0, right: 0, bottom: 0 } : cut;
 
   const at = [['centre', 0.5, 0.5], ['topLeft', 0.2, 0.2], ['topRight', 0.8, 0.2], ['bottomLeft', 0.2, 0.8], ['bottomRight', 0.8, 0.8]];

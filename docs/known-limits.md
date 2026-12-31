@@ -44,7 +44,7 @@ No open fix-list entry has one of these three classes. The findings of these cla
 
 ## Limits
 
-A limit does not give a wrong PASS or a wrong FAIL about the page, with these exceptions. L28, L41, L43, L44, L57, L58 and L61 can give a wrong PASS. L59 and L60 can give a wrong FAIL. For the other limits, the tool cannot do the work, or its error is not clear. There is no L13: that entry is F42, which this preview corrects. L31 to L35 did not come from the break run: they came from the corrections. L37 came from the `grants` check kind, L38 from the `recordAccess` check kind, L39 from the admin alias check, and L40 from the `drawnOpacity` reading. L41 to L43 came from the corrections to saved routes and to the list search, L44 from the check of long lists, L45 from the console apps, L46 from the browser prompts, L47 and L48 from `sf_go` and the keys of the browser, L49 and L50 from the pages that a click opens, L51 from the masked passwords, and L52 and L53 from the gaps that testers recorded. L57 to L61 came from the corrections to waits, field reads and verdicts.
+A limit does not give a wrong PASS or a wrong FAIL about the page, with these exceptions. L28, L41, L43, L44, L57, L58 and L61 can give a wrong PASS. L60 can give a wrong FAIL. For the other limits, the tool cannot do the work, or its error is not clear. There is no L13: that entry is F42, which this preview corrects. There is no L59: a later change corrected it. L31 to L35 did not come from the break run: they came from the corrections. L37 came from the `grants` check kind, L38 from the `recordAccess` check kind, L39 from the admin alias check, and L40 from the `drawnOpacity` reading. L41 to L43 came from the corrections to saved routes and to the list search, L44 from the check of long lists, L45 from the console apps, L46 from the browser prompts, L47 and L48 from `sf_go` and the keys of the browser, L49 and L50 from the pages that a click opens, L51 from the masked passwords, and L52 and L53 from the gaps that testers recorded. L57 to L61 came from the corrections to waits, field reads and verdicts.
 
 ### Forms and fields
 
@@ -125,7 +125,6 @@ A limit does not give a wrong PASS or a wrong FAIL about the page, with these ex
 
 - **L57** `sf_wait` without `exact`: a longer text that holds the full words. "Approved" is found in "Not Approved", "Active" is found in "Non-Active", and 承認 is found in 未承認. Read `found`, the text of the element that matched. It is the first copy that shows, thus it can be "Not Approved" when the page also shows "Approved". For a status, use `exact`.
 - **L58** `sf_wait`: a text of full size that `clip-path: inset(100%)` cuts away. The tool counts it as shown, but a user does not see it. A test on a local page showed this. Use `sf_screenshot` if a component uses `clip-path`.
-- **L59** `sf_wait`: a text in a `span` that has `content-visibility: hidden`. The browser draws the text, because that style has no effect on a `span`, but the tool answers `TIMEOUT`. A test on a local page showed this.
 
 ### Layout readings
 
