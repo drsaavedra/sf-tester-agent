@@ -34,15 +34,17 @@ const sessionBased = (set) => set?.Type === 'Session' || set?.HasActivationRequi
 const ACTIVE_SETS = 'IsActive = true AND PermissionSet.IsOwnedByProfile = false';
 const NOT_SESSION = "PermissionSet.Type != 'Session' AND PermissionSet.HasActivationRequired = false"; // sessionBased's no, for SOQL
 const PERM_SETS = `${ACTIVE_SETS} AND ${NOT_SESSION}`;
-const SET_FIELDS = 'PermissionSetId, PermissionSet.Type, PermissionSet.HasActivationRequired, PermissionSet.Name, PermissionSet.NamespacePrefix, PermissionSetGroup.DeveloperName, PermissionSetGroup.NamespacePrefix';
+// The columns sessionBased and permName read: SET_FIELDS from an assignment, PARENT_FIELDS from a permission row.
+const COLUMNS = ['Type', 'HasActivationRequired', 'Name', 'NamespacePrefix', 'PermissionSetGroup.DeveloperName', 'PermissionSetGroup.NamespacePrefix'];
+const SET_FIELDS = ['PermissionSetId', ...COLUMNS.map((f) => (f.startsWith('PermissionSetGroup.') ? f : `PermissionSet.${f}`))].join(', ');
+const PARENT_FIELDS = COLUMNS.map((f) => `Parent.${f}`).join(', ');
 // A group is named by the group: its row in PermissionSet may be named per org.
 const permName = ({ PermissionSet: set, PermissionSetGroup: group }) => {
   const { NamespacePrefix: ns } = group || set;
   const name = group ? group.DeveloperName : set.Name;
   return ns ? `${ns}__${name}` : name;
 };
-// The set a permission row is from (its Parent): the columns sessionBased and its name read, and the name.
-const PARENT_FIELDS = ['Type', 'HasActivationRequired', 'Name', 'NamespacePrefix', 'PermissionSetGroup.DeveloperName', 'PermissionSetGroup.NamespacePrefix'].map((f) => `Parent.${f}`).join(', ');
+// The name of the set a permission row is from (its Parent).
 const parentName = ({ Parent: p }) => permName({ PermissionSet: p, PermissionSetGroup: p.PermissionSetGroup });
 
 // A call whose blip is tried once more after RETRY_MS, unless the deadline passed by then or signal stopped it. When that

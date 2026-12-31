@@ -253,10 +253,11 @@ async function contextOf(s, objectApiName, { users = [], fields } = {}) {
   const anyRow = () => (ruled ??= q(`SELECT Id FROM ObjectPermissions WHERE SobjectType = '${obj}' LIMIT 1`).then((rows) => rows.length > 0));
   // The set each row is from, and whether a session must activate it (its assignment is active before that).
   const { PARENT_FIELDS, parentName, sessionBased } = require('./validity');
+  const { allDataFor, activeSets } = require('./verify');
   const bySession = (r) => sessionBased(r.Parent);
   for (const user of users) {
     const id = await userId(s, user);
-    const assigned = `IN (SELECT PermissionSetId FROM PermissionSetAssignment WHERE AssigneeId = '${id}' AND IsActive = true)`;
+    const assigned = `IN ${activeSets(id)}`;
     const [allFieldRows, allObjectRows, system] = await Promise.all([
       q(`SELECT Field, PermissionsRead, PermissionsEdit, ${PARENT_FIELDS} FROM FieldPermissions WHERE SobjectType = '${obj}' AND ParentId ${assigned}`),
       q(`SELECT PermissionsCreate, PermissionsRead, PermissionsEdit, PermissionsDelete, ${PARENT_FIELDS} FROM ObjectPermissions WHERE SobjectType = '${obj}' AND ParentId ${assigned}`),
@@ -264,7 +265,6 @@ async function contextOf(s, objectApiName, { users = [], fields } = {}) {
       q(`SELECT PermissionsViewAllData, PermissionsModifyAllData, ${PARENT_FIELDS.replaceAll('Parent.', '')} FROM PermissionSet WHERE (PermissionsViewAllData = true OR PermissionsModifyAllData = true) AND Id ${assigned}`),
     ]);
     // View All Data and Modify All Data as object rows with the verbs they give, by verify's own rule.
-    const { allDataFor } = require('./verify');
     const systemRows = system.map((r) => ({ Parent: r, ...Object.fromEntries(['Create', 'Read', 'Edit', 'Delete'].map((v) => [`Permissions${v}`, allDataFor(v.toLowerCase()).some((p) => r[`Permissions${p}`])])) }));
     const [fieldRows, objectRows] = [allFieldRows, [...allObjectRows, ...systemRows]].map((rows) => rows.filter((r) => !bySession(r)));
     const session = [...new Set([...allObjectRows, ...systemRows, ...allFieldRows].filter(bySession).map(parentName))];
