@@ -30,8 +30,8 @@ const SHARED = `
   const turned = (t, css) => !css.writingMode.startsWith('horizontal')
     || chain(t).some((n) => n.nodeType === 1 && (getComputedStyle(n).rotate !== 'none' || /^matrix\\([^,]+, (?!0,)/.test(getComputedStyle(n).transform)));
   // The text under root as the page draws it, on a new line after a box of its own, a line end or a gap (parted).
-  // at: the part of it that each element draws. nodes: each text node with its start. skip: text nodes to leave out.
-  const drawnOf = (root, skip) => {
+  // at: the part of it that each element draws. nodes: each text node with its start. skip: text nodes to leave out. bare: with the ones that have no box.
+  const drawnOf = (root, skip, bare) => {
     const [at, nodes, edges] = [new Map(), [], []]; // edges: the inline boxes that open or close after the last text
     let [text, tail, last, apart] = ['', ' ', null, false]; // tail: what the text ends in, drawn by last
     const rects = (t) => { const r = document.createRange(); r.selectNodeContents(t); return [...r.getClientRects()].filter((q) => q.width > 1 && q.height > 1); };
@@ -53,8 +53,8 @@ const SHARED = `
       if (!said || (apart && !solid) || css.visibility !== 'visible' || skip?.has(t)) return;
       if (!apart && /^\\S/.test(said) && /\\S/.test(tail)) {
         const [b] = rects(t);
-        if (!b) return; // nothing drawn, so it parts nothing and is part of no word
-        apart = parted(t, b, css);
+        if (!b && !bare) return; // nothing drawn, so it parts nothing and is part of no word
+        apart = !!b && parted(t, b, css);
       }
       edges.length = 0;
       if (apart && text) [text, tail] = [text + '\\n', ' '];

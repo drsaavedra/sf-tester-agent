@@ -99,6 +99,14 @@ test('assert, no org: whether a value shows is read from its own text, not from 
     assert.deepEqual(await read(split.replace('style="', 'style="font-size:0;')), none, `${css}, the first part alone`);
     assert.equal(await read(split, { want: 'USD100' }), 'USD100', `control: ${css}`);
   }
+  // A hidden part that touches the drawn one is part of the value too; a hidden label, help text or button is not.
+  const zero = (text) => `<i style="font-size:0">${text}</i>`;
+  for (const html of [`Warm${zero('er')}`, `${zero('Un')}Warm`, `Wa${zero('rme')}r`, `USD${zero('100')}`, `USD ${zero('100')}`]) assert.deepEqual(await read(html), none, `a part with no box, ${html}`);
+  for (const text of ['Active Status', 'Edit Active Status', 'Active or not']) {
+    assert.equal(await read('Warm', { rest: `${help}${zero(text)}` }), 'Warm', `beside a hidden "${text}"`);
+    assert.deepEqual(await read(`Warm${zero(text)}`, { rest: help, want: 'Warm' }), ['FIELD_VALUE_MISMATCH', `Warm${text}`], `against a hidden "${text}"`);
+  }
+  assert.equal(await read('Warm<i>\u200b</i>', { want: 'Warm\u200b' }), 'Warm\u200b', 'a character with no width');
   const slotted = (style) => read(`<x-b style="${style}">Warm</x-b>`, { inside: '<div><slot></slot></div>', want: 'Warm' });
   assert.deepEqual(await slotted('font-size:0'), none, 'in a slot');
   assert.equal(await slotted(''), 'Warm', 'control: in a slot');

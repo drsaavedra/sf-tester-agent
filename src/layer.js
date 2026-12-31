@@ -344,18 +344,18 @@ const read = composed(function read(el, { centre = false, hit = true, styles = [
         if (cover) out.push({ text: v.trim().replace(/\s+/g, ' ').slice(0, 60), top: describe(cover.by) });
       }
       // field: el is a field's item, with the value as innerText reads it, and its labels. The value is hidden unless what el draws less
-      // the labels holds all of it, or its start when the end of a box cuts the rest. One that el words in another way needs any text.
+      // the labels holds all of it, or its start when the end of a box cuts the rest. One that el words in another way needs any text, and none of it hidden.
       if (field) {
-        const flat = (x) => x.replace(/\s+/g, '').toLowerCase();
+        const flat = (x) => x.replace(/[\s\p{Cf}]+/gu, '').toLowerCase();
         const line = (x) => x.replace(/\s+/g, ' ').trim();
         const [value, first, labels] = [flat(field.value), flat(field.value.split(/\s+/)[0]), field.labels.map(line)];
-        const { text, at, nodes } = drawnOf(el);
+        const { text, at, nodes } = drawnOf(el, null, true);
         const named = [...at.values()].filter(([from, to]) => labels.includes(line(text.slice(from, to))));
         const label = nodes.filter(([, start]) => named.some(([from, to]) => start >= from && start < to)).map(([c]) => c);
-        const less = (...without) => flat(drawnOf(el, new Set([...label, ...without.flatMap((x) => [...x])])).text);
-        const shows = less(undrawn, cutAway);
-        const held = less(undrawn, [...cutAway].filter((c) => !past.has(c))).includes(value);
-        return { covered: out, checked, drawn, hidden: !shows || (held ? !value.startsWith(shows) && !shows.includes(first) : less().includes(value)) };
+        const less = (without, bare) => flat(drawnOf(el, new Set([...label, ...without.flatMap((x) => [...x])]), bare).text);
+        const shows = less([undrawn, cutAway]);
+        const held = less([undrawn, [...cutAway].filter((c) => !past.has(c))]).includes(value);
+        return { covered: out, checked, drawn, hidden: !shows || (held ? !value.startsWith(shows) && !shows.includes(first) : less([], true).includes(value)) };
       }
       // said: what el draws, when that holds want. hidden: only with the texts that are not drawn does el hold it; cut: with those cut away.
       const holds = (...without) => { const text = drawnOf(el, new Set(without.flatMap((x) => [...x]))).text; return want.test(text) && text; };
