@@ -80,6 +80,16 @@ test('a wait\'s check keeps neverSeen and coverUnchecked, also inside any, and t
   }
 });
 
+test('a gone wait whose look the time limit cut short is weak, also inside any', () => {
+  const gone = { text: 'Busy', gone: true };
+  for (const [args, out] of [[gone, {}], [{ any: [gone] }, { matched: { index: 0, ...gone } }]]) {
+    assert.equal(checks.weak('PASS', [checks.map('sf_wait', args, { ...out, neverSeen: true })]), false, 'control: a whole look');
+    const cut = checks.map('sf_wait', args, { ...out, neverSeen: true, cutShort: true });
+    assert.deepEqual([cut.pass, cut.weak, cut.reason], [true, true, 'timeoutMs ended the 3 s look for a text that was not there']);
+    assert.equal(checks.weak('PASS', [cut]), true);
+  }
+});
+
 test('a wait met only by an error toast, through a condition with no type, is weak', () => {
   const met = (any, matched) => { const { pass, weak, reason } = checks.map('sf_wait', { any }, { matched }); return { pass, weak, reason }; };
   const strong = { pass: true, weak: undefined, reason: undefined };

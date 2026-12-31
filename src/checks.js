@@ -13,7 +13,7 @@ const at = (obj, path) => path.split('.').reduce((o, k) => o?.[k], obj);
 
 const record = (list, entry) => { list.push({ ...entry, at: new Date().toISOString() }); return list; };
 // A PASS with no check behind it has no control that could have come out red.
-// A check marked weak (an expect copied from a reading, a wait an untyped error toast met) is no check either.
+// A check marked weak (an expect copied from a reading, a wait an untyped error toast met, a gone wait cut short) is no check either.
 const weak = (result, checks) => result === 'PASS' && !checks.some((c) => !c.weak);
 
 // A ledger per session id holds its checks, open scenario and improvements, kept apart from the browser entry so a restart
@@ -247,7 +247,8 @@ function map(tool, args, out, err) {
     const untyped = met && met.toast != null && met.type === 'error' && !args.any[met.index]?.type;
     // A re-aimed wait is one check, so of its aim only lwcNth is in the key; what it could not see rides outside it.
     // ponytail: the same text in two components can let a pass in one hide a fail in the other; key by the resolved scope if that matters.
-    return make('rendered', args.any || cond, actual, args.lwcNth && { lwcNth: args.lwcNth }, { ...pick(got, ['neverSeen', 'coverUnchecked']), ...(untyped && { weak: true, reason: 'met by an error toast, and the condition names no type' }) });
+    const reason = untyped ? 'met by an error toast, and the condition names no type' : got.cutShort && 'timeoutMs ended the 3 s look for a text that was not there';
+    return make('rendered', args.any || cond, actual, args.lwcNth && { lwcNth: args.lwcNth }, { ...pick(got, ['neverSeen', 'coverUnchecked']), ...(reason && { weak: true, reason }) });
   }
   if (tool === 'sf_list') {
     // The action and its aim are the target; the result, or the evidence of the signal that never came, is actual.

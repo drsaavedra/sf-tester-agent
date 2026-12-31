@@ -1542,24 +1542,25 @@ test('waitFor any returns the first condition that holds, and toasts', { timeout
       ...copiesOf({ nth: () => ({ evaluate: async () => ({ covered: [], checked: 0 }) }), count: async (find) => { const x = Object.keys(scripts).find((k) => k.search(find) >= 0); n[x] = (n[x] || 0) + 1; (calls[x] ||= []).push(Date.now()); const c = scripts[x]; return c[n[x] - 1] ?? c.at(-1); } }) }; };
     const pick = async (scripts, any, calls) => (await act.waitFor(per(scripts, calls), { any, timeout: 2_000 }));
     const [A, B, C, D, E] = [{ text: 'A', gone: true }, { text: 'B', gone: true }, { text: 'C' }, { text: 'D', gone: true }, { text: 'E' }];
-    // a tie: A's first zero and C on poll 0, A confirms on poll 1, so A wins with seen at poll 0
-    assert.deepEqual((await pick({ A: [0, 0], C: [1, 1] }, [A, C])).matched, { index: 0, ...A });
+    // A gone starts from 1 where it must hold: only a text that was there is gone at once.
+    // a tie: A's first zero and C on poll 1, A confirms on poll 2, so A wins with seen at poll 1
+    assert.deepEqual((await pick({ A: [1, 0, 0], C: [0, 1, 1] }, [A, C])).matched, { index: 0, ...A });
     // A does not confirm, so C wins, with seen at its first poll, not the second
     const calls = {};
     const c = await pick({ A: [0, 1], C: [1, 1] }, [A, C], calls);
     assert.deepEqual(c.matched, { index: 1, ...C });
     assert.ok(Date.parse(c[AT].seen) < calls.C[1], 'seen is the poll C first held');
-    // C held on poll 0; D confirms on poll 1 with seen poll 0 but a higher index, E holds only from poll 1: C still wins
-    assert.deepEqual((await pick({ A: [0, 1], C: [1, 0], D: [0, 0] }, [A, C, D])).matched, { index: 1, ...C });
+    // C held on poll 1; D confirms on poll 2 with seen poll 1 but a higher index: C still wins, as over E, which holds a poll after it
+    assert.deepEqual((await pick({ A: [1, 0, 1], C: [0, 1, 0], D: [1, 0, 0] }, [A, C, D])).matched, { index: 1, ...C });
     assert.deepEqual((await pick({ A: [0, 1], C: [1, 0], E: [1] }, [A, C, E])).matched, { index: 1, ...C });
-    // D's zeros start on poll 0 and confirm on poll 1; C at a lower index only shows on poll 1, so D held first and wins
-    assert.deepEqual((await pick({ C: [0, 1], D: [0, 0] }, [C, D])).matched, { index: 1, ...D });
+    // D's zeros start on poll 1 and confirm on poll 2; C at a lower index only shows on poll 2, so D held first and wins
+    assert.deepEqual((await pick({ C: [0, 0, 1], D: [1, 0, 0] }, [C, D])).matched, { index: 1, ...D });
     // B's first zero comes after C held, so C wins at once, not when B confirms
     const t1 = Date.now();
     assert.deepEqual((await pick({ A: [0, 1], B: [1, 0, 0], C: [1] }, [A, B, C])).matched, { index: 2, ...C });
     assert.ok(Date.now() - t1 < 1_000, `returned after ${Date.now() - t1} ms`);
     // two gones pending either side of C: A (lower) confirms and wins; a gone pending only above C does not hold it
-    assert.deepEqual((await pick({ A: [0, 0], C: [1], B: [0, 0] }, [A, C, B])).matched, { index: 0, ...A });
+    assert.deepEqual((await pick({ A: [1, 0, 0], C: [0, 1], B: [1, 0, 0] }, [A, C, B])).matched, { index: 0, ...A });
     const k3 = {};
     assert.deepEqual((await pick({ C: [1], B: [0, 0] }, [C, B], k3)).matched, { index: 0, ...C });
     assert.equal(k3.B.length, 1, 'a gone above C held it a poll');
@@ -1569,7 +1570,15 @@ test('waitFor any returns the first condition that holds, and toasts', { timeout
     await assert.rejects(act.waitFor(per({ C: [0] }, k4), { any: [C], timeout: 0 }), { code: 'TIMEOUT' });
     assert.equal(k4.C.length, 1, 'a plain miss got an extra poll');
     // a lower gone pending on the deadline winner's poll still gets its confirming poll
-    assert.deepEqual((await act.waitFor(per({ A: [0, 0], C: [1] }), { any: [A, C], timeout: 0 })).matched, { index: 0, ...A });
+    assert.deepEqual((await act.waitFor(per({ A: [1, 0, 0], C: [0, 1] }), { any: [A, C], timeout: 50 })).matched, { index: 0, ...A });
+    // a gone whose text never came is still looked for, so C wins when it shows meanwhile, or beside it at the deadline
+    assert.deepEqual((await pick({ A: [0], C: [0, 0, 0, 1] }, [A, C])).matched, { index: 1, ...C });
+    const beside = await act.waitFor(per({ A: [0], C: [1] }), { any: [A, C], timeout: 0 });
+    assert.deepEqual([beside.matched, beside.cutShort], [{ index: 1, ...C }, undefined]);
+    // B's first zero, on the last poll, keeps C for a poll that does not come: C held, and A was only looked for
+    const kept = await act.waitFor(per({ A: [0], B: [1, 0], C: [0, 1] }), { any: [A, B, C], timeout: 0 });
+    assert.deepEqual([kept.matched, kept.cutShort], [{ index: 2, ...C }, undefined]);
+    await assert.rejects(act.waitFor(per({ A: [0, 0, 1] }), { any: [A], timeout: 150 }), { code: 'TIMEOUT' }, 'it shows on the last poll');
     assert.deepEqual((await act.waitFor(per({ A: [1, 0], C: [0, 1], B: [0, 1] }), { any: [A, C, B], timeout: 0 })).matched, { index: 1, ...C });
     // the same condition object twice is two conditions: one zero confirms neither
     await assert.rejects(act.waitFor(per({ A: [0, 0, 1] }), { any: [A, A], timeout: 300 }), { code: 'TIMEOUT' }); // A is read twice a poll
@@ -3274,6 +3283,69 @@ test('waitFor gone in a standard component gives no neverSeen for a text the act
     const gone = async (text) => (await act.waitFor(page.locator(tag), { text, gone: true, timeout: 1_000 })).neverSeen;
     assert.deepEqual([await gone('Draft'), await gone('Typo')], [undefined, true], tag);
   }
+});
+
+// No org: a card that opens a moment after the action is no absence, so a gone looks for a text that was not there for 3 s.
+test('waitFor gone looks 3 s for a text that was not there, no org', { timeout: 90_000 }, async (t) => {
+  const page = await localPage(t);
+  // Card shows showMs after the page is set, and leaves at hideMs; undefined is never.
+  const wait = async ({ showMs, hideMs, ...opts }) => {
+    await page.setContent('<main><p id="p"></p><button onclick="this.remove()">Gone card</button></main>');
+    await page.evaluate(([show, hide]) => {
+      if (show !== undefined) setTimeout(() => { document.getElementById('p').textContent = 'Late card'; }, show);
+      if (hide !== undefined) setTimeout(() => { document.getElementById('p').textContent = ''; }, hide);
+    }, [showMs, hideMs]);
+    const from = Date.now();
+    const r = await act.waitFor(page.locator('body'), opts).then((x) => x, (e) => { if (e.code !== 'TIMEOUT') throw e; return e; });
+    return { code: r.code, neverSeen: r.neverSeen, cutShort: r.cutShort, index: r.matched?.index, ms: Date.now() - from };
+  };
+  const card = { text: 'Late card', gone: true };
+  await t.test('one that shows after 1 s and stays fails it, alone and inside any', async () => {
+    assert.equal((await wait({ showMs: 1_000, ...card, timeout: 4_000 })).code, 'TIMEOUT');
+    assert.equal((await wait({ showMs: 1_000, any: [{ text: 'never there' }, card], timeout: 4_000 })).code, 'TIMEOUT');
+  });
+  await t.test('one that shows and leaves again passes once it has left', async () => {
+    const r = await wait({ showMs: 700, hideMs: 1_500, ...card, timeout: 10_000 });
+    assert.deepEqual([r.code, r.neverSeen, r.cutShort], [undefined, undefined, undefined]);
+    assert.ok(r.ms >= 1_400 && r.ms < 2_900, `took ${r.ms} ms`);
+  });
+  await t.test('one that never shows passes after 3 s, also when that is the time limit', async () => {
+    for (const timeout of [undefined, 3_000]) {
+      const r = await wait({ ...card, ...(timeout && { timeout }) });
+      assert.deepEqual([r.code, r.neverSeen, r.cutShort], [undefined, true, undefined], `limit ${timeout}`);
+      assert.ok(r.ms >= 3_000 && r.ms < 6_000, `took ${r.ms} ms`);
+    }
+  });
+  await t.test('a read that began before the 3 s were over does not end them', async () => {
+    const from = Date.now();
+    let slow = 0; // the one read that begins after 2.5 s, answers 1 s later, and is the last with no text
+    const count = async () => { if (slow) return 1; if (Date.now() - from < 2_500) return 0; slow += 1; await new Promise((r) => { setTimeout(r, 1_000); }); return 0; };
+    const scope = { page: () => ({ context: () => ({}), evaluate: async () => 1 }), ariaSnapshot: async () => '', ...copiesOf({ count, nth: () => ({ evaluate: async () => ({ covered: [], checked: 1 }) }) }) };
+    await assert.rejects(act.waitFor(scope, { ...card, timeout: 4_000 }), { code: 'TIMEOUT' });
+    assert.equal(slow, 1, 'control: the slow read ran');
+  });
+  await t.test('a shorter time limit says that it cut the look short, and 0 still checks once', async () => {
+    for (const [timeout, most] of [[500, 2_000], [0, 1_500]]) {
+      const r = await wait({ ...card, timeout });
+      assert.deepEqual([r.code, r.neverSeen, r.cutShort], [undefined, true, true], `limit ${timeout}`);
+      assert.ok(r.ms < most, `took ${r.ms} ms`);
+    }
+    const inAny = await wait({ any: [{ text: 'never there' }, card], timeout: 500 });
+    assert.deepEqual([inAny.index, inAny.cutShort], [1, true]);
+  });
+  await t.test('another condition of any wins meanwhile', async () => {
+    const r = await wait({ showMs: 1_000, any: [{ text: 'never there', gone: true }, { text: 'Late card' }], timeout: 10_000 });
+    assert.deepEqual([r.index, r.cutShort], [1, undefined]);
+    assert.ok(r.ms < 2_900, `took ${r.ms} ms`);
+  });
+  await t.test('a text that the last action took away passes at once, with no mark', async () => {
+    await wait({ ...card, timeout: 0 });
+    await act.click(page, { name: 'Gone card' });
+    const from = Date.now();
+    const r = await act.waitFor(page.locator('body'), { text: 'Gone card', gone: true });
+    assert.deepEqual([r.neverSeen, r.cutShort], [undefined, undefined]);
+    assert.ok(Date.now() - from < 2_500, `took ${Date.now() - from} ms`);
+  });
 });
 
 // No org: gone keeps its pass for text that never showed, and says so with neverSeen; text that left has none.

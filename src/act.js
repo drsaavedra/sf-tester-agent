@@ -947,6 +947,7 @@ async function typeNumber(box, value, { label, timeout, ...evidence } = {}) {
 // Waits for text to show (or, with gone, to leave) inside the scope: a spinner's label, a status line, a result.
 // With any, for the first of several (a text, or a toast raised since the last action or page open), and says which.
 const WAIT_MS = 30_000;
+const GONE_MS = 3_000; // how long a gone looks for a text that was not there, which can still come late
 const TOAST_TYPES = ['success', 'error', 'warning', 'info']; // what a toast condition can name; a toast can have another, such as other
 const norm = (x) => (x || '').replace(/\s+/g, ' ').trim().toLowerCase();
 // A page text as a wait matches it: any case, any white space, and a word edge on each side where the text has a letter or
@@ -1020,7 +1021,8 @@ async function waitFor(scope, { text, gone = false, exact = false, any, timeout 
   const covers = new Map(); // condition index -> covered list, empty when every copy was hidden
   const seenOnce = new Set(); // gone conditions with an uncollapsed visible match on some poll: a gone without one says neverSeen
   const unread = new Set(); // text conditions in the DOM whose cover no read reached on the last poll, none seen before
-  const end = Date.now() + timeout; // before holds, which reads it for the time left
+  const t0 = Date.now();
+  const end = t0 + timeout; // before holds, which reads it for the time left
   const leftOf = () => Math.max(250, end - Date.now());
   // What a read of the page answers in the time left, null when a blocked page gives none.
   const answer = (reading) => inTime(reading, leftOf(), null);
@@ -1109,18 +1111,26 @@ async function waitFor(scope, { text, gone = false, exact = false, any, timeout 
   const first = new Map(); // gone condition's index -> { seen, poll } of its first zero
   // The type of the toast that met the condition: error only when no other toast met it.
   const typeOf = (c) => { const types = c.toast == null ? [] : toastsFor(page, c).map((t) => norm(t.type)); return types.find((x) => x !== 'error') ?? types[0]; };
-  const done = async (h) => ({ ...(any ? { matched: { index: h.index, ...h.c, ...(typeOf(h.c) && { type: typeOf(h.c) }) }, toasts: raised(page) } : {}), ...(found.has(h.index) && { found: found.get(h.index) }), ...(h.c.gone && !seenOnce.has(h.index) && !(await inTime(wentSince(page, h.c, began), 2_500, false)) && { neverSeen: true }), [AT]: { seen: h.seen } });
+  const wents = new Map(); // gone condition's index -> whether the last action took its text away, read once
+  const went = async (c, index) => { if (!wents.has(index)) wents.set(index, await inTime(wentSince(page, c, began), 2_500, false)); return wents.get(index); };
+  const done = async (h) => ({ ...(any ? { matched: { index: h.index, ...h.c, ...(typeOf(h.c) && { type: typeOf(h.c) }) }, toasts: raised(page) } : {}), ...(found.has(h.index) && { found: found.get(h.index) }), ...(h.c.gone && !seenOnce.has(h.index) && !(await went(h.c, h.index)) && { neverSeen: true }), [AT]: { seen: h.seen } });
   let held = null; // the winner of the last poll, kept one poll while a lower-index gone on that poll confirms
   let late = false;
+  let looking; // the gones of the last poll whose text never came, with the look for it not over
   for (let poll = 0; ; poll++) {
     if (stop()) return undefined;
+    looking = [];
     const hits = held ? [held] : [];
     let pendingBelow = Infinity; // lowest index of a gone whose first zero is this poll
     for (const [index, c] of conds.entries()) {
+      const asked = Date.now();
       if (!(await holds(c, index))) { first.delete(index); continue; }
       const now = new Date().toISOString();
       if (c.gone && !first.has(index)) { first.set(index, { seen: now, poll }); pendingBelow = Math.min(pendingBelow, index); continue; }
-      hits.push({ index, c, ...(first.get(index) || { seen: now, poll }) });
+      const hit = { index, c, ...(first.get(index) || { seen: now, poll }) };
+      // Gone at once only for a text that was there; any other can still come, so its absence holds from GONE_MS on.
+      if (c.gone && asked < t0 + GONE_MS && !seenOnce.has(index) && !(await went(c, index))) looking.push(hit);
+      else hits.push(hit);
     }
     const best = hits.sort((x, y) => x.poll - y.poll || x.index - y.index)[0];
     if (best && (best.poll < poll || pendingBelow > best.index)) return done(best);
@@ -1130,6 +1140,7 @@ async function waitFor(scope, { text, gone = false, exact = false, any, timeout 
     await new Promise((r) => setTimeout(r, 100));
   }
   if (held) return done(held); // a hold on the extra deadline poll still held in time
+  if (looking.length) return { ...await done(looking[0]), cutShort: true };
   // A busy page can lose every read of a text's cover: the text in the DOM is shown, as before the check, and says so.
   const blind = Math.min(...unread);
   if (unread.size) return { ...await done({ index: blind, c: conds[blind], seen: new Date().toISOString() }), coverUnchecked: true };
