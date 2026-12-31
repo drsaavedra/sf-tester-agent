@@ -546,7 +546,7 @@ lib.api.call = async (s, p, opts) => {
   const tooling = await query('/tooling/query?q=SELECT Id, Description__c FROM ns__Obj__c');
   assert.deepEqual([tooling.evidence.realName, tooling.made], [undefined, 0], 'a tooling query is not a data object: no describe');
   const broken = await query('/query?q=SELECT Id, Description__c FROM ns__Broken__c');
-  assert.deepEqual([broken.code, broken.message, broken.evidence, broken.made], ['API_ERROR', 'API_ERROR: stub INVALID_FIELD', { status: 400, errorCode: 'INVALID_FIELD', body: [{ errorCode: 'INVALID_FIELD', message: broken.evidence.body[0].message }], hintUnread: 'API_ERROR: stub UNKNOWN_EXCEPTION' }, 1], 'a describe that throws keeps the first error and says why there is no hint: ' + JSON.stringify(broken));
+  assert.deepEqual([broken.code, broken.message, broken.evidence, broken.made], ['API_ERROR', 'API_ERROR: stub INVALID_FIELD', { status: 400, errorCode: 'INVALID_FIELD', body: [{ errorCode: 'INVALID_FIELD', message: broken.evidence.body[0].message }], hintUnread: 'API_ERROR: stub UNKNOWN_EXCEPTION' }, 2], 'a describe that throws, also when asked again, keeps the first error and says why there is no hint: ' + JSON.stringify(broken));
   // Two names ending in __<typed> are a guess: both come back as matches, neither as realName.
   const twoFields = await query('/query?q=SELECT Id, Note__c FROM ns__Obj__c');
   assert.deepEqual([twoFields.evidence.realName, twoFields.evidence.matches, twoFields.evidence.nearest, twoFields.made], [undefined, ['ns__Note__c', 'xy__Note__c'], undefined, 1], JSON.stringify(twoFields));
