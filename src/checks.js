@@ -145,7 +145,16 @@ function decide(checks, kind, result) {
 }
 // The last record of each check, so a retry that passed replaces its earlier fail; the verdict and explain both read it.
 // A pass as another user, or of the page at another size, is another check and replaces nothing (2026-12-24).
-const latest = (checks) => [...new Map(checks.map((c) => [JSON.stringify([c.tool, c.oracle, c.target, c.expected, c.user, c.viewport]), c])).values()];
+// A pass with a target also replaces the same check with none: only a wait has that, re-aimed with lwcNth.
+const latest = (checks) => {
+  const last = new Map();
+  const key = (c, target) => JSON.stringify([c.tool, c.oracle, target, c.expected, c.user, c.viewport]);
+  for (const c of checks) {
+    if (c.pass) last.delete(key(c));
+    last.set(key(c, c.target), c);
+  }
+  return [...last.values()];
+};
 // What sf_end hands back before the ledger goes: the records since the last scenario start or end, one still open, and
 // the run's improvements, and the failed access checks no ended scenario had. Nothing at all when none has anything.
 function drain(led) {

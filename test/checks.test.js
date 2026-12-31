@@ -419,6 +419,11 @@ test('a wait on one copy of a component does not clear a fail on another; one re
   assert.equal(verdict({ lwcNth: 1 }, { lwcNth: 2 }), 'FAIL');
   assert.equal(verdict({ lwcNth: 1 }, { lwcNth: 1 }), 'PASS', 'control: a retry on the same copy');
   assert.equal(verdict({}, { lwcApiName: 'panel' }), 'PASS', 'control: re-aimed at another component');
+  assert.equal(verdict({}, { lwcNth: 2 }), 'PASS', 're-aimed with the number that AMBIGUOUS asks for');
+  assert.equal(verdict({ lwcNth: 1 }, {}), 'FAIL', 'nobody says which copy passed');
+  assert.equal(checks.decide([wait({ lwcNth: 2 }), wait({}, failed)], 'positive', 'PASS'), 'FAIL', 'the fail came last');
+  assert.equal(checks.decide([wait({}, failed), wait({ lwcNth: 2 }, failed), wait({ lwcNth: 1 })], 'positive', 'PASS'), 'FAIL', 'the number that failed stays');
+  assert.equal(checks.latest([wait({}, failed), wait({ lwcNth: 2 }, failed)]).length, 2, 'a fail clears nothing');
 });
 
 test('a check has the user from before its call and the page size from after it', { timeout: 30_000 }, async () => {

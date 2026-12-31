@@ -1536,7 +1536,8 @@ Two records are the same check when all of these are the same:
 
 - The tool, the expected value and the target. The target of an `sf_measure` or an `sf_on_top` is the element, `lwcNth` included. The target of an
   `sf_wait` is its `lwcNth`, when you give it: waits on two copies of a component are two checks. Without `lwcNth`, a wait has no target, and a wait for the
-  same condition in a different component is the same check.
+  same condition in a different component is the same check. A wait that passes with `lwcNth` also removes an earlier FAIL of the same condition without
+  `lwcNth`. A pass without `lwcNth` does not remove a FAIL with one, because it does not tell which copy passed.
 - The user, in `user`. An `sf_api` read with `as: "admin"` has the owner of the org alias as its user.
 - The page size, in `viewport`, when the check reads the page. An `sf_wait` in a popup has the size of the first page. After `sf_viewport` resizes a popup
   that opened with its own size, a wait in it has the size of the popup and `popup: true`, thus it is a different check. An `sf_api` check and an `sf_assert_field` with `via: "api"` have no `viewport`.
