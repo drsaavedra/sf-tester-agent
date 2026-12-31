@@ -38,12 +38,13 @@ const gitOf = (changed, head = []) => (args) => {
 const D = 'force-app/main/default/';
 // The default sf answers like a CLI with no job: every record case is an ERROR.
 const NOJOB = async () => JSON.stringify({ status: 1, name: 'NoJob', message: 'no validate' });
-// With no api of the test's own, the org has no set by the persona's name, so none is session-based; any other read is the real one.
+// With no api of the test's own, the org holds each set the persona names as a regular one; any other read is the real one.
 const API = require('../src/api');
-const NO_SETS = { ...API, call: async (s, p, ...a) => (/FROM PermissionSet WHERE Name/.test(decodeURIComponent(p)) ? { records: [] } : API.call(s, p, ...a)) };
+const REGULAR = { records: [{ Id: '0PSnamed', Type: 'Regular', HasActivationRequired: false, PermissionSetGroup: null }] };
+const REGULAR_SETS = { ...API, call: async (s, p, ...a) => (/FROM PermissionSet WHERE Name/.test(decodeURIComponent(p)) ? REGULAR : API.call(s, p, ...a)) };
 async function run(argv, more = {}) {
   const out = [];
-  const code = await cli.main(argv, { log: (l) => out.push(l), warn: (l) => out.push(l), connect: async () => ({ production: false, orgApiVersion: '68.0' }), sf: NOJOB, api: NO_SETS, ...more });
+  const code = await cli.main(argv, { log: (l) => out.push(l), warn: (l) => out.push(l), connect: async () => ({ production: false, orgApiVersion: '68.0' }), sf: NOJOB, api: REGULAR_SETS, ...more });
   return { code, out };
 }
 
@@ -355,7 +356,7 @@ test('a project with no namespace on a namespaced org drops its own test class, 
   const ran = async (prefix) => {
     const { file } = project(t, [rec('count-rule', [RULE])]);
     const api = { PINNED_VERSION: '60.0', call: async (s, p) => {
-      if (/FROM PermissionSet WHERE Name/.test(decodeURIComponent(p))) return { records: [] }; // no session-based set
+      if (/FROM PermissionSet WHERE Name/.test(decodeURIComponent(p))) return REGULAR;
       if (!decodeURIComponent(p).includes('NamespacePrefix')) return { records: [{ IsSandbox: true }] };
       if (prefix instanceof Error) throw prefix;
       return { records: [{ NamespacePrefix: prefix }] };
@@ -2532,7 +2533,7 @@ test('each PASS and FAIL of a record, apex or flow case is NEEDS BROWSER for a p
   assert.deepEqual(status(await go(org(), refused)), [F, F, F, F, F, P]);
 });
 
-test('for a record case, session-based is what the test ran with: the branch file only when the validate carried it, else the org', { timeout: 30_000 }, async (t) => {
+test('session-based is what the test ran with: the branch file only when the validate carried it, else the org', { timeout: 30_000 }, async (t) => {
   const NO = { c0_1: 'expected a save, got: "no access"' };
   const go = async (rel, session, { inOrg, carry, fails }) => {
     const p = project(t, [rec('r', [RULE]), ...(carry ? [grants('g', { read: true })] : [])]);
@@ -2549,14 +2550,29 @@ test('for a record case, session-based is what the test ran with: the branch fil
     assert.equal(await go(rel, true, { inOrg: false, carry: true }), 'NEEDS BROWSER', `${rel}: carried, session-based on the branch`);
     assert.equal(await go(rel, true, { inOrg: false, carry: true, fails: true }), 'FAIL', `${rel}: dropped from the second validate, regular in the org`);
   }
-  // Under since an unchanged file is not carried: a grants check of the same persona still reads it, as the grant is read there.
+  // Under since an unchanged file is not carried: record and grants both read the org's copy, as runAs did.
   const persona = { profile: 'Standard Platform User', permissionSets: ['SfUi_Probe', 'Other'] };
-  const p = project(t, [rec('r', [RULE], { persona }), grants('g', { read: true }, { persona, covers: ['permissionsets/Other'] })]);
   const files = [`${D}${RULE}.validationRule-meta.xml`, `${D}permissionsets/Other.permissionset-meta.xml`];
-  touch(p.dir, files);
-  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', '<PermissionSet><hasActivationRequired>true</hasActivationRequired><objectPermissions><allowRead>true</allowRead><object>SfUiProbe__c</object></objectPermissions></PermissionSet>');
-  const both = await run(['verify', '--org', 'o', '--checks', p.file, '--since', 'main'], { git: gitOf(files), api: org({ objectReadable: false }).api, sf: async (args) => (args[2] === 'validate' ? OK_ENVELOPE : REPORT_OF(['c0_0'], { ...NO, c1_0: 'Standard Platform User + SfUi_Probe + Other cannot read SfUiProbe__c' })) });
-  assert.ok(both.out.some((l) => l.startsWith('FAIL r accepts ')) && both.out.some((l) => l.startsWith('NEEDS BROWSER g read SfUiProbe__c ')), both.out.join('\n'));
+  const unchanged = async (session, o) => {
+    const p = project(t, [rec('r', [RULE], { persona }), grants('g', { read: true }, { persona, covers: ['permissionsets/Other'] })]);
+    touch(p.dir, files);
+    put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', `<PermissionSet><hasActivationRequired>${session}</hasActivationRequired><objectPermissions><allowRead>${session}</allowRead><object>SfUiProbe__c</object></objectPermissions></PermissionSet>`);
+    const r = await run(['verify', '--org', 'o', '--checks', p.file, '--since', 'main'], { git: gitOf(files), api: o.api, sf: async (args) => (args[2] === 'validate' ? OK_ENVELOPE : REPORT_OF(['c0_0'], { ...NO, c1_0: 'Standard Platform User + SfUi_Probe + Other cannot read SfUiProbe__c' })) });
+    return ['r accepts', 'g read'].map((n) => r.out.find((l) => l.includes(` ${n} `)).split(` ${n} `)[0]);
+  };
+  assert.deepEqual(await unchanged(true, org({ objectReadable: false })), ['FAIL', 'FAIL'], 'regular in the org');
+  assert.deepEqual(await unchanged(false, org({ sessionSets: ['SfUi_Probe'], grantIds: ['0PSnamed'] })), ['NEEDS BROWSER', 'NEEDS BROWSER'], 'session-based in the org, and it gives the grant there');
+  // A set dropped from the second validate because another one failed is the org's copy too.
+  const two = project(t, [grants('g', { read: true }), grants('bad', { read: true }, { persona: { ...persona, permissionSets: ['Broken'] } })]);
+  for (const n of ['SfUi_Probe', 'Broken']) put(two, `permissionsets/${n}.permissionset-meta.xml`, '<PermissionSet/>');
+  const failed = JSON.stringify({ status: 0, result: { status: 'Failed', details: { componentFailures: [{ componentType: 'PermissionSet', fullName: 'Broken', problem: 'bad' }] } } });
+  const answers = [OK_ENVELOPE, failed, OK_ENVELOPE, REPORT_OF([], { c0_0: 'Standard Platform User + SfUi_Probe cannot read SfUiProbe__c', c1_0: 'x' })];
+  const r = await run(['verify', '--org', 'o', '--checks', two.file], { sf: async () => answers.shift(), api: org({ sessionSets: ['SfUi_Probe'], grantIds: ['0PSnamed'] }).api });
+  assert.ok(r.out.some((l) => l.startsWith('NEEDS BROWSER g read SfUiProbe__c runAs cannot activate the session-based SfUi_Probe')), r.out.join('\n'));
+  // A lookup with no row is no "regular".
+  const p = project(t, [rec('r', [RULE])]);
+  const none = await run(['verify', '--org', 'o', '--checks', p.file], { api: org({ setFound: false }).api, sf: async (args) => (args[2] === 'validate' ? OK_ENVELOPE : REPORT_OF(['c0_0'], NO)) });
+  assert.ok(none.out.some((l) => l.startsWith('ERROR r accepts expected a save, got: "no access"; whether a set is session-based could not be read: the org has no permission set or group SfUi_Probe')), none.out.join('\n'));
 });
 
 test('a runAs no on Task, whose access no permission row decides, stays a FAIL for a persona with a session-based set', { timeout: 30_000 }, async (t) => {

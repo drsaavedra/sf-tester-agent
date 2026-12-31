@@ -134,7 +134,7 @@ const esc = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 const toXml = (o) => Object.entries(o).map(([k, v]) => [].concat(v).map((x) => (x === null ? `<${k} xsi:nil="true"/>` : x && typeof x === 'object' ? `<${k}>${toXml(x)}</${k}>` : `<${k}>${esc(x)}</${k}>`)).join('')).join('');
 const envelope = (body, log) => `<?xml version="1.0" encoding="UTF-8"?><soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns="http://soap.sforce.com/2006/04/metadata">${log == null ? '' : `<soapenv:Header><DebuggingInfo><debugLog>${esc(log)}</debugLog></DebuggingInfo></soapenv:Header>`}<soapenv:Body>${body}</soapenv:Body></soapenv:Envelope>`;
 
-function rig(t, { result = RESULT, log = LOG, polls = 1, post, signal, checks = [rec], files = {}, convert, validate, sets = [] } = {}) {
+function rig(t, { result = RESULT, log = LOG, polls = 1, post, signal, checks = [rec], files = {}, convert, validate, sets = [{ Type: 'Regular', HasActivationRequired: false }] } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cascade-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   fs.writeFileSync(path.join(dir, 'sfdx-project.json'), JSON.stringify({ packageDirectories: [{ path: 'force-app' }], sourceApiVersion: '66.0' }));

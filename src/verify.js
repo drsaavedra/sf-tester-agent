@@ -896,27 +896,28 @@ async function runRecords(checks, { s, api, proj, sf, org, since, items, live = 
     const lostOf = new Map(checks.filter((c) => c.kind === 'grants').map((c) => [c.id, c.persona.permissionSets.filter((n) => lostSets.has(n))]));
     const kept = rows.map((r) => (!lostOf.get(r.check)?.length ? r : { check: r.check, name: r.name, status: 'error',
       error: `the branch's sets of ${lostOf.get(r.check).join(', ')} failed the validate, so runAs ran without them and gives no answer: ${lostSets.get(lostOf.get(r.check)[0])}` }));
-    return [...early, ...await sessionHandoffs(kept, run, { s, api, proj }, setFails.length ? [] : sets.files.map((f) => f.file))];
+    return [...early, ...await sessionHandoffs(kept, run, { s, api, proj: { ...proj, root: dir, dirs: ['force-app'] }, branch: proj })];
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
 // A test cannot activate a session-based set (measured). For a persona that names one, a no on an expected grants yes goes to
 // the page; so does each PASS and FAIL of a record, apex or flow case, as the test ran without the set.
-async function sessionHandoffs(rows, checks, { s, api, proj }, carried) {
+// ctx.proj is the project as the validate carried it (branch: the whole one), so any other set is read from the org, as runAs did.
+async function sessionHandoffs(rows, checks, ctx) {
   const { sessionBased } = require('./validity'); // at call time: validity loads the browser helpers
-  const ctx = { s, api, proj };
+  const { s, api, proj } = ctx;
   const byId = new Map(checks.map((c) => [c.id, c]));
   const memo = new Map();
-  // What the test ran with: the branch's file only if the validate carried it. A grants no reads the file, as sessionGrant does.
   const sessionOf = (c) => {
-    const carries = (f) => c.kind === 'grants' || carried.includes(path.relative(proj.root, f));
-    const k = [c.kind === 'grants', ...c.persona.permissionSets].join('|');
+    const k = c.persona.permissionSets.join('|');
     if (!memo.has(k)) {
       memo.set(k, (async () => {
         const out = [];
         for (const full of c.persona.permissionSets) {
-          const f = ownPath(proj, setFile, full) ?? ownPath(proj, groupFile, full);
-          if (f && carries(f) ? sessionFile(readIn(f, 'utf8')) : sessionBased((await queryOf(s, api)(setQuery(full, proj)))[0])) out.push(full);
+          const xml = ownFile(proj, setFile, full) ?? ownFile(proj, groupFile, full);
+          const [row] = xml ? [] : await queryOf(s, api)(setQuery(full, proj));
+          if (!xml && !row) throw new Error(`the org has no permission set or group ${full}`);
+          if (xml ? sessionFile(xml) : sessionBased(row)) out.push(full);
         }
         return out;
       })());
@@ -1948,7 +1949,7 @@ async function sessionGrant(c, verb, ctx) {
     if (!c.field) { const g = await objectGrant(c, ctx, sobject, verb, {}); return g.ok ? g.session : undefined; }
     // A field verb also needs the object verb under runAs: either side resting on a session-based set can be why it said no.
     const o = await objectGrant(c, ctx, sobject, verb, {});
-    const g = await fieldLevel(c, ctx, describeField(d, c.field), branchField(ctx.proj, c.object, c.field), sobject, verb);
+    const g = await fieldLevel(c, ctx, describeField(d, c.field), branchField(ctx.branch, c.object, c.field), sobject, verb);
     return o.ok && g.fls ? [...new Set([...(o.session ?? []), ...(g.session ?? [])])] : undefined;
   } catch (e) {
     if (e.code !== 'NO_ROWS') throw e;
