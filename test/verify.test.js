@@ -4720,9 +4720,10 @@ test('a FlexiPage, a layout or a class key the check does not read covers nothin
 });
 
 const SET_CP = (name, enabled = true) => `<PermissionSet><customPermissions><enabled>${enabled}</enabled><name>${name}</name></customPermissions></PermissionSet>`;
+// o.std: whether any set holds the standard permission asked; org's allData answers for View and Modify All Data.
 const govApi = (o) => {
   const call = o.api.call;
-  o.api.call = async (s, q) => (/FROM CustomPermission/.test(decodeURIComponent(q)) ? (o.asked.push(decodeURIComponent(q).split('q=')[1]), { records: [{ Id: '01qCP' }] }) : /FROM PermissionSet WHERE Id IN .*Permissions\w+ = true/.test(decodeURIComponent(q)) ? { records: o.std ? [{ Id: '0PS' }] : [] } : call(s, q));
+  o.api.call = async (s, q) => (/FROM CustomPermission/.test(decodeURIComponent(q)) ? (o.asked.push(decodeURIComponent(q).split('q=')[1]), { records: [{ Id: '01qCP' }] }) : /FROM PermissionSet WHERE Id IN .*Permissions\w+ = true/.test(decodeURIComponent(q)) && (o.std || !/AllData = true/.test(decodeURIComponent(q))) ? { records: o.std ? [{ Id: '0PS' }] : [] } : call(s, q));
   return o.api;
 };
 const gov = (p, o = org({ grantedBy: [] }), extra = [], more = {}) => run(['verify', '--org', 'x', '--checks', p.file, ...extra], { api: govApi(o), soap: o.soap, sf: async () => assert.fail('a visibility check runs no sf'), ...more });
@@ -5539,10 +5540,15 @@ test('componentVisible: a branch set row that denies read decides an object the 
   assert.match(r.out[0], /^FAIL t high .*persona cannot read SfUiGate__c/, r.out.join('\n'));
 });
 
-test('componentVisible: a profile with View All Data or Modify All Data is not hidden from a new object by a set row that denies read', { timeout: 30_000 }, async (t) => {
+test('componentVisible: View All Data or Modify All Data reads the object, whatever its rows say, as for a grants check', { timeout: 30_000 }, async (t) => {
   for (const allData of ['view', 'modify']) {
     const r = await gov(newObject(t, 'System Administrator'), org({ objectReadable: false, objectRows: false, allData }));
-    assert.match(r.out[0], /^NEEDS BROWSER t high /, `${allData}: ${r.out.join('\n')}`);
+    assert.match(r.out[0], /^PASS t high /, `${allData}: ${r.out.join('\n')}`);
+    // An object that the persona's sets hold no row for, and a session-based set that holds the permission.
+    const c = gateCheck('v', { persona: NAMED });
+    const none = { objectReadable: false, describe: GATE_FIELDS, allData };
+    assert.match((await flsRun(t, c, org(none))).out[0], /^PASS v high /, allData);
+    assert.match((await flsRun(t, c, org({ ...none, sessionSets: ['SfUi_Probe'], allDataIds: ['0PSnamed'] }))).out[0], /^NEEDS BROWSER v high session-based source: /, allData);
   }
 });
 

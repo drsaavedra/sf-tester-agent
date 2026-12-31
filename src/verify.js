@@ -1184,7 +1184,7 @@ async function groupGrant(members, mutes, fileGrants, orgGrants) {
 
 // A profile's own PermissionSet rows: one query per profile and run, shared by every check.
 const profilesSeen = new WeakMap();
-const profileRows = (name, proj, rest) => perRun(profilesSeen, proj, name.toLowerCase(), () => rest(`SELECT Id, PermissionsViewAllData, PermissionsModifyAllData FROM PermissionSet WHERE Profile.Name = '${sq(name)}'`));
+const profileRows = (name, proj, rest) => perRun(profilesSeen, proj, name.toLowerCase(), () => rest(`SELECT Id FROM PermissionSet WHERE Profile.Name = '${sq(name)}'`));
 
 // Which of the grants that each give one access decides it, asked in turn: the first that holds outside a session, else the
 // session-based ones that grant it, all named in session as any one of them is enough; else the first no.
@@ -1209,7 +1209,6 @@ async function personaGrants(c, { rest, proj, fileGrants: readFile, orgGrants })
   const fileGrants = (...a) => { branch = true; return readFile(...a); };
   const ids = [];
   const orgSets = [];
-  let allData = false;
   // A file's grant is kept, not returned, until every name resolves: a misspelt set must not pass behind it.
   const kept = [];
   const keep = (from, name, sess) => kept.push({ ok: true, from, branch: true, ...(sess && { session: [name] }) });
@@ -1218,7 +1217,6 @@ async function personaGrants(c, { rest, proj, fileGrants: readFile, orgGrants })
   // The profile first: a misspelt one must not pass behind a branch set's grant.
   const profileSets = await profileRows(c.persona.profile, proj, rest);
   ids.push(...profileSets.map((r) => r.Id));
-  allData = profileSets.some((r) => r.PermissionsViewAllData || r.PermissionsModifyAllData);
   if (!ids.length) throw new Error(`no profile ${c.persona.profile} in the org`);
   for (const full of c.persona.permissionSets) {
     const [p, name] = splitNs(full);
@@ -1267,7 +1265,7 @@ async function personaGrants(c, { rest, proj, fileGrants: readFile, orgGrants })
   const inOrg = async (xs, session) => {
     // first: only the first reason is read here, so a hook may skip asking for the others.
     const g = why(await orgGrants(xs, false, true))[0];
-    return { ok: Boolean(g), from: g && g !== true ? `org, ${g}` : 'org', allData, branch: branch && !g, session };
+    return { ok: Boolean(g), from: g && g !== true ? `org, ${g}` : 'org', branch: branch && !g, session };
   };
   return decide(...kept.map((k) => () => k), () => inOrg(ids), ...sessionSets.map(([id, name]) => () => inOrg([id], [name])));
 }
@@ -1682,15 +1680,15 @@ async function readAccess(c, rules, ctx, describe) {
   let defs;
   // In a namespaced org the describe holds the prefixed name, which ObjectPermissions and FieldPermissions queries need.
   const sobject = describe?.name ?? c.object;
-  const got = await objectVerb(c, ctx, sobject, 'read');
+  const got = await objectHeld(c, ctx, sobject, 'read');
   const object = got.ok;
   // rests: the session-based sources each read rests on, if any.
-  const rests = { object: await restsOn(got, () => allData(c, ctx, 'read')), fields: {} };
+  const rests = { object: got.session, fields: {} };
   if (!object) {
     // An object no set holds a row for (Task, Event, User) has no object permission to read: not decided, never hidden.
-    // A branch-defined object's set row decides it, unless the profile reads every object (View or Modify All Data).
+    // Unlike objectGrant, a branch set's row decides only an object that the branch defines.
     const inBranch = got.inFile && [c.object, ownName(proj.namespace, c.object, { object: true })].some((n) => resolveCI(proj, objectFile(n)));
-    if (inBranch ? got.allData : !(await rest(`SELECT Id FROM ObjectPermissions WHERE SobjectType = '${sq(sobject)}' LIMIT 1`)).length) return { object: 'unknown', fields, none: [], rests };
+    if (!inBranch && !(await rest(`SELECT Id FROM ObjectPermissions WHERE SobjectType = '${sq(sobject)}' LIMIT 1`)).length) return { object: 'unknown', fields, none: [], rests };
     return { object, fields, none: [], rests };
   }
   for (const name of [...new Set([c.field, ...read].filter(Boolean))]) {
@@ -1992,10 +1990,11 @@ async function objectVerb(c, ctx, sobject, verb) {
   return { ...got, inFile };
 }
 // One verb on one object: its rows, then Modify or View All Data.
+const objectHeld = (c, ctx, sobject, verb) => decide(() => objectVerb(c, ctx, sobject, verb), () => allData(c, ctx, verb));
 // An object no org set holds a row for (Task, Event) has none to read: an ERROR. memo keeps that row query across verbs.
 async function objectGrant(c, ctx, sobject, verb, memo) {
   const rest = queryOf(ctx.s, ctx.api);
-  const got = await decide(() => objectVerb(c, ctx, sobject, verb), () => allData(c, ctx, verb));
+  const got = await objectHeld(c, ctx, sobject, verb);
   // memo.rows holds the query, so verbs run together share it.
   if (!got.ok && !got.inFile && !(await (memo.rows ??= rest(`SELECT Id FROM ObjectPermissions WHERE SobjectType = '${sq(sobject)}' LIMIT 1`).then((r) => r.length > 0)))) {
     throw Object.assign(new Error(`no permission set in the org holds a row for ${c.object}, so permission rows do not decide its access: no answer`), { code: 'NO_ROWS' });

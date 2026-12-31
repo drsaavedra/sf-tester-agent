@@ -739,11 +739,8 @@ keep such a check in a check file.
   states and nine targets, and prints `checked 270, matched 270, unknown 0`; it fails if any cell is UNKNOWN. So an administrator with no FLS on the field loses the action. A rule of any other kind (a tab or section holding
   a field or an action) that reads such a field gives `UNKNOWN`, as it was not measured. A field that is in no describe and
   not in the org's custom field list, a `{!Record.a.b}` path across objects, or an object that no permission set holds a row
-  for (Task, Event, User) is not decided and gives `UNKNOWN`. Modify All Data and View All Data are read in two
-  cases. First, a branch set row for an object that the branch defines grants no read: when the profile holds one of the
-  two, the object is not decided and gives `UNKNOWN`. Second, only a session-based set or group gives the read of the
-  object: the check then looks for the two in the profile, the sets and the groups, because a source that is not
-  session-based also gives that read. In all other cases they are not read.
+  for (Task, Event, User) is not decided and gives `UNKNOWN`. Modify All Data or View All Data, from the profile, a set or a
+  group, gives the read of each object, as for a `pageRequired` check, also when no row gives it.
   The `app` is required (a check without it is `BAD_CHECK`). The
   persona's record page in that app is resolved from the persona's Profile as the org names it, for the `recordType` the
   check names; an object with active record types needs one named, and a record type the object lacks is an ERROR, an inactive one is an ERROR, and `Master` is always valid. When the page is not the named `flexiPage`, the check is an
