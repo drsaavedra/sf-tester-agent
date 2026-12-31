@@ -218,6 +218,13 @@ const argsAt = (code, open) => { let d = 0; for (let i = open; i < code.length; 
 const enclosingCall = (code, at) => { let d = 0; let arg = 0; for (let i = at - 1; i >= 0; i--) { const c = code[i]; if (')]'.includes(c)) d++; else if ('(['.includes(c) && d-- === 0) return [code.slice(Math.max(0, i - 60), i), arg]; else if (!d && c === ',') arg++; else if (!d && ';{}'.includes(c)) return ['', 0]; } return ['', 0]; };
 // 'queueable' or 'scheduled' when at is the job argument: the first of enqueueJob, executeBatch and scheduleBatch, the third of schedule.
 const jobAt = (code, at) => { const [callee, arg] = enclosingCall(code, at); return arg === 0 && /\b(?:System\s*\.\s*enqueueJob|Database\s*\.\s*executeBatch)\s*$/i.test(callee) ? 'queueable' : arg === 2 && /\bSystem\s*\.\s*schedule\s*$/i.test(callee) || arg === 0 && /\bSystem\s*\.\s*scheduleBatch\s*$/i.test(callee) ? 'scheduled' : null; };
+// Whether code gives another class what stands at [at, end): an argument itself, or a variable set to it that is one.
+// Apex's own classes run no handler method. ponytail: one in a { list } or set in a field is not seen.
+const argument = (code, at, end) => { const callee = enclosingCall(code, at)[0].match(/(?:(\w+)\s*\.\s*)?(\w+)\s*$/); return !!callee && /^\s*[,)]/.test(code.slice(end)) && !NOT_CALLS.has(callee[2].toLowerCase()) && !STANDARD.has(callee[1]?.toLowerCase()); };
+const handedOver = (code, at, end) => {
+  const v = code.slice(0, at).match(/(\w+)\s*=\s*$/)?.[1];
+  return argument(code, at, end) || (!!v && [...code.slice(end).matchAll(new RegExp(`(?<![\\w.])${v}\\b`, 'gi'))].some((u) => argument(code, end + u.index, end + u.index + v.length)));
+};
 // A callout on the path to at: an Http call earlier in its method (a trigger body is one method), in a method of this class
 // it calls first, or before a call to it; a write in an @future(callout=true) method, or in an AllowsCallouts job's
 // execute, start or finish closure. An @future callee runs later. ponytail: one class only, inner classes read as methods.
@@ -466,8 +473,12 @@ function withBases(k, bases) {
   const ranges = methodsOf(code, k.name).ranges.filter((r) => r.open >= own);
   const loose = ranges.reduceRight((s, r) => s.slice(0, Math.max(own, r.head)) + s.slice(r.close), code);
   const job = /^[^{]*\b(?:Queueable|Batchable|Schedulable)\b/i.test(code) ? ['execute', 'start', 'finish'] : [];
+  // The methods another class can call on the object; an overridden one has its __up name here.
+  const open = ranges.filter((r) => { const h = code.slice(r.head, r.open); return /\b(?:public|global)\b/i.test(h) && !/\bstatic\b/i.test(h) && !/__up\d+$/.test(r.name); }).map((r) => r.name);
+  const made = new RegExp(`\\bnew\\s+${k.name}\\s*\\(|(?<![\\w.])${k.name}\\s*\\.\\s*class\\b`, 'gi');
+  const given = (body) => [...body.matchAll(made)].some((m) => { const end = m.index + m[0].length; return handedOver(body, m.index, m[0].endsWith('(') ? end + argsAt(body, end - 1).length + 1 : end); });
   // The methods of the bases that can run when body calls the class: a helper that nothing calls writes nothing.
-  const live = (body) => { const ns = new Set([k.name.toLowerCase(), ...job, ...called(body), ...called(loose)]); for (const n of ns) for (const r of ranges) if (r.name === n) for (const x of called(code.slice(r.open, r.close))) ns.add(x); return ns; };
+  const live = (body) => { const ns = new Set([k.name.toLowerCase(), ...job, ...called(body), ...called(loose), ...(given(body) ? open : [])]); for (const n of ns) for (const r of ranges) if (r.name === n) for (const x of called(code.slice(r.open, r.close))) ns.add(x); return ns; };
   return { code, parts, live };
 }
 
@@ -674,6 +685,11 @@ function apexFacts(code, classes, own = null, object = null, part = null) {
     const end = m.index + m[0].length;
     const chained = !!m[3] && !!method || /^\s*\.\s*\w+\s*\(/.test(code.slice(end + argsAt(code, end - 1).length + 1));
     calls.push({ cls: c.name, method, at: m.index, async: job || (future ? 'future' : null), ...(chained ? { chained } : {}) });
+  }
+  // Disp.run(X.class): the dispatcher makes the X, so it is read as new X().
+  for (const m of code.matchAll(/(?<![\w.])(\w+)\s*\.\s*class\b/gi)) {
+    const c = classes.get(m[1].toLowerCase());
+    if (c && handedOver(code, m.index, m.index + m[0].length)) calls.push({ cls: c.name, method: null, at: m.index, async: null });
   }
   // A class's write or DML belongs to the method it is in: a caller's entry carries only its method's closure.
   for (const x of [...writes, ...dml, ...unread]) { const r = methodAt(x.at); if (r) x.in = r.name; }

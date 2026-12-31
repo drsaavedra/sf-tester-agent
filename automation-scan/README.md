@@ -156,11 +156,18 @@ These limits come from how the scan reads the metadata.
   as a class outside the project, so the scan then names fewer writers.
 - **Base classes in the project.** The scan reads the writes and the DML of a class in the project that a handler
   extends, on all levels. It gives them to the handler.
-  - It reads a base method only when the trigger, the handler or a base method calls it.
+  - It reads a base method only when the trigger, the handler or a base method calls it, or when the trigger gives the
+    handler to a dispatcher.
+  - A trigger can give a handler to a dispatcher as an object (`Disp.run(new H())`), as a variable, or as a type
+    (`Disp.run(H.class)`). The scan then reads each public method of the base classes that the handler does not
+    override. It does not know which of these methods the dispatcher calls, so it can name a handler that does not
+    write.
   - When the handler overrides a base method, the scan reads the base method only if `super` calls it.
   - The scan does not read a class that a base class calls, and does not read the base class of an inner class. A DML
-    in a base class on a variable that the scan cannot type is also not read. These three give no blind spot, so the
-    scan can name an earlier writer as sure.
+    in a base class on a variable that the scan cannot type is also not read.
+  - The scan does not see that a dispatcher gets a handler in a list (`new List<Base>{ new H() }`) or through a field.
+    It also does not read the type of an inner class (`Outer.Inner.class`).
+  - The limits in the last two items give no blind spot, so the scan can name an earlier writer as sure.
 - **XML comments.** The scan ignores a part of a metadata file that is in an XML comment.
 - **Record Ids.** A flow entry condition or a validation rule can compare the 15 character form and the 18 character
   form of one record Id. The Salesforce documentation does not say if they are equal, so the result is `UNKNOWN`. Two

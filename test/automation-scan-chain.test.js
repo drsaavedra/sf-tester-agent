@@ -1681,3 +1681,33 @@ test('a base class and the class that extends it keep their own names, guards an
   assert.equal(run('H.start();', { H: 'public class H extends Base { public static void start() { again(); } static void again() { } }', Base: `public virtual class Base { ${st} }` }), F, 'a static of the base that nothing calls');
   assert.equal(run('H.start();', { H: 'public class H extends Mid { public static void start() { go(); } }', Mid: 'public virtual class Mid extends Base { protected static void go() { Base.set(Trigger.new); } }', Base: `public virtual class Base { ${st} }` }), H, 'a static called by the name of its class');
 });
+
+test('a handler given to a dispatcher runs each public base method that it does not override', (t) => {
+  const run = afterFlow(t);
+  const Disp = 'public class Disp { public static void run(Base b) { b.go(); } }';
+  const files = (inBase, inH = '') => ({ Disp, H: `public class H extends Base { ${inH} }`, Base: `public virtual class Base { ${inBase} }` });
+  const go = `public virtual void go() { ${SETS} }`;
+  for (const body of ['Disp.run(new H());', 'Disp.run((Base) new H());', 'H x = new H(); Disp.run(x);', 'Base x; x = new H(); Disp.run(1, X);', 'all.add(new H()); Disp.run(all);']) {
+    assert.equal(run(body, files(go)), H, body);
+    assert.equal(run(body, files(go, 'public override void go() { }')), F, `overridden: ${body}`);
+  }
+  assert.equal(run('Disp.run(new H());', files(`public void go() { stamp(); } protected void stamp() { ${SETS} }`)), H, 'a helper that a public method calls');
+  assert.equal(run('Disp.run(new H());', files(`public void go() { } protected void stamp() { ${SETS} }`)), F, 'a helper that the dispatcher cannot call');
+  assert.equal(run('Disp.run(new H());', files(`public void go() { } public static void set() { ${SETS} }`)), F, 'a static is no method of the object');
+  // An object that no other class of the project gets runs only what the trigger calls on it.
+  const idle = files(`${go} public void idle() { }`);
+  for (const body of ['new H().idle();', '((H) new H()).idle();', 'H x = new H(); x.idle();', 'H x = new H(); Disp.run(x.size);', 'if (null != new H()) { }', 'Disp.run(new H().size());', 'H x = new H(); Disp.run(y.x);', 'new H().idle(); Disp.run(Other.H.class);', 'System.debug(new H());', 'H x = new H(); System.debug(x);']) assert.equal(run(body, idle), F, body);
+});
+
+test('a handler that a trigger gives to a dispatcher by its type is read as one that the trigger makes', (t) => {
+  const run = afterFlow(t);
+  const Disp = 'public class Disp { public static void run(Type t) { ((Base) t.newInstance()).go(); } }';
+  const Base = 'public virtual class Base { public virtual void go() { } }';
+  const h = (body) => ({ Disp, Base, H: `public class H extends Base { public override void go() { ${body} } }` });
+  for (const body of ['Disp.run(H.class);', 'Disp.run(h . CLASS);', 'Type t = H.class; Disp.run(t);']) {
+    assert.equal(run(body, h(SETS)), H, body);
+    assert.equal(run(body, h('Integer i = 1;')), F, `writes nothing: ${body}`);
+  }
+  assert.equal(run('Disp.run(H.class);', { Disp, H: 'public class H extends Base { }', Base: Base.replace('{ } }', `{ ${SETS} } }`) }), H, 'the write is in the base');
+  for (const body of ['Disp.run(H.class.getName());', 'System.debug(H.class);', 'Type t = H.class;', 'Disp.run(Other.class);', 'Disp.run(Other.H.class);']) assert.equal(run(body, h(SETS)), F, body);
+});
