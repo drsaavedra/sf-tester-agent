@@ -1027,8 +1027,8 @@ const ownPath = (proj, rel, full, opt) => {
   return resolveCI(proj, rel(full)) ?? (own !== full ? resolveCI(proj, rel(own)) : null);
 };
 const ownFile = (proj, rel, full, opt) => { const f = ownPath(proj, rel, full, opt); return f ? readIn(f, 'utf8') : null; };
-// The PermissionSetAssignment rows of a user's active session-based sets, as a WHERE clause.
-const assignedSession = (user) => `AssigneeId = '${sq(user)}' AND IsActive = true AND PermissionSet.HasActivationRequired = true`;
+// The Ids of a user's active sets, as a subquery; more is a further AND.
+const activeSets = (user, more = '') => `(SELECT PermissionSetId FROM PermissionSetAssignment WHERE AssigneeId = '${sq(user)}' AND IsActive = true${more})`;
 // The profile, the app and each page a check reads, once a run.
 const pageReads = new WeakMap();
 const flexiPageOf = (c, proj, q) => perRun(pageReads, proj, `page ${c.flexiPage.toLowerCase()}`, () => readFlexiPage(c, proj, q));
@@ -2046,7 +2046,8 @@ async function userObjectRead(checks, ctx) {
       if (!uea) return { ...row, status: 'error', error: `UserEntityAccess has no row for ${ctx.self} on ${c.object}, so it gives no answer` };
       if (uea.IsReadable) return { ...row, status: 'pass', evidence: 'verified', detail: "the user's UserEntityAccess row" };
       // The row leaves out a session-based set until a session activates it: one assigned that grants read makes a false row no answer.
-      const sess = (await rest(`SELECT Parent.Name, Parent.NamespacePrefix FROM ${objectFrom(d.name, 'read')} AND ParentId IN (SELECT PermissionSetId FROM PermissionSetAssignment WHERE ${assignedSession(ctx.self)})`)).map((r) => memberName(r.Parent));
+      const { PARENT_FIELDS, parentName, sessionBased } = require('./validity');
+      const sess = (await rest(`SELECT ${PARENT_FIELDS} FROM ${objectFrom(d.name, 'read')} AND ParentId IN ${activeSets(ctx.self)}`)).filter((r) => sessionBased(r.Parent)).map(parentName);
       if (sess.length) return { ...row, status: 'handoff', error: `UserEntityAccess says ${ctx.self} cannot read ${c.object}, but it holds the session-based ${sess.join(', ')}, which grants read only in a session that activates it; ${noFlow(sess)}` };
       return { ...row, status: 'fail', evidence: 'verified', error: `${whoOf(c)} cannot read ${c.object}; ${await grantedBy(ctx, () => false, objectFrom(d.name, 'read'), 'Parent.')}` };
     } catch (e) {
@@ -2403,9 +2404,9 @@ async function ruleOpen(c, ctx, { rest, sobject, user, yes }) {
   if (restrict && !restrict.length) return { verbs: [], note: `${scoping.join(', ')}, which scopes default views and restricts no access` };
   const which = restrict ? [...restrict.map((r) => `restriction rule ${r.DeveloperName}`), ...scoping].join(', ') : `restriction rules not read (${rules.unread}): can apply`;
   // A session-based set or group not activated grants nothing; its own set says so (measured, sfui-pool-2).
-  const sets = `SELECT PermissionSetId FROM PermissionSetAssignment WHERE AssigneeId = '${sq(user)}' AND IsActive = true AND PermissionSet.HasActivationRequired = false`;
-  const [sys, obj] = await Promise.all([rest(`SELECT PermissionsViewAllData, PermissionsModifyAllData FROM PermissionSet WHERE Id IN (${sets})`),
-    rest(`SELECT PermissionsViewAllRecords, PermissionsModifyAllRecords FROM ObjectPermissions WHERE SobjectType = '${sq(sobject)}' AND ParentId IN (${sets})`)]);
+  const sets = activeSets(user, ` AND ${require('./validity').NOT_SESSION}`);
+  const [sys, obj] = await Promise.all([rest(`SELECT PermissionsViewAllData, PermissionsModifyAllData FROM PermissionSet WHERE Id IN ${sets}`),
+    rest(`SELECT PermissionsViewAllRecords, PermissionsModifyAllRecords FROM ObjectPermissions WHERE SobjectType = '${sq(sobject)}' AND ParentId IN ${sets}`)]);
   const all = (verb) => allDataFor(verb).some((p) => sys.some((r) => r[`Permissions${p}`]));
   const modify = all('edit') || obj.some((r) => r.PermissionsModifyAllRecords);
   const view = modify || all('read') || obj.some((r) => r.PermissionsViewAllRecords);

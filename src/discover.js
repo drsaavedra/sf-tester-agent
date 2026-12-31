@@ -252,23 +252,22 @@ async function contextOf(s, objectApiName, { users = [], fields } = {}) {
   let ruled;
   const anyRow = () => (ruled ??= q(`SELECT Id FROM ObjectPermissions WHERE SobjectType = '${obj}' LIMIT 1`).then((rows) => rows.length > 0));
   // The set each row is from, and whether a session must activate it (its assignment is active before that).
-  const FROM_SET = 'Parent.HasActivationRequired, Parent.Name, Parent.NamespacePrefix, Parent.PermissionSetGroup.DeveloperName, Parent.PermissionSetGroup.NamespacePrefix';
-  const bySession = (r) => r.Parent?.HasActivationRequired === true;
+  const { PARENT_FIELDS, parentName, sessionBased } = require('./validity');
+  const bySession = (r) => sessionBased(r.Parent);
   for (const user of users) {
     const id = await userId(s, user);
-    const held = `ParentId IN (SELECT PermissionSetId FROM PermissionSetAssignment WHERE AssigneeId = '${id}')`;
-    const assigned = `Id IN (SELECT PermissionSetId FROM PermissionSetAssignment WHERE AssigneeId = '${id}')`;
+    const assigned = `IN (SELECT PermissionSetId FROM PermissionSetAssignment WHERE AssigneeId = '${id}' AND IsActive = true)`;
     const [allFieldRows, allObjectRows, system] = await Promise.all([
-      q(`SELECT Field, PermissionsRead, PermissionsEdit, ${FROM_SET} FROM FieldPermissions WHERE SobjectType = '${obj}' AND ${held}`),
-      q(`SELECT PermissionsCreate, PermissionsRead, PermissionsEdit, PermissionsDelete, ${FROM_SET} FROM ObjectPermissions WHERE SobjectType = '${obj}' AND ${held}`),
+      q(`SELECT Field, PermissionsRead, PermissionsEdit, ${PARENT_FIELDS} FROM FieldPermissions WHERE SobjectType = '${obj}' AND ParentId ${assigned}`),
+      q(`SELECT PermissionsCreate, PermissionsRead, PermissionsEdit, PermissionsDelete, ${PARENT_FIELDS} FROM ObjectPermissions WHERE SobjectType = '${obj}' AND ParentId ${assigned}`),
       // Its own query: a user with View All Data can have no object row that would carry it.
-      q(`SELECT PermissionsViewAllData, PermissionsModifyAllData, ${FROM_SET.replaceAll('Parent.', '')} FROM PermissionSet WHERE (PermissionsViewAllData = true OR PermissionsModifyAllData = true) AND ${assigned}`),
+      q(`SELECT PermissionsViewAllData, PermissionsModifyAllData, ${PARENT_FIELDS.replaceAll('Parent.', '')} FROM PermissionSet WHERE (PermissionsViewAllData = true OR PermissionsModifyAllData = true) AND Id ${assigned}`),
     ]);
     // View All Data and Modify All Data as object rows with the verbs they give, by verify's own rule.
     const { allDataFor } = require('./verify');
     const systemRows = system.map((r) => ({ Parent: r, ...Object.fromEntries(['Create', 'Read', 'Edit', 'Delete'].map((v) => [`Permissions${v}`, allDataFor(v.toLowerCase()).some((p) => r[`Permissions${p}`])])) }));
     const [fieldRows, objectRows] = [allFieldRows, [...allObjectRows, ...systemRows]].map((rows) => rows.filter((r) => !bySession(r)));
-    const session = [...new Set([...allObjectRows, ...systemRows, ...allFieldRows].filter(bySession).map(({ Parent: p }) => require('./validity').permName({ PermissionSet: p, PermissionSetGroup: p.PermissionSetGroup })))];
+    const session = [...new Set([...allObjectRows, ...systemRows, ...allFieldRows].filter(bySession).map(parentName))];
     allFieldRows.forEach((r) => rowsHeld.add(r.Field));
     const any = (rows, key) => rows.some((r) => r[key]);
     const decided = allObjectRows.length > 0 || await anyRow();

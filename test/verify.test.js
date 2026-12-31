@@ -771,8 +771,8 @@ function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size
   const call = async (s, p) => {
     const q = decodeURIComponent(p.split('q=')[1] || '');
     asked.push(p.startsWith('/sobjects') ? p : q);
-    // sessionReads: the session-based sets assigned to the user that grant read on the object.
-    if (/FROM ObjectPermissions .*HasActivationRequired = true\)$/.test(q)) return { records: sessionReads.map((Name) => ({ Parent: { Name, NamespacePrefix: null } })) };
+    // sessionReads: the sets assigned to the user that grant read on the object, as Parent rows, or by name for a session-based one.
+    if (/^SELECT Parent\.Type.* FROM ObjectPermissions .*AND IsActive = true\)$/.test(q)) return { records: sessionReads.map((n) => ({ Parent: n.Name ? n : { Name: n, NamespacePrefix: null, Type: 'Session', HasActivationRequired: true, PermissionSetGroup: null } })) };
     // recordAccess: matched records of SfUiPrivate__c; users as [Id, set names] of the profile; access the UserRecordAccess rows in turn, the last kept.
     if (/FROM UserRecordAccess/.test(q)) return { records: access.length > 1 ? [access.shift()] : access };
     // rules: the active RestrictionRule rows (Tooling), or 'fail' for a refused read; bypass: the user's own columns
@@ -2630,6 +2630,12 @@ test('sf_preflight reads an object for its real user from UserEntityAccess: true
   const [sess] = await go(computedOrg(org({ grantors: ['Typed_One'], sessionReads: ['Sess_Read'] }), { uea: { '005U': [0, 1, 1, 1] } }));
   assert.equal(sess.status, 'handoff', JSON.stringify(sess));
   assert.match(sess.error, /^UserEntityAccess says 005U cannot read SfUiProbe__c, but it holds the session-based Sess_Read, which grants read only in a session that activates it; sf_login_as runs no login flow/, sess.error);
+  // Either column says session-based, a group has the group's name, and a regular set beside them is not named.
+  const held = [{ Name: 'X0P1', NamespacePrefix: null, Type: 'Session', HasActivationRequired: false, PermissionSetGroup: { DeveloperName: 'Night_Shift', NamespacePrefix: 'ns' } }, { Name: 'Plain', NamespacePrefix: null, Type: 'Regular', HasActivationRequired: false, PermissionSetGroup: null }];
+  const [named] = await go(computedOrg(org({ sessionReads: held }), { uea: { '005U': [0, 1, 1, 1] } }));
+  assert.match(named.error, /but it holds the session-based ns__Night_Shift, which grants read only/, named.error);
+  const [plain] = await go(computedOrg(org({ sessionReads: held.slice(1) }), { uea: { '005U': [0, 1, 1, 1] } }));
+  assert.equal(plain.status, 'fail', 'control: no session-based one');
   // A false row is no access; no row is no answer, never a FAIL.
   const [none] = await go(computedOrg(org(), { uea: {} }));
   assert.deepEqual([none.status, none.error], ['error', 'UserEntityAccess has no row for 005U on SfUiProbe__c, so it gives no answer']);
@@ -3585,7 +3591,7 @@ test('recordAccess: a yes under an active restriction rule on the object is NEED
   await gora(p, o2);
   const bySets = o2.asked.filter((x) => /IN \(SELECT PermissionSetId FROM PermissionSetAssignment WHERE AssigneeId = '005A'/.test(x));
   assert.equal(bySets.length, 2, o2.asked.join('\n'));
-  assert.ok(bySets.every((x) => x.includes("AssigneeId = '005A' AND IsActive = true AND PermissionSet.HasActivationRequired = false)")), bySets.join('\n'));
+  assert.ok(bySets.every((x) => x.includes("AssigneeId = '005A' AND IsActive = true AND PermissionSet.Type != 'Session' AND PermissionSet.HasActivationRequired = false)")), bySets.join('\n'));
   const edit = project(t, [ra('ra', { read: true, edit: true })]);
   const viewOnly = await gora(edit, org({ access: [URA(true, true)], rules: [RRULE('SfUiPrivate__c')], bypass: ['ViewAllRecords'] }));
   assert.match(viewOnly.out[0], /^NEEDS BROWSER ra .* edit true in UserRecordAccess.*the user bypasses it for read \(View All\)/, 'View All does not bypass an edit');

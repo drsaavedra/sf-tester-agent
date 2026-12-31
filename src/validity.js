@@ -32,7 +32,8 @@ const metadata = (s, ...what) => discover.metadataOf({ ...s, apiVersion: api.PIN
 const sessionBased = (set) => set?.Type === 'Session' || set?.HasActivationRequired === true;
 // A profile's own set, an expired assignment and a session-based set or group that nobody activated are not part of what a user sees.
 const ACTIVE_SETS = 'IsActive = true AND PermissionSet.IsOwnedByProfile = false';
-const PERM_SETS = `${ACTIVE_SETS} AND PermissionSet.Type != 'Session' AND PermissionSet.HasActivationRequired = false`;
+const NOT_SESSION = "PermissionSet.Type != 'Session' AND PermissionSet.HasActivationRequired = false"; // sessionBased's no, for SOQL
+const PERM_SETS = `${ACTIVE_SETS} AND ${NOT_SESSION}`;
 const SET_FIELDS = 'PermissionSetId, PermissionSet.Type, PermissionSet.HasActivationRequired, PermissionSet.Name, PermissionSet.NamespacePrefix, PermissionSetGroup.DeveloperName, PermissionSetGroup.NamespacePrefix';
 // A group is named by the group: its row in PermissionSet may be named per org.
 const permName = ({ PermissionSet: set, PermissionSetGroup: group }) => {
@@ -40,6 +41,9 @@ const permName = ({ PermissionSet: set, PermissionSetGroup: group }) => {
   const name = group ? group.DeveloperName : set.Name;
   return ns ? `${ns}__${name}` : name;
 };
+// The set a permission row is from (its Parent): the columns sessionBased and its name read, and the name.
+const PARENT_FIELDS = ['Type', 'HasActivationRequired', 'Name', 'NamespacePrefix', 'PermissionSetGroup.DeveloperName', 'PermissionSetGroup.NamespacePrefix'].map((f) => `Parent.${f}`).join(', ');
+const parentName = ({ Parent: p }) => permName({ PermissionSet: p, PermissionSetGroup: p.PermissionSetGroup });
 
 // A call whose blip is tried once more after RETRY_MS, unless the deadline passed by then or signal stopped it. When that
 // signal is a time limit (AbortSignal.timeout), the first error is thrown: it says what the org answered.
@@ -367,4 +371,4 @@ async function profileSet(s, profile, unchecked, deadline) {
   return {};
 }
 
-module.exports = { id15, sessionBased, SET_FIELDS, PERM_SETS, read, readParts, changed, check, guarded, shape, hash, personaOf, setsOf, actsAs, personaKey, userFor, permName, queryAs, queryPaged, permSetHashes, PROFILE, transient, refused, retryOnce, formNote };
+module.exports = { id15, sessionBased, NOT_SESSION, SET_FIELDS, PERM_SETS, PARENT_FIELDS, parentName, read, readParts, changed, check, guarded, shape, hash, personaOf, setsOf, actsAs, personaKey, userFor, permName, queryAs, queryPaged, permSetHashes, PROFILE, transient, refused, retryOnce, formNote };

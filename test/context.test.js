@@ -223,11 +223,11 @@ test('objectContext reads a part of a compound field by the row of the compound 
   assert.deepEqual(await read(), want, 'the org lists the parts only');
 });
 
-// No org: a session-based set's assignment is active before any session activates it; only HasActivationRequired tells.
+// No org: a session-based set's assignment is active before any session activates it; either column of the set tells.
 test('objectContext does not count a session-based permission set, and names it', { timeout: 30_000 }, async (t) => {
   const plain = { HasActivationRequired: false, Name: 'Plain', NamespacePrefix: null, PermissionSetGroup: null };
   const sess = { HasActivationRequired: true, Name: 'Sess', NamespacePrefix: 'ns', PermissionSetGroup: null };
-  const group = { HasActivationRequired: true, Name: '0PG1', NamespacePrefix: null, PermissionSetGroup: { DeveloperName: 'Night_Shift', NamespacePrefix: null } };
+  const group = { Type: 'Session', HasActivationRequired: false, Name: '0PG1', NamespacePrefix: null, PermissionSetGroup: { DeveloperName: 'Night_Shift', NamespacePrefix: null } };
   const fields = { Name: { updateable: true }, X__c: { updateable: true } };
   const readOnly = { ...ALL, PermissionsCreate: false, PermissionsEdit: false, PermissionsDelete: false, Parent: plain };
   const X = { Field: 'A__c.X__c', PermissionsRead: true };
@@ -237,7 +237,10 @@ test('objectContext does not count a session-based permission set, and names it'
   assert.deepEqual(got.object, { create: false, read: true, edit: false, delete: false });
   assert.deepEqual(got.fields, { Name: { read: true, edit: false }, X__c: { read: true, edit: false } });
   assert.equal(got.notCounted, 'ns__Sess, Night_Shift: session-based, so each grants only in a session that activates it');
-  for (const from of ['FieldPermissions', 'ObjectPermissions']) assert.ok(asked.some((p) => new RegExp(`Parent\\.HasActivationRequired.* FROM ${from}`).test(p)), from);
+  for (const from of ['FieldPermissions', 'ObjectPermissions']) assert.ok(asked.some((p) => new RegExp(`Parent\\.Type, Parent\\.HasActivationRequired.* FROM ${from}`).test(p)), from);
+  // An assignment that expired gives nothing: each query of what the user holds leaves it out.
+  const held = asked.filter((p) => p.includes('FROM PermissionSetAssignment'));
+  assert.deepEqual(held.map((p) => /AND IsActive = true\)/.test(p)), [true, true, true], held.join('\n'));
   // Control: with plain sets only, all counts and nothing is named.
   stubAccess(t, { fields, own: ['X__c'], objectRows: [readOnly, { ...ALL, Parent: plain }], fieldRows: [{ ...X, PermissionsEdit: true, Parent: plain }] });
   const all = (await discover.objectContext({}, 'A__c', { users: [U] })).access[U];
