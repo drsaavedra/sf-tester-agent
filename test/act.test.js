@@ -3098,16 +3098,20 @@ test('a wait whose reads of the page all time out ends at its time limit, no org
   }
 });
 
-// No org: the second poll's first copy answers after the time limit, so the other one is not read.
+// No org: the second poll's first copy answers after the time limit, so the other two are not read.
 test('a wait whose last poll is cut keeps what the polls before it saw, no org', { timeout: 30_000 }, async () => {
-  const wait = async (whole) => {
+  const shut = { covered: [], checked: 0, drawn: true, clipped: true };
+  const wait = async (whole, last = shut) => { // the first reads answer at once, those after them 200 ms later, with last
     let reads = 0;
-    const evaluate = async () => { if ((reads += 1) > whole) await new Promise((r) => { setTimeout(r, 700); }); return { covered: [], checked: 0, drawn: true, clipped: true }; };
-    const scope = { page: () => ({ context: () => ({}), evaluate: async () => 1 }), ariaSnapshot: async () => '', ...copiesOf({ count: async () => 2, nth: () => ({ evaluate }) }) };
-    return act.waitFor(scope, { text: 'x', timeout: 600 }).then((r) => r.coverUnchecked, (e) => e.code);
+    const evaluate = async () => { if ((reads += 1) <= whole) return shut; await new Promise((r) => { setTimeout(r, 200); }); return last; };
+    const scope = { page: () => ({ context: () => ({}), evaluate: async () => 1 }), ariaSnapshot: async () => '', ...copiesOf({ count: async () => 3, nth: () => ({ evaluate }) }) };
+    return act.waitFor(scope, { text: 'x', timeout: 250 }).then((r) => r.coverUnchecked, (e) => e.code);
   };
-  assert.equal(await wait(2), 'TIMEOUT', 'both copies were hidden on the poll before');
+  assert.equal(await wait(3), 'TIMEOUT', 'every copy was hidden on the poll before, and one still is');
   assert.equal(await wait(0), true, 'control: no poll read them all');
+  // A text hidden on an earlier poll can show by now.
+  assert.equal(await wait(3, null), true, 'the last poll read no copy');
+  assert.equal(await wait(4, { covered: [{ text: 'x', top: { tag: 'div' } }], checked: 1 }), true, 'it read one hidden, and one drawn under a layer');
 });
 
 // No org: one read of the text that a busy page answers too late is asked again, on the same poll.

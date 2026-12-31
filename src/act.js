@@ -1090,7 +1090,8 @@ async function waitFor(scope, { text, gone = false, exact = false, any, timeout 
       if (r.covered.length < r.checked || !r.checked) { covers.delete(index); if (r.said) found.set(index, foundIn(r.said, words)); return true; }
       list = list.concat(r.covered);
     }
-    if (cut) { if (!covers.has(index)) unread.add(index); } // an earlier complete poll's covers stand
+    // An earlier complete poll's covers stand; its hidden copies only beside one that this poll read as hidden, and none as covered.
+    if (cut) { if (!covers.has(index) || (!covers.get(index).length && (!clipped || list.length))) unread.add(index); }
     else if (list.length) covers.set(index, list);
     else if (clipped) covers.set(index, []);
     else if (!covers.has(index)) unread.add(index);
