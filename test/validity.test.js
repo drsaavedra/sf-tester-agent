@@ -795,6 +795,15 @@ test('userFor matches a session-based set or group the persona names only for a 
   for (const ask of [true, undefined]) assert.equal(await go([set('Probe_Read'), flagged], ['Probe_Read'], ask), '005A', 'a set with only the flag is left out');
 });
 
+test('a set that either column calls session-based is no part of a saved persona', { timeout: 30_000 }, async (t) => {
+  const row = (Name, more) => ({ PermissionSet: { Name, NamespacePrefix: null, Type: 'Regular', HasActivationRequired: false, ...more }, PermissionSetGroup: null });
+  const rows = [row('Kept'), row('Typed', { Type: 'Session' }), row('Flagged', { HasActivationRequired: true })];
+  // The fake keeps the query's own filter, so each clause must be in it.
+  personaOrg(t, (q) => (q.includes('FROM PermissionSetAssignment') ? rows.filter(({ PermissionSet: p }) => !(q.includes("PermissionSet.Type != 'Session'") && p.Type === 'Session') && !(q.includes('PermissionSet.HasActivationRequired = false') && p.HasActivationRequired))
+    : q.includes('FROM User') ? [{ Profile: { Name: 'Read Only' } }] : []));
+  assert.deepEqual((await validity.personaOf(on({ loggedInAs: '005a' }))).permissionSets, ['Kept']);
+});
+
 test('an expired assignment is no part of a persona, a lookup or what a user is now', { timeout: 30_000 }, async (t) => {
   const row = (Name, IsActive) => ({ AssigneeId: '005a', IsActive, PermissionSet: { Name, NamespacePrefix: null, Type: 'Regular', HasActivationRequired: false }, PermissionSetGroup: null });
   const answer = (q) => (q.includes('FROM PermissionSetAssignment') ? [row('Kept', true), row('Expired', false)].filter((r) => r.IsActive || !/ IsActive = true/.test(q.replace(/Assignee\.IsActive = true/, '')))

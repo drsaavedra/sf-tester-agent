@@ -2518,6 +2518,13 @@ test('a record, apex or flow case of a persona with a session-based set is NEEDS
   assert.match(src, /try \{\n( +rec\.put\(.*\);\n)+ +\} catch \(Exception e\) \{ System\.assert\(false, 'SETUP: ' \+ e\.getMessage\(\)\); \}/);
   const fault = await go(sess(), { ...passes, c0_1: 'SETUP: Invalid field Nope__c for SfUiProbe__c' });
   assert.match(fault[1], /^ERROR r accepts SETUP: Invalid field Nope__c/);
+  // Either column of the org's row says session-based.
+  for (const more of [{ Type: 'Session' }, { HasActivationRequired: true }]) {
+    const o = org();
+    const { call } = o.api;
+    o.api.call = async (x, q) => { const r = await call(x, q); return /FROM PermissionSet WHERE Name/.test(decodeURIComponent(q)) ? { records: r.records.map((y) => ({ ...y, ...more })) } : r; };
+    assert.deepEqual(status(await go(o, refused)), [N, N, N, N, N, N], JSON.stringify(more));
+  }
   // Control: no session-based set, so each answer stays.
   assert.deepEqual(status(await go(org(), went)), [F, P, F, F, F, F]);
   assert.deepEqual(status(await go(org(), passes)), [P, P, P, P, P, P]);
@@ -2836,6 +2843,7 @@ test('a set the org calls session-based in either column is one, and a plain set
   assert.match(await go([twin, set()]), /^PASS g /, 'runAs assigns the plain set, so its grant answers');
   // Two groups of the name, the project's own managed one with the lower id: the unprefixed one, as runAs takes it.
   const group = (Id, NamespacePrefix, Status) => set({ Id, NamespacePrefix, Type: 'Group', PermissionSetGroupId: `0PG${Id}`, PermissionSetGroup: { DeveloperName: 'SfUi_Probe', Status } });
+  for (const more of [{ Type: 'Session' }, { HasActivationRequired: true }]) assert.match(await go([{ ...group('0PSnamed', null, 'Updated'), ...more }]), new RegExp(`^NEEDS BROWSER g held ViewSetup ${SESSION_FLAG}`), `a group, ${JSON.stringify(more)}`);
   assert.match(await go([group('0PSa', 'ns', 'Outdated'), group('0PSnamed', null, 'Updated')]), /^PASS g /, 'never the lowest id');
   assert.match(await go([group('0PSa', null, 'Updated'), set({ NamespacePrefix: 'ns' })]), /^PASS g /, 'a plain set goes first, prefixed or not');
 });
