@@ -214,6 +214,7 @@ test('a form cancelled after a try to save it is not ruled out, and the form bef
   assert.match(run(create, { ...save, recordId: REC_A, refused: 'changed nothing' }, cancel)[0], /^CAUSE /, 'a save that changed nothing ended its form: the cancel closed another');
   for (const x of [{ tool: 'sf_click', args: { role: 'tab', name: 'Details' } }, { tool: 'sf_press', args: { key: 'Tab' } }, { tool: 'sf_press', args: { key: 'Escape' } }]) assert.match(run(...made, edit, x, cancel)[0], /^CAUSE /, `${JSON.stringify(x)} cannot save`);
   assert.deepEqual(run(...made, edit, { tool: 'sf_click', args: { name: 'Save' } }, cancel), unsure, 'a click can save a form');
+  assert.deepEqual(run(...made, edit, { tool: 'sf_press', args: { key: 'Enter' } }, cancel), unsure, 'a key can save a form');
   assert.deepEqual(run({ ...create, tried: true }, cancel), unsure, 'no other form');
 });
 
@@ -483,7 +484,7 @@ test('explain names a field the layout or its definition requires beside a Dynam
     : /FROM Layout/.test(q) ? [{ Metadata: { layoutSections: [{ layoutColumns: [{ layoutItems: on ? [{ field: 'Amount__c', behavior: own ? 'Edit' : 'Required' }] : [] }] }] } }] : assert.fail(q));
   const saved = async (source, { own = false, on = true, fields = [{ apiName: 'Amount__c' }] } = {}) => {
     api = { PINNED_VERSION: '66.0', call: async (s, p) => (p.startsWith('/sobjects/') ? { name: 'Req__c', fields: [{ name: 'Amount__c', permissionable: false, nillable: !own, createable: true, defaultedOnCreate: false }] } : { records: rows(decodeURIComponent(p), own, on) }) };
-    const blocked = [{ object: 'Req__c', fieldErrors: [{ apiName: 'Amount__c', message: 'Complete this field.' }], form: { model: { source, fields } } }];
+    const blocked = [].concat(source).map((x) => ({ object: 'Req__c', fieldErrors: [{ apiName: 'Amount__c', message: 'Complete this field.' }], form: { model: { source: x, fields } } }));
     const { required } = await gather({}, blocked, { org: 'o', verify: { project } });
     return requiredField({ required, blocked: blocked.map((b) => ({ ...b, fieldErrors: [] })) }).causes[0];
   };
@@ -495,6 +496,7 @@ test('explain names a field the layout or its definition requires beside a Dynam
   assert.match(await saved('pageLayout'), /^Req__c\.Amount__c is required for profile P \(layout L from org: Required/);
   assert.match(await saved('pageLayout', { on: false, fields: [] }), /^Req__c\.Amount__c is required but not on layout L/);
   assert.match(await saved('dynamicForms', { own: true }), /^Req__c\.Amount__c is required for profile P \(layout L from org: Edit; field required true from org/);
+  assert.match(await saved(['pageLayout', 'dynamicForms']), /^NOT SEARCHED: /, 'one of two blocked forms was the page, so the layout does not decide');
   // On the page itself the layout is no cause, and the line asks for no page or app, which its reader cannot give.
   for (const line of [await saved('dynamicForms'), await saved('dynamicForms', { on: false, fields: [] })]) {
     assert.match(line, /^NOT SEARCHED: required field: Req__c\.Amount__c: .*Req_Page/);

@@ -979,6 +979,7 @@ test('pageRequired with an app and no flexiPage asks which page the persona gets
   // The app finds a page that only the org holds.
   assert.match((await besideDyn(t, { pages: {}, check, flexi: placing('Size__c') })).line, /^NEEDS BROWSER size Size__c the persona gets the Dynamic Forms page SfUi_Dyn_Typed /);
   assert.match((await besideDyn(t, { check, flexi: placing(null), appSets: [] })).line, /^ERROR size Size__c Standard Platform User cannot open app SfUi_App/);
+  assert.match((await besideDyn(t, { check, flexi: null })).line, /^ERROR size Size__c no FlexiPage SfUi_Dyn_Typed on the branch or in the org/, 'the page it gets cannot be read');
   // One layout for every record type: no recordType is asked for, and each type's page is read.
   const rows = [{ LayoutId: '00hDEFAULT', Layout: { Name: 'Default Layout' }, RecordTypeId: null }];
   const untyped = { check: { ...check, recordType: undefined }, rows };
