@@ -109,6 +109,10 @@ test('assert, no org: a label that more than one item shows is AMBIGUOUS, unless
     return true;
   });
   assert.deepEqual(await read(item('Warm', name('Account')) + item('Cold', name('Account'))), ['AMBIGUOUS', 2], 'two named as the field');
+  const twice = item('Warm', name('Account'));
+  assert.equal(await read(twice + own('Warm')), 'Warm', 'the field twice, with one value');
+  assert.equal(await read(`<div style="height:0;overflow:hidden">${twice}</div>${own('Warm')}`), 'Warm', 'and one copy in a collapsed box');
+  assert.deepEqual(await read(`<div style="height:0;overflow:hidden">${twice}${own('Warm')}</div>`), ['FIELD_NOT_SHOWN', undefined], 'and both');
   assert.deepEqual(await read(item('Warm') + own('Cold')), ['FIELD_VALUE_MISMATCH', 'Cold'], 'the one named as the field is read, not the first');
   assert.equal(await read(item('Cold', name('Contact')) + item('Warm', name('Account'))), 'Warm', 'the name is inside the layout item');
   assert.equal(await read(item('Warm', name('Account'))), 'Warm', 'control: an item that holds its own name is one field');

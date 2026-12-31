@@ -1467,7 +1467,8 @@ Some codes have cases that their message in the table does not show:
   has the component in two places, `places` gives them. Give `lwcNth`, the number of the copy in page order, from 1. `nth` counts the elements in the component, not
   the components. An `lwcNth` with no `lwcApiName` is `BAD_ARGS`. An `lwcNth` larger than the number of copies that show is `NOT_FOUND`.
 - `AMBIGUOUS` from `sf_assert_field`: more than one field on the page has the label, for example in the panel of a related record. The tool reads the one that
-  the page names as this field. If no field or more than one field has that name, the tool gives this error, with `count` and `copies`, and records no check.
+  the page names as this field. When more than one field has that name and they show the same value, it reads that value. If no field has that name, or
+  the values are different, the tool gives this error, with `count` and `copies`, and records no check.
   Read the stored value with `via: "api"`, and check what the page shows with `sf_wait`.
 - `START_TIMEOUT` from `sf_start` also occurs when the start deadline stops `sf_start` before it opens `app`: while it
   reads the app list, loads the page or waits for the app. This occurs when 60 s or less of the deadline was left

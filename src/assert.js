@@ -36,6 +36,24 @@ const valueIn = composed((els, { words, labels }) => {
   return out.filter((o) => !o.label).map((o) => o.i);
 });
 
+// The value an item shows, as text, with the element at it is in and the other texts of the item.
+async function valueOf(item, label, itemLabel, lookup) {
+  // A lookup's value is its link alone: the item can also hold a Change Owner button or a Created By date, and the
+  // link carries a visually hidden "Preview" control that innerText still reads.
+  const link = item.locator(`${A.lookup}, ${A.hoverableLink}`).first();
+  const linked = (await link.count()) ? (await link.innerText()).split('\n').map((l) => l.trim()).filter((l) => l && l !== 'Preview') : [];
+  if (linked.length && lookup) return { value: linked.join('\n'), at: link };
+  // CreatedDate shares the "Created By" item with the user's link: its value is the text after it (", 11/26/2026, 12:32 AM").
+  let lines = (await item.innerText()).split('\n').map((l) => l.trim());
+  if (linked.length) lines = lines.filter((l) => l !== 'Preview' && !linked.includes(l)).map((l) => l.replace(/^,\s*/, ''));
+  // A field with help text shows a help button whose assistive text ("Help <label>") innerText also reads.
+  const help = (await item.locator(A.helptext).allInnerTexts()).map((t) => t.trim());
+  const labels = [label, itemLabel, `Edit ${label}`, `Edit ${itemLabel}`];
+  // A blank line inside a Text Area's value is kept; blank lines around it are not.
+  return { value: lines.filter((l) => !labels.includes(l) && !(l && help.includes(l))).join('\n').replace(/^\n+|\n+$/g, ''),
+    at: item, labels: [...labels, ...help].map((l) => String(l).replace(/\s+/g, ' ')) };
+}
+
 // View mode shows "<label>\n<value>\nEdit <label>" inside the layout item that carries field-label, or on a
 // Dynamic Forms page inside the field element App Builder names sfdc:RecordField.<object>.<field>.
 // The page can label an item otherwise than object-info does ("Created By" for "Created By ID"): both are looked for.
@@ -44,7 +62,7 @@ async function uiValue(s, recordId, label, objectApiName, apiName, itemLabel = l
   const named = `sfdc:RecordField.${objectApiName}.${apiName}`;
   const any = s.page.locator(`${A.layoutItem}[field-label="${label}"], ${A.layoutItem}[field-label="${itemLabel}"], [data-target-selection-name="${named}"]`);
   const shown = any.locator('visible=true');
-  let item = shown.first();
+  const item = shown.first();
   // The panel can still be rendering after the highlights: a short wait, then Details only when the page has one.
   // A field on neither is FIELD_NOT_SHOWN with the page's tabs. ponytail: a custom tab other than Details is not opened.
   const notShown = async () => {
@@ -55,13 +73,16 @@ async function uiValue(s, recordId, label, objectApiName, apiName, itemLabel = l
   };
   // innerText holds a text with nothing drawn (font-size 0, off the page, a collapsed box): the value's own text in at is
   // read, scrolled to as a user would, or the whole item when it is blank.
-  const seen = async (value, at = item, labels = []) => {
-    const want = (value || (await item.innerText())).trim();
-    const words = new RegExp(want.split(/\s+/).map(discover.escRe).join('\\s*'), 'iu'); // innerText alone applies a text-transform
-    const all = at.locator('*');
-    const own = value ? (await all.evaluateAll(valueIn, { words, labels })).map((i) => all.nth(i)) : [];
-    for (const el of own.length ? own : [at]) {
-      if (!want || !collapsed(await el.evaluate(layer.read, { covered: true, scroll: true, want: words }))) return value;
+  const seen = async (copies) => {
+    let want;
+    for (const { value, at, labels = [] } of copies) {
+      want = (value || (await at.innerText())).trim();
+      const words = new RegExp(want.split(/\s+/).map(discover.escRe).join('\\s*'), 'iu'); // innerText alone applies a text-transform
+      const all = at.locator('*');
+      const own = value ? (await all.evaluateAll(valueIn, { words, labels })).map((i) => all.nth(i)) : [];
+      for (const el of own.length ? own : [at]) {
+        if (!want || !collapsed(await el.evaluate(layer.read, { covered: true, scroll: true, want: words }))) return value;
+      }
     }
     throw new SfUiError('FIELD_NOT_SHOWN', `${label} is in the page but its text ${JSON.stringify(want)} is not drawn`, { apiName, label, hidden: true });
   };
@@ -74,13 +95,15 @@ async function uiValue(s, recordId, label, objectApiName, apiName, itemLabel = l
   // The first load after the user collapses a section shows it open, then closes it (~200 ms on sfui-s4-cascade).
   // ponytail: a fixed 1 s settle on every read; a page that closes the section later than that still passes.
   if (await item.waitFor({ state: 'hidden', timeout: 1_000 }).then(() => true, () => false)) throw await notShown();
-  // Another record's panel can show the label too: the one item named as this field is read, else none is. A redraw can
+  // Another record's panel can show the label too: the item named as this field is read, else none is. A redraw can
   // show two for a moment, so they are read again a second later, once.
   for (let last = false; ; last = true) {
     const fields = await shown.evaluateAll(fieldsOf, named);
     const own = fields.filter((f) => f.own);
-    const one = own.length === 1 ? own[0] : fields.length === 1 && fields[0];
-    if (one) { item = shown.nth(one.i); break; }
+    // The page can hold the field twice (key fields, then the details): copies with one value are read as one.
+    const read = [];
+    for (const f of own.length || fields.length !== 1 ? own : fields) read.push(await valueOf(shown.nth(f.i), label, itemLabel, lookup));
+    if (read.length && read.every((c) => c.value === read[0].value)) return seen(read);
     if (last && fields.length) {
       const copies = (await shown.evaluateAll(whereabouts, true)).filter((_, i) => fields.some((f) => f.i === i)).slice(0, 10);
       throw new SfUiError('AMBIGUOUS', `${fields.length} fields labelled ${label} show on the page, and ${own.length || 'none'} ${own.length ? 'are' : 'is'} named as ${objectApiName}.${apiName}, so the page value would be a guess: check the stored value with via api, and what the page shows with sf_wait`, { apiName, label, count: fields.length, copies });
@@ -88,20 +111,6 @@ async function uiValue(s, recordId, label, objectApiName, apiName, itemLabel = l
     if (last) throw await notShown();
     await s.page.waitForTimeout(1_000);
   }
-  // A lookup's value is its link alone: the item can also hold a Change Owner button or a Created By date, and the
-  // link carries a visually hidden "Preview" control that innerText still reads.
-  const link = item.locator(`${A.lookup}, ${A.hoverableLink}`).first();
-  const linked = (await link.count()) ? (await link.innerText()).split('\n').map((l) => l.trim()).filter((l) => l && l !== 'Preview') : [];
-  if (linked.length && lookup) return seen(linked.join('\n'), link);
-  // CreatedDate shares the "Created By" item with the user's link: its value is the text after it (", 11/26/2026, 12:32 AM").
-  let lines = (await item.innerText()).split('\n').map((l) => l.trim());
-  if (linked.length) lines = lines.filter((l) => l !== 'Preview' && !linked.includes(l)).map((l) => l.replace(/^,\s*/, ''));
-  // A field with help text shows a help button whose assistive text ("Help <label>") innerText also reads.
-  const help = (await item.locator(A.helptext).allInnerTexts()).map((t) => t.trim());
-  const labels = [label, itemLabel, `Edit ${label}`, `Edit ${itemLabel}`];
-  // A blank line inside a Text Area's value is kept; blank lines around it are not.
-  return seen(lines.filter((l) => !labels.includes(l) && !(l && help.includes(l)))
-    .join('\n').replace(/^\n+|\n+$/g, ''), item, [...labels, ...help].map((l) => String(l).replace(/\s+/g, ' ')));
 }
 
 // The stored value is the wanted one: equal, the same record by a 15-char id (id), or a display name (name).
