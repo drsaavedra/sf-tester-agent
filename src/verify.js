@@ -2188,8 +2188,7 @@ async function flowData(c, ctx, xml) {
   return out;
 }
 
-// An object's describe, undefined for a 404, once per run; checks that wait together share it, so a blip is read again
-// once. A failed one is not kept, so a later check asks again.
+// An object's describe, undefined for a 404, once per run; a blip is read again once, and a failed one is not kept.
 // A namespaced org answers a bare custom name with 404 (measured, PD-2208), so it is tried again as <ns>__<name>.
 function describeOf(ctx, o) {
   const m = (ctx.describes ??= new Map());

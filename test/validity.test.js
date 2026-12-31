@@ -562,6 +562,27 @@ test('a 4xx is not retried: the same query would be refused again', { timeout: 3
   assert.equal(content(), 1, 'a content query too');
 });
 
+test('a read whose time ends in the wait before its retry, or in the retry, throws the first error', { timeout: 30_000 }, async () => {
+  // The reason of AbortSignal.timeout; a stop with none keeps its AbortError, as preflight's test of a stop says.
+  const cut = async (inRetry) => {
+    const ac = new AbortController();
+    const end = () => ac.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
+    let asked = 0;
+    const read = validity.retryOnce(async () => {
+      if (!asked++) { if (!inRetry) setTimeout(end, 20); throw httpError(503); }
+      end();
+      ac.signal.throwIfAborted();
+    }, undefined, ac.signal);
+    await assert.rejects(read, /503/);
+    return asked;
+  };
+  assert.deepEqual([await cut(false), await cut(true)], [1, 2]);
+  await assert.rejects(validity.retryOnce(async () => { throw httpError(503); }, undefined, AbortSignal.timeout(20)), /503/);
+  // Control: with no time limit, the second read's own error is thrown.
+  const errors = [httpError(503), httpError(502)];
+  await assert.rejects(validity.retryOnce(async () => { throw errors.shift(); }), /502/);
+});
+
 test('a Tooling metadata read is retried once on a 5xx, no org', { timeout: 30_000 }, async (t) => {
   const answers = (errors) => {
     const left = [...errors];

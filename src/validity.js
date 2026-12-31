@@ -38,13 +38,16 @@ const permName = ({ PermissionSet: set, PermissionSetGroup: group }) => {
   return ns ? `${ns}__${name}` : name;
 };
 
-// A call whose blip is tried once more after RETRY_MS, unless the deadline passed by then or signal stopped the wait.
+// A call whose blip is tried once more after RETRY_MS, unless the deadline passed by then or signal stopped it. When that
+// signal is a time limit (AbortSignal.timeout), the first error is thrown: it says what the org answered.
 async function retryOnce(go, deadline = Infinity, signal) {
   try { return await go(); } catch (e) {
     if (!transient(e)) throw e;
-    await timers.setTimeout(RETRY_MS, undefined, { signal });
-    if (Date.now() >= deadline) throw e;
-    return go();
+    try {
+      await timers.setTimeout(RETRY_MS, undefined, { signal });
+      if (Date.now() < deadline) return await go();
+    } catch (e2) { if (signal?.reason?.name !== 'TimeoutError') throw e2; }
+    throw e;
   }
 }
 
