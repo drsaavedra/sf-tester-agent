@@ -764,7 +764,7 @@ function apexFacts(code, classes, own = null, object = null, part = null) {
   for (const m of code.matchAll(DML)) {
     const op = (m[1] ?? m[3]).toLowerCase();
     const ts = typeOf(m[2] ?? m[4]).filter((t) => !PRIMITIVE.test(t));
-    if (!ts.length) limits.push(`${op} on a variable the reader cannot type`);
+    if (!ts.length) unread.push({ obj: null, field: null, reason: `${op} on a variable the reader cannot type`, at: m.index, ...guard(m.index) });
     for (const t of ts) dml.push({ obj: t, op, at: m.index, ...guard(m.index) });
     // A record built inside the statement (update new A__c(...)) is written at this DML.
     for (const w of writes) if (w.at > m.index && w.at < m.index + m[0].length && ts.some((t) => t.toLowerCase() === w.obj.toLowerCase())) w.at = m.index;
@@ -817,8 +817,8 @@ function apexFacts(code, classes, own = null, object = null, part = null) {
     const chained = !!m[3] && !!method || /^\s*\.\s*\w+\s*\(/.test(code.slice(end + argsAt(code, end - 1).length + 1));
     calls.push({ cls: c.name, method, at: m.index, async: job || (future ? 'future' : null), ...(chained ? { chained } : {}), ...(m[3] ? { made: true } : {}) });
   }
-  // Disp.run(X.class): the dispatcher makes the X, so it is read as new X().
-  for (const m of code.matchAll(/(?<![\w.])(\w+)\s*\.\s*class\b/gi)) {
+  // Disp.run(X.class) and Disp.run(X.In.class): the dispatcher makes the object, so what it runs is possible.
+  for (const m of code.matchAll(/(?<![\w.])(\w+)(?:\s*\.\s*\w+)?\s*\.\s*class\b/gi)) {
     const c = classes.get(m[1].toLowerCase());
     if (c && handedOver(code, m.index, m.index + m[0].length)) calls.push({ cls: c.name, method: null, at: m.index, async: null, open: true });
   }

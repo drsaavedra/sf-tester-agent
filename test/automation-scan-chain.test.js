@@ -1860,3 +1860,23 @@ test('a base method that only one trigger calls does not write for another trigg
   w('T.trigger', 'trigger T on A__c (before insert) { Runner r = (Runner) x; r.run(); }');
   assert.equal(read(dir).nodes.some((n) => n.id === 'ApexClass:Runner'), false);
 });
+
+test('a DML of a base class that the scan cannot type, and an inner class that a dispatcher gets, hide an earlier writer', (t) => {
+  const run = afterFlow(t);
+  const saves = 'public void save() { update records; } public void idle() { }';
+  const base = { H: 'public class H extends Base { }', Base: `public virtual class Base { ${saves} }` };
+  assert.equal(run('new H().save();', { H: `public class H { ${saves} }` }), MAYBE, 'control: in the handler itself');
+  assert.equal(run('new H().save();', base), MAYBE, 'in the base class');
+  assert.equal(run('new H().save();', { ...base, H: 'public class H extends Mid { }', Mid: 'public virtual class Mid extends Base { }' }), MAYBE, 'two levels up');
+  assert.equal(run('new H().idle();', base), F, 'a method of the base that nothing calls');
+  assert.equal(run('update records;'), `hidden by ${T}`, 'in the trigger');
+  assert.equal(run('if (Trigger.isUpdate) { update records; }', {}, 'before insert, before update'), F, 'on another event');
+  const Disp = 'public class Disp { public static void run(Type t) { ((Runner) t.newInstance()).go(); } }';
+  const outer = (body) => ({ Disp, H: `public class H { public class In { public void go() { ${body} } } }` });
+  for (const body of ['Disp.run(H.In.class);', 'Type t = h . In . CLASS; Disp.run(t);']) {
+    assert.equal(run(body, outer(SETS)), MAYBE, body);
+    assert.equal(run(body, outer('update records;')), MAYBE, `a DML: ${body}`);
+    assert.equal(run(body, outer('Integer i = 1;')), F, `writes nothing: ${body}`);
+  }
+  assert.equal(run('System.debug(H.In.class);', outer(SETS)), F, 'control: given to Apex itself');
+});

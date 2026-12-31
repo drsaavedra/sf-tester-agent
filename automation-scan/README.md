@@ -159,7 +159,7 @@ These limits come from how the scan reads the metadata.
   - It reads a base method only when the trigger, the handler or a base method calls it, or when the trigger gives the
     handler to a dispatcher.
   - A trigger can give a handler to a dispatcher as an object (`Disp.run(new H())`), as a variable, in a list, or as a
-    type (`Disp.run(H.class)`). The scan then reads each public method of the base classes that the handler does not
+    type (`Disp.run(H.class)`, or `Disp.run(Outer.Inner.class)` for an inner class). The scan then reads each public method of the base classes that the handler does not
     override.
   - The scan does not know which methods the dispatcher calls. Thus, a write that only the dispatcher can start is a
     possible writer (`ambiguous`, with the component in `hiddenBy`), never the sure last writer. This applies also to a
@@ -167,10 +167,8 @@ These limits come from how the scan reads the metadata.
   - The scan can still name such a handler as sure for a write in a method that the trigger itself calls. When the
     trigger makes the object (`new H()`), this applies also to the constructor.
   - When the handler overrides a base method, the scan reads the base method only if `super` calls it.
-  - The scan does not read a class that a base class calls, and does not read the base class of an inner class. A DML
-    in a base class on a variable that the scan cannot type is also not read.
-  - The scan does not read the type of an inner class that a dispatcher gets (`Outer.Inner.class`).
-  - The limits in the last two items give no blind spot, so the scan can name an earlier writer as sure.
+  - The scan does not read a class that a base class calls, and does not read the base class of an inner class. These
+    limits give no blind spot, so the scan can name an earlier writer as sure.
 - **XML comments.** The scan ignores a part of a metadata file that is in an XML comment.
 - **Record Ids.** A flow entry condition or a validation rule can compare the 15 character form and the 18 character
   form of one record Id. The Salesforce documentation does not say if they are equal, so the result is `UNKNOWN`. Two
@@ -293,7 +291,8 @@ The scan reads a field write in these forms:
 The scan cannot read these writes:
 
 - a `put` whose field name is not in the text, for example `r.put(name, x)`
-- a write on a record whose type the scan cannot find.
+- a write on a record whose type the scan cannot find
+- the DML of a variable whose type the scan cannot find, also in a base class.
 
 A write that the scan cannot read can be a write of the field in the question. Thus, it is a blind spot, and the scan
 names no earlier writer as the sure last writer. When the text gives the object or the field of the write, and it is
