@@ -93,7 +93,7 @@ function filter(f, get) {
   return FILTER[f.operator] ? CMP[FILTER[f.operator]](left, right) : UNKNOWN;
 }
 
-// "1 AND (2 OR 3)" over the results, read as a formula; AND beside OR with no parentheses is UNKNOWN, as in src/rule.js.
+// "1 AND (2 OR 3)" over the results, read as a formula; AND beside OR with no parentheses is UNKNOWN. src/rule.js reads its filters with it too.
 function logic(expr, results) {
   const mixed = (level) => /\band\b/i.test(level) && /\bor\b/i.test(level);
   let rest = expr;
@@ -132,4 +132,4 @@ function getter(state, written = () => false) {
   };
 }
 
-module.exports = { UNKNOWN, ID, comparable, formula, flowEntry, changeOnly, getter };
+module.exports = { UNKNOWN, ID, comparable, formula, logic, flowEntry, changeOnly, getter };
