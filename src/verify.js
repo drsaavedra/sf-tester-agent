@@ -934,10 +934,11 @@ async function sessionHandoffs(rows, checks, ctx) {
     let sets;
     try { sets = await sessionOf(c); } catch (e) { notUsage(e); return as('error', `${got}; whether a set is session-based could not be read: ${e.message}`); }
     if (!sets.length) return r;
-    if (!verb) return as('handoff', `${got}; the test ran without the session-based ${sets.join(', ')}, which it cannot activate, so this is not the persona's answer; ${noFlow(sets)}`);
+    if (!verb) return as('handoff', `${got}; the test ran without the session-based ${sets.join(', ')}, which it cannot activate, so this is not the persona's answer; ${noFlow(sets.join(', '))}`);
     // Only a session-based set that grants this verb can be why runAs said no; one that grants something else leaves the FAIL.
-    try { sets = await sessionGrant(c, verb, ctx); } catch (e) { notUsage(e); return as('error', `${got}; whether a session-based set grants it could not be read: ${e.message}`); }
-    return sets?.length ? as('handoff', `runAs cannot activate the session-based ${sets.join(', ')}, so it cannot show a grant that rests on ${sets.length > 1 ? 'them' : 'it'}; ${noFlow(sets)}`) : r;
+    let sources;
+    try { sources = sourcesOf(await sessionGrant(c, verb, ctx)); } catch (e) { notUsage(e); return as('error', `${got}; whether a session-based set grants it could not be read: ${e.message}`); }
+    return sources ? as('handoff', `runAs cannot activate the session-based ${sources}, so it cannot show a grant that rests on ${sources.includes(' ') ? 'them' : 'it'}; ${noFlow(sources)}`) : r;
   }));
 }
 
@@ -1185,6 +1186,19 @@ async function groupGrant(members, mutes, fileGrants, orgGrants) {
 const profilesSeen = new WeakMap();
 const profileRows = (name, proj, rest) => perRun(profilesSeen, proj, name.toLowerCase(), () => rest(`SELECT Id, PermissionsViewAllData, PermissionsModifyAllData FROM PermissionSet WHERE Profile.Name = '${sq(name)}'`));
 
+// Which of the grants that each give one access decides it, asked in turn: the first that holds outside a session, else the
+// session-based ones that grant it, all named in session as any one of them is enough; else the first no.
+async function decide(...reads) {
+  const held = [];
+  let no;
+  for (const read of reads) {
+    const g = await read();
+    if (g.ok && !g.session) return g;
+    if (g.ok) held.push(g); else no ??= g;
+  }
+  return held.length ? { ...held[0], session: [...new Set(held.flatMap((g) => g.session))] } : no;
+}
+
 // Whether the persona holds a grant, and from where: a branch set file decides for itself, else the org's profile, set and group grants.
 // fileGrants(xml, muting) reads a branch file, orgGrants(ids, muting) asks the org; muting is true for a group's muting sets.
 async function personaGrants(c, { rest, proj, fileGrants: readFile, orgGrants }) {
@@ -1196,13 +1210,11 @@ async function personaGrants(c, { rest, proj, fileGrants: readFile, orgGrants })
   const ids = [];
   const orgSets = [];
   let allData = false;
-  // A grant is kept, not returned, until every name resolves: a misspelt set must not pass behind it.
-  let granted = null;
-  // Session-based sources grant only in the session that activates them (spec limit 5): asked after the rest, named in session.
-  const sessionIds = [];
-  const session = [];
-  let sessionGranted = null;
-  const keep = (hit, name, sess) => { if (!sess) granted ??= hit; else { sessionGranted ??= hit; session.push(name); } };
+  // A file's grant is kept, not returned, until every name resolves: a misspelt set must not pass behind it.
+  const kept = [];
+  const keep = (from, name, sess) => kept.push({ ok: true, from, branch: true, ...(sess && { session: [name] }) });
+  // Session-based sources grant only in the session that activates them (spec limit 5): asked after the rest, each on its own.
+  const sessionSets = [];
   // The profile first: a misspelt one must not pass behind a branch set's grant.
   const profileSets = await profileRows(c.persona.profile, proj, rest);
   ids.push(...profileSets.map((r) => r.Id));
@@ -1215,7 +1227,7 @@ async function personaGrants(c, { rest, proj, fileGrants: readFile, orgGrants })
     if (xml) {
       // The branch's set decides for itself: a grant it drops is dropped, whatever the org's copy says. A string grant names its reason.
       const g = why(fileGrants(xml))[0];
-      if (g) keep({ ok: true, from: `branch permission set ${full}${g === true ? '' : `, ${g}`}` }, full, sessionFile(xml));
+      if (g) keep(`branch permission set ${full}${g === true ? '' : `, ${g}`}`, full, sessionFile(xml));
       continue;
     }
     orgSets.push([full, p, name]);
@@ -1234,16 +1246,16 @@ async function personaGrants(c, { rest, proj, fileGrants: readFile, orgGrants })
         // Only a recalculated group's set is its grants less its muting: any other status gives no answer.
         const status = set[0].PermissionSetGroup.Status;
         if (status !== 'Updated') throw new Error(`group ${full} has Status ${status ?? 'unknown'}, not Updated: its own set is not recalculated, so it gives no answer`);
-        if (sess) { sessionIds.push(set[0].Id); session.push(full); } else ids.push(set[0].Id);
+        if (sess) sessionSets.push([set[0].Id, full]); else ids.push(set[0].Id);
         continue;
       }
       const lost = [...parts.members, ...parts.mutes].find((r) => !r.xml && !r.id);
       if (lost) throw new Error(`group ${full} on the branch holds ${lost.name}, which is neither on the branch nor in the org`);
       const g = await groupGrant(parts.members, parts.mutes, fileGrants, orgGrants);
-      if (g) keep({ ok: true, from: `${g.file ? `branch permission set ${g.file} in group` : filed ? 'org member of branch group' : 'org group'} ${full}${g.why === true ? '' : `, ${g.why}`}` }, full, sess);
+      if (g) keep(`${g.file ? `branch permission set ${g.file} in group` : filed ? 'org member of branch group' : 'org group'} ${full}${g.why === true ? '' : `, ${g.why}`}`, full, sess);
       continue;
     }
-    if (sessionBased(set[0])) { sessionIds.push(set[0].Id); session.push(full); continue; }
+    if (sessionBased(set[0])) { sessionSets.push([set[0].Id, full]); continue; }
     if (set.length) { ids.push(set[0].Id); continue; }
     // Every org group has its own set, of Type Group or, session-based, Session (measured), so a name with no set is neither.
     // A muting set is never a persona's set: say so, else name managed sets back for an unprefixed name.
@@ -1252,14 +1264,12 @@ async function personaGrants(c, { rest, proj, fileGrants: readFile, orgGrants })
       .catch((e) => `; the hint lookup failed: ${e.message}`);
     throw new Error(`permission set or group not found: ${full}${hint}`);
   }
-  if (granted) return { ...granted, branch };
-  // first: only the first reason is read here, so a hook may skip asking for the others.
-  const g = why(await orgGrants(ids, false, true))[0];
-  const no = { ok: Boolean(g), from: g && g !== true ? `org, ${g}` : 'org', allData, branch: branch && !g };
-  // A yes only a session-based source gives holds only in a session that activates it: session names every such source.
-  if (g || sessionGranted) return g ? no : { ...sessionGranted, branch, session };
-  const sg = sessionIds.length ? why(await orgGrants(sessionIds, false, true))[0] : null;
-  return sg ? { ok: true, from: sg !== true ? `org, ${sg}` : 'org', allData, branch: false, session } : no;
+  const inOrg = async (xs, session) => {
+    // first: only the first reason is read here, so a hook may skip asking for the others.
+    const g = why(await orgGrants(xs, false, true))[0];
+    return { ok: Boolean(g), from: g && g !== true ? `org, ${g}` : 'org', allData, branch: branch && !g, session };
+  };
+  return decide(...kept.map((k) => () => k), () => inOrg(ids), ...sessionSets.map(([id, name]) => () => inOrg([id], [name])));
 }
 
 // A set file's fieldPermissions rows for the check's field; with none, its compound's rows (BillingAddress for BillingCity).
@@ -1331,22 +1341,21 @@ const unpermissionable = (c, f, fieldXml) => (fieldFromFile(c, f, fieldXml) ? RE
 const grantResult = (c, name, { from, branch, session }, ok, want, [can, cannot], by, proves = 'a save') => {
   const base = { check: c.id, name, detail: `${from}; a grant read: it proves the grant, not that ${proves} succeeds`, evidence: sourced(branch) };
   // An expected yes resting on a session-based set or group is the page's, read in that session (choice 2); an unexpected yes stays a FAIL.
-  if (ok && want && session?.length) return { ...base, status: 'handoff', error: onlyInSession(c, can, session) };
+  if (ok && want && session) return { ...base, status: 'handoff', error: onlyInSession(c, can, [session]) };
   return ok === want ? { ...base, status: 'pass' } : { ...base, status: 'fail', error: ok ? `${whoOf(c)} ${can}, the requirement says not${by ? `; ${by}` : ''}` : `${whoOf(c)} ${cannot}${by ? `; ${by}` : ''}` };
 };
 // The cheaper read before the page (spec choice 15): sf_api as=user on a UI API path, in a Login As session.
 const asUser = (path) => `read ${path} with sf_api as=user after sf_login_as, and open the page only if that read cannot answer`;
 // Login As runs no login flow (spec limit 46), so it may lack the session a session-based set needs; miss: what it then shows.
-const noFlow = (sets, miss = 'a no read') => `sf_login_as runs no login flow, so its session may not activate ${sets.join(', ')}: ${miss} there is not a FAIL`;
-const inSession = (sets) => `only in a session that activates ${sets.join(', ')}`;
+const noFlow = (sources, miss = 'a no read') => `sf_login_as runs no login flow, so its session may not activate ${sources}: ${miss} there is not a FAIL`;
+// needs: for each access an answer rests on, the session-based sources that each give it. A need that holds a whole other one adds nothing.
+const sourcesOf = (needs) => needs.filter((n, i) => !needs.some((m, j) => j !== i && m.every((x) => n.includes(x)) && (m.length < n.length || j < i)))
+  .map((n, i, all) => (all.length > 1 && n.length > 1 ? `(${n.join(' or ')})` : n.join(' or '))).join(' and ');
+const inSession = (needs) => `only in a session that activates ${sourcesOf(needs)}`;
 // Why an expected yes that only session-based sources give is handed off; can: what the persona can do there.
-const onlyInSession = (c, can, session, miss) => `session-based source: valid only in the session that activates it: ${whoOf(c)} ${can} ${inSession(session)}; ${noFlow(session, miss)}`;
-// The session-based sources a held grant rests on, or none; other() reads a grant that implies it, which may hold outside the session.
-async function restsOn(got, other) {
-  if (!got.ok || !got.session) return [];
-  const o = await other?.();
-  return o && !o.session ? [] : got.session;
-}
+const onlyInSession = (c, can, needs, miss) => `session-based source: valid only in the session that activates it: ${whoOf(c)} ${can} ${inSession(needs)}; ${noFlow(sourcesOf(needs), miss)}`;
+// The session-based sources a held grant rests on, or none; other() reads a grant that implies it, asked only for a session-based yes.
+const restsOn = async (got, other) => (got.session ? (await decide(() => got, other)).session : undefined);
 // The sets that would grant what a persona lacks: branch set files, else up to five custom-first org sets from `from` (an
 // SObject and WHERE; p the path to its PermissionSet). No `from`: only the branch is searched, and `none` says why.
 async function grantedBy(ctx, granted, from, p = '', none) {
@@ -1388,20 +1397,20 @@ const DIFFERS = 'which can hold the field differently from the layout';
 // A layout-required field is enforced only by the UI, so this reads metadata: which form the persona gets, whether the
 // field is on it and required there or on the field itself, each fact from the branch's file else the org.
 async function pageCheck(c, ctx) {
-  const rests = new Set();
+  const rests = [];
   const r = await formCheck(c, ctx, rests);
-  if (!rests.size || !['pass', 'handoff'].includes(r.status)) return r;
+  if (!rests.length || !['pass', 'handoff'].includes(r.status)) return r;
   // As grantResult: a PASS on a field or an app only a session-based source gives is the page's; a FAIL stays.
   const miss = `no ${c.field}`;
-  return { ...r, status: 'handoff', error: r.error ? `${r.error}; ${noFlow([...rests], miss)}` : onlyInSession(c, `gets ${c.field} on the form`, [...rests], miss) };
+  return { ...r, status: 'handoff', error: r.error ? `${r.error}; ${noFlow(sourcesOf(rests), miss)}` : onlyInSession(c, `gets ${c.field} on the form`, rests, miss) };
 }
-// rests: filled with the session-based sources the persona's read of the field and its app rest on.
+// rests: filled with the needs (sourcesOf) of the persona's read of the field and of its app.
 async function formCheck(c, ctx, rests) {
   const { s, api, proj } = ctx;
   const openApp = async () => {
     const { refused, session } = await appAccess(c, ctx);
     if (refused) throw new Error(refused);
-    session.forEach((n) => rests.add(n));
+    rests.push(...session);
   };
   const q = toolingOf(s, api);
   // What explain's session saw on the page: a layout is then in no doubt, and its reader can give no page or app.
@@ -1431,7 +1440,7 @@ async function formCheck(c, ctx, rests) {
     // A field the org lacks has no org grants, and a profile file's name does not map from its label: not checkable.
     if (!read.ok && !f) throw new Error(`read access to ${c.field} is not checkable: the org lacks the field and no permission set on the branch grants it`);
     if (!read.ok) return { check: c.id, name: c.field, status: 'fail', error: `${whoOf(c)} cannot read ${c.field}`, detail: `field-level security from ${read.from}` };
-    (await restsOn(read, () => viewAllFields(c, ctx))).forEach((n) => rests.add(n));
+    rests.push(...[await restsOn(read, () => viewAllFields(c, ctx))].filter(Boolean));
     security = `; readable from ${read.from}`;
   }
   let landed = '', unread = '', pages = [];
@@ -1671,7 +1680,7 @@ async function readAccess(c, rules, ctx, describe) {
   });
   const object = got.ok;
   // session: the session-based sources the reads rest on; base: the same reads in a session that activates none of them.
-  const asleep = await restsOn(got, () => allData(c, ctx, 'read'));
+  const asleep = await restsOn(got, () => allData(c, ctx, 'read')) ?? [];
   const session = new Set(asleep);
   const base = { object: !asleep.length, fields: {} };
   if (!object) {
@@ -1693,7 +1702,7 @@ async function readAccess(c, rules, ctx, describe) {
     const real = f?.name ?? describeField({ fields: defs.map((n) => ({ name: n })) }, name)?.name;
     const got = await canRead({ ...c, field: name }, { s, api, proj, names: { object: sobject, field: real ?? name, compound: f?.compoundFieldName } });
     fields[key] = got.ok ? 'read' : real ? 'none' : 'unknown';
-    const sets = await restsOn(got, () => viewAllFields(c, ctx));
+    const sets = await restsOn(got, () => viewAllFields(c, ctx)) ?? [];
     if (sets.length) base.fields[key] = 'none';
     sets.forEach((n) => session.add(n));
   }
@@ -1800,7 +1809,7 @@ async function readAppAccess(c, ctx) {
     : (await (ctx.consoles ??= rest("SELECT DeveloperName, NamespacePrefix FROM AppDefinition WHERE NavType = 'Console'").catch((e) => { delete ctx.consoles; throw e; }))).some((a) => named(a.NamespacePrefix, a.DeveloperName));
   const lcu = isConsole ? await personaHold(c, 'StandardPermission', 'LightningConsoleAllowedForUser', ctx) : { ok: true };
   if (!lcu.ok) return { refused: `${whoOf(c)} cannot open console app ${c.app}: its profile and permission sets give no Lightning Console User` };
-  return { session: [...new Set([...await restsOn(visible), ...await restsOn(lcu)])] };
+  return { session: [visible.session, lcu.session].filter(Boolean) };
 }
 
 // A componentVisible answer is the evaluator's, not the rendered page's: its measured match goes on every PASS and FAIL.
@@ -1809,7 +1818,7 @@ const shownAs = (c) => (c.action ? `${c.action} on ${c.component}` : target(c));
 // The session-based sources one verdict rests on, and the answer without them: an app only they open shows nothing without them.
 function sessionOnly({ got, base, session }, app) {
   const without = app.session.length ? false : base;
-  return { without, sets: without === got ? [] : [...new Set([...session, ...app.session])] };
+  return { without, sets: without === got ? [] : [...new Set([...session, ...app.session.flat()])].map((n) => [n]) };
 }
 async function visibleCheck(c, ctx) {
   const { from, rows } = await visibleVerdicts(c, ctx, ctx.arms !== false); // sf_preflight sets arms false: one shown case
@@ -1823,7 +1832,7 @@ async function visibleCheck(c, ctx) {
     // What a session that activates none of them shows; when that is not settled, the other answer.
     const miss = (without === rule.UNKNOWN ? !got : without) ? 'shown' : 'hidden';
     // A rule it cannot settle is a hand-off to the browser layer, not a failure; it is never a pass.
-    if (got === rule.UNKNOWN) return { ...base, status: 'handoff', error: `UNKNOWN: the rule reads an input the case does not give, or a comparison not measured${k.handoff ?? c.handoff ? `; owner: ${k.handoff ?? c.handoff}` : ''}${sets.length ? `; ${noFlow(sets, miss)}` : ''}` };
+    if (got === rule.UNKNOWN) return { ...base, status: 'handoff', error: `UNKNOWN: the rule reads an input the case does not give, or a comparison not measured${k.handoff ?? c.handoff ? `; owner: ${k.handoff ?? c.handoff}` : ''}${sets.length ? `; ${noFlow(sourcesOf(sets), miss)}` : ''}` };
     // As grantResult: a PASS that does not hold without the session-based sources is the page's; a FAIL stays.
     if (got === k.expect.visible && sets.length) return { ...base, status: 'handoff', error: onlyInSession(c, `has ${shownAs(c)} ${got ? 'shown' : 'hidden'}`, sets, miss) };
     const answered = { ...base, detail: `${from}; ${EVALUATED}`, evidence: 'predicted' };
@@ -1840,7 +1849,7 @@ async function matrix(checks, ctx, log) {
   const cells = [];
   const errors = [];
   const word = (g) => (g === rule.UNKNOWN ? 'UNKNOWN' : g ? 'shown' : 'hidden');
-  const only = (sets) => (sets?.length ? ` ${inSession(sets)}` : '');
+  const only = (needs) => (needs.length ? ` ${inSession(needs)}` : '');
   const who = (p) => [p.profile, ...p.permissionSets].join(' + ');
   let stopped = false;
   for (const [key, cs] of groups) {
@@ -1889,7 +1898,7 @@ async function matrix(checks, ctx, log) {
       }
       // Blocks read the permission both ways: one line per polarity, so none is hidden behind the first.
       const polarities = [...new Set(g.gates.map((x) => x.shownWhenHeld))];
-      for (const shownWhenHeld of polarities) log(`lwc gate ${g.permission}${polarities.length > 1 ? ` (blocks shown when ${shownWhenHeld ? 'held' : 'not held'})` : ''}: ${[...personas.values()].map((p, i) => `${who(p)} ${held[i].ok === shownWhenHeld ? 'shown' : 'hidden'}${only(held[i].session)}`).join(' | ')}`);
+      for (const shownWhenHeld of polarities) log(`lwc gate ${g.permission}${polarities.length > 1 ? ` (blocks shown when ${shownWhenHeld ? 'held' : 'not held'})` : ''}: ${[...personas.values()].map((p, i) => `${who(p)} ${held[i].ok === shownWhenHeld ? 'shown' : 'hidden'}${only([held[i].session].filter(Boolean))}`).join(' | ')}`);
     }
   }
   const unknown = cells.filter((x) => x.got === rule.UNKNOWN).length;
@@ -1955,7 +1964,7 @@ async function classCheck(c, name, ctx) {
   // A class only the branch holds has no org grants yet: whatever the org says of it is the branch's answer.
   const base = { check: c.id, name, detail, evidence: sourced(read.branch || !org) };
   // As grantResult: an expected yes only a session-based source gives is the page's; an unexpected one stays a FAIL.
-  if (c.expect.access && read.session) return { ...base, status: 'handoff', error: onlyInSession(c, `can call ${name}`, read.session) };
+  if (c.expect.access && read.session) return { ...base, status: 'handoff', error: onlyInSession(c, `can call ${name}`, [read.session]) };
   if (read.ok === c.expect.access) return { ...base, status: 'pass' };
   return { ...base, status: 'fail', error: read.ok ? `${whoOf(c)} can call ${name}, the requirement says not` : `${whoOf(c)} cannot call ${name}` };
 }
@@ -1975,38 +1984,34 @@ async function objectGrant(c, ctx, sobject, verb, memo) {
   const rest = queryOf(ctx.s, ctx.api);
   const [col, tags] = VERBS[verb];
   let inFile = false;
-  const got = await personaGrants(c, {
+  // Modify or View All Data may give the verb outside the session that a session-based row needs.
+  const got = await decide(() => personaGrants(c, {
     rest, proj,
     // A muting set mutes only the permission it names, and its row decides nothing.
     fileGrants: (xml, muting) => { const m = objectRows(xml, c, proj); if (!muting) inFile ||= m.length > 0; return m.some((b) => new RegExp(muting ? `<allow${col}>true<` : `<(${tags})>true<`).test(b)); },
     // userObjectRead's grantedBy asks the same WHERE for a fail, so both build it with objectFrom.
     orgGrants: async (ids) => (await rest(`SELECT Id FROM ${objectFrom(sobject, verb)} AND ParentId IN (${inList(ids)}) LIMIT 1`)).length > 0,
-  });
-  // A session-based yes still asks the All Data flags, which may give it outside the session; pick: the flag that decides.
-  const all = got.ok && !got.session ? null : await allData(c, ctx, verb);
-  const pick = all && (!got.ok || !all.session) ? all : null;
-  const ok = got.ok || Boolean(all);
-  // The flag of whichever answered: the rows, else Modify or View All Data. memo.rows holds the query, so verbs run together share it.
-  if (!ok && !inFile && !(await (memo.rows ??= rest(`SELECT Id FROM ObjectPermissions WHERE SobjectType = '${sq(sobject)}' LIMIT 1`).then((r) => r.length > 0)))) {
+  }), () => allData(c, ctx, verb));
+  // memo.rows holds the query, so verbs run together share it.
+  if (!got.ok && !inFile && !(await (memo.rows ??= rest(`SELECT Id FROM ObjectPermissions WHERE SobjectType = '${sq(sobject)}' LIMIT 1`).then((r) => r.length > 0)))) {
     throw Object.assign(new Error(`no permission set in the org holds a row for ${c.object}, so permission rows do not decide its access: no answer`), { code: 'NO_ROWS' });
   }
-  return { ok, from: pick?.from ?? got.from, branch: pick ? pick.branch : got.branch, session: pick ? pick.session : got.session };
+  return got;
 }
 
-// The session-based sets a grants object or field check's verb rests on, from objectGrant or fieldLevel; none when another source grants it or nothing does.
+// The needs (sourcesOf) of a grants object or field check's verb, from objectGrant and fieldLevel; none when another source grants it or nothing does.
 // Rows that cannot answer (NO_ROWS: Task, Event, a field only the branch holds) are no session grant, so the FAIL stays; any other error throws.
 async function sessionGrant(c, verb, ctx) {
   const d = await describeOf(ctx, c.object);
   const sobject = d?.name ?? c.object;
   try {
-    if (!c.field) { const g = await objectGrant(c, ctx, sobject, verb, {}); return g.ok ? g.session : undefined; }
     // A field verb also needs the object verb under runAs: either side resting on a session-based set can be why it said no.
     const o = await objectGrant(c, ctx, sobject, verb, {});
-    const g = await fieldLevel(c, ctx, describeField(d, c.field), branchField(ctx.branch, c.object, c.field), sobject, verb);
-    return o.ok && g.fls ? [...new Set([...(o.session ?? []), ...(g.session ?? [])])] : undefined;
+    const g = c.field ? await fieldLevel(c, ctx, describeField(d, c.field), branchField(ctx.branch, c.object, c.field), sobject, verb) : { fls: true };
+    return o.ok && g.fls ? [o.session, g.session].filter(Boolean) : [];
   } catch (e) {
     if (e.code !== 'NO_ROWS') throw e;
-    return undefined;
+    return [];
   }
 }
 
@@ -2016,16 +2021,9 @@ const objectFrom = (sobject, verb) => `ObjectPermissions WHERE SobjectType = '${
 // The user permissions that give a verb on every object: Modify All Data gives each one, View All Data read alone.
 const allDataFor = (verb) => ['ModifyAllData', ...(verb === 'read' ? ['ViewAllData'] : [])];
 // They have no rows (the org's are 000 Ids), so they are read as user permissions, sets, groups and muting counted.
-// Returns their source and whether a branch file decided, or null.
-async function allData(c, ctx, verb) {
-  for (const p of allDataFor(verb)) {
-    const h = labelled(await personaHold(c, 'UserPermission', p, ctx), p.replace(/\B[A-Z]/g, ' $&'));
-    if (h) return h;
-  }
-  return null;
-}
-// A held grant's source with the grant's label added, else null.
-const labelled = (g, label) => (g.ok ? { from: `${g.from}, ${label}`, branch: g.branch, session: g.session } : null);
+const allData = (c, ctx, verb) => decide(...allDataFor(verb).map((p) => async () => labelled(await personaHold(c, 'UserPermission', p, ctx), p.replace(/\B[A-Z]/g, ' $&'))));
+// A held grant with its label added to its source; a no as it is.
+const labelled = (g, label) => (g.ok ? { ...g, from: `${g.from}, ${label}` } : g);
 // View All Fields on the object grants read of its fields: a branch set file's viewAllFields. The org writes a read row per
 // permissionable field (3 org sets, 2026-12-01) but a compound's part, which canRead reads by its compound's row; API 63.0.
 async function viewAllFields(c, ctx) {
@@ -2044,16 +2042,13 @@ async function fieldLevel(c, ctx, f, fieldXml, sobject, verb, writable = (x) => 
   const fromFile = fieldFromFile(c, f, fieldXml);
   // A describe exemption lifts FLS only: edit still needs a writable field (createable keeps a non-reparentable master-detail).
   const locked = exempt && verb === 'edit' && !fromFile && !writable(f);
-  const got = exempt && resolved ? {} : await canRead(c, { ...ctx, verb, names: { object: sobject, field: f?.name ?? c.field, compound: f?.compoundFieldName } });
   // View or Modify All Data do not override field-level security (Help, users_profiles_view_all_mod_all): only View All Fields does.
-  // A session-based read still asks View All Fields, which may give it outside the session.
-  const all = exempt || (got.ok && !got.session) || verb !== 'read' ? null : await viewAllFields(c, ctx);
-  const fls = !locked && (exempt || got.ok || Boolean(all));
-  // The session-based sources the field side rests on: none when exempt or when View All Fields holds without one.
-  const session = exempt || (all && !all.session) ? undefined : got.ok ? got.session : all?.session;
+  const got = exempt && resolved ? {} : await decide(() => canRead(c, { ...ctx, verb, names: { object: sobject, field: f?.name ?? c.field, compound: f?.compoundFieldName } }),
+    ...(exempt || verb !== 'read' ? [] : [() => viewAllFields(c, ctx)]));
+  const fls = !locked && (exempt || got.ok);
   // A field the org lacks has no org rows: only a branch set's row for it decides, as pageCheck says.
   if (!fls && !f && !got.inFile) throw Object.assign(new Error(`${verb} access to ${c.object}.${c.field} is not checkable: the org lacks the field and no permission set on the branch holds a row for it`), { code: 'NO_ROWS' });
-  return { exempt, fromFile, locked, got, all, fls, session };
+  return { locked, fls, session: exempt ? undefined : got.session };
 }
 
 // Whether the persona holds a custom permission (a branch file or an org row by that name) or else a user permission.
@@ -2102,7 +2097,7 @@ async function userObjectRead(checks, ctx) {
       // The row leaves out a session-based set until a session activates it: one assigned that grants read makes a false row no answer.
       const { PARENT_FIELDS, parentName, sessionBased } = require('./validity');
       const sess = (await rest(`SELECT ${PARENT_FIELDS} FROM ${objectFrom(d.name, 'read')} AND ParentId IN ${activeSets(ctx.self)}`)).filter((r) => sessionBased(r.Parent)).map(parentName);
-      if (sess.length) return { ...row, status: 'handoff', error: `UserEntityAccess says ${ctx.self} cannot read ${c.object}, but it holds the session-based ${sess.join(', ')}, which grants read only in a session that activates it; ${noFlow(sess)}` };
+      if (sess.length) return { ...row, status: 'handoff', error: `UserEntityAccess says ${ctx.self} cannot read ${c.object}, but it holds the session-based ${sess.join(', ')}, which grants read only in a session that activates it; ${noFlow(sess.join(', '))}` };
       return { ...row, status: 'fail', evidence: 'verified', error: `${whoOf(c)} cannot read ${c.object}; ${await grantedBy(ctx, () => false, objectFrom(d.name, 'read'), 'Parent.')}` };
     } catch (e) {
       if (ctx.signal?.aborted) throw e;
@@ -2161,10 +2156,7 @@ async function flowAccessCheck(c, ctx) {
     if (want && !got.ok) grant = [enables, (await flowDef()) ? setupAccess(def.DurableId, 'FlowDefinition') : null, 'Parent.', 'no set in the branch grants it, and the org does not hold the flow'];
   } else {
     // Run Flows, else Manage Flow (Help: "Run Flow or Manage Flow"), the PermissionsManageInteraction column.
-    const run = await personaHold(c, 'UserPermission', 'RunFlow', ctx);
-    // A session-based Run Flows still asks Manage Flow, which may let the persona run it outside the session.
-    const manage = run.ok && !(want && run.session) ? null : await personaHold(c, 'UserPermission', 'ManageInteraction', ctx);
-    got = manage?.ok && !(run.ok && manage.session) ? { ok: true, ...labelled(manage, 'Manage Flow') } : run;
+    got = await decide(() => personaHold(c, 'UserPermission', 'RunFlow', ctx), async () => labelled(await personaHold(c, 'UserPermission', 'ManageInteraction', ctx), 'Manage Flow'));
     grant = [(x) => block(x, 'userPermissions').some((b) => /<name>(RunFlow|ManageInteraction)<\/name>/.test(b) && /<enabled>true</.test(b)), 'PermissionSet WHERE (PermissionsRunFlow = true OR PermissionsManageInteraction = true)'];
   }
   const by = want && !got.ok && grant ? await grantedBy(ctx, ...grant) : null;
@@ -2233,8 +2225,8 @@ async function flowData(c, ctx, xml) {
         continue;
       }
       // What only a session-based source gives this element, and those sources: objectGrant and fieldLevel name none when another source gives it.
-      const only = new Set(), sets = new Set();
-      const rests = ({ session = [] }, what) => session.forEach((n) => { only.add(what); sets.add(n); });
+      const only = new Set(), needs = [];
+      const rests = ({ session }, what) => { if (session) { only.add(what); needs.push(session); } };
       rests(grant, `${verb} ${object}`);
       const { outputs, queried, inputs, filters } = elementFields(b);
       const getFields = new Set(verb === 'read' ? outputs : []);
@@ -2262,7 +2254,7 @@ async function flowData(c, ctx, xml) {
         rests(r, `read ${object}.${field}`);
       }
       // As grantResult: access that only a session gives is the page's, so no data PASS follows; a FAIL above stays.
-      if (sets.size) line('handoff', onlyInSession(c, `can ${[...only].join(', ')}`, [...sets], `an error or a missing value at ${el}`));
+      if (needs.length) line('handoff', onlyInSession(c, `can ${[...only].join(', ')}`, needs, `an error or a missing value at ${el}`));
     } catch (e) { if (ctx.signal?.aborted) throw e; notUsage(e); line('error', e.message); }
   }
   ctx.signal?.throwIfAborted();
