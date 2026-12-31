@@ -100,3 +100,23 @@ test('a malformed token or a missing left value is UNKNOWN, not a literal or nul
   assert.equal(run([c('{!Record.Level__c}', 'EQUAL', 'High')]), true);
   assert.equal(run([c('{!Record.Note__c}', 'EQUAL', undefined)]), true, 'a blank right value is null');
 });
+
+test('a 15 and an 18 character Id of one record are equal, and two 15 character Ids differ by case', () => {
+  const at = (left, op, right) => evaluate({ criteria: [c('{!Record.Ref__c}', op, right)] }, { record: { Ref__c: left } });
+  assert.equal(at('0015g00000AbCdE', 'EQUAL', '0015g00000AbCdEAAV'), true);
+  assert.equal(at('0015g00000AbCdEAAV', 'EQUAL', '0015g00000AbCdE'), true);
+  assert.equal(at('0015g00000AbCdE', 'NE', '0015g00000AbCdEAAV'), false);
+  assert.equal(at('0015g00000AbCde', 'EQUAL', '0015g00000AbCdEAAV'), false, 'another record');
+  assert.equal(at('0015g00000AbCdE', 'EQUAL', '0015g00000AbCdEAAA'), false, 'the last three characters are not of this Id');
+  assert.equal(at('0015g00000AbCdE', 'EQUAL', '0015g00000AbCde'), false);
+  assert.equal(at('0015g00000AbCdE', 'NE', '0015g00000AbCde'), true);
+  assert.equal(at('0015e0000000001', 'EQUAL', '0015E0000000001'), false, 'both parse to one number, and are two records');
+});
+
+test('text that is not a pair of Ids keeps its own comparison', () => {
+  const at = (left, right) => evaluate({ criteria: [c('{!Record.Ref__c}', 'EQUAL', right)] }, { record: { Ref__c: left } });
+  assert.equal(at('Internationally', 'internationally'), UNKNOWN, '15 letters are a word');
+  assert.equal(at('123456789012345', '123456789012345.0'), UNKNOWN, 'one side only has the shape of an Id');
+  assert.equal(at('see 0015g00000AbCdE', 'see 0015g00000abcde'), UNKNOWN, 'a text that holds an Id');
+  assert.equal(at('0015g00000AbCdEAAV', '0015g00000abcdeaav'), UNKNOWN, 'case rules of 18 characters are not measured');
+});
