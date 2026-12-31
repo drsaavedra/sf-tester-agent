@@ -34,12 +34,6 @@ function reachIn(xml) {
   const next = new Map(kids(xml.replace(/^[\s\S]*?<Flow\b[^>]*>/, '')).map(([, , body]) => [kids(body).find(([, t]) => t === 'name')?.[2].trim(), refs(body)]));
   return (from) => { const seen = new Set(from); for (const n of seen) for (const r of next.get(n) ?? []) seen.add(r); return seen; };
 }
-// The elements a scheduled path of the start reaches: 'only' that path, or 'also' the immediate one. Any other element, one
-// that no path reaches included, runs in the save.
-function scheduledElements(reach, start) {
-  const now = reach(refs(start.replace(/<scheduledPaths>[\s\S]*?<\/scheduledPaths>/g, '')));
-  return new Map([...reach(all(start, 'scheduledPaths').flatMap(refs))].map((n) => [n, now.has(n) ? 'also' : 'only']));
-}
 // A record-triggered flow's start, entry conditions (raw, for criteria.js) and field writes. Draft and obsolete flows never run.
 function flowGraph(name, xml, source) {
   if (one(xml, 'status') === 'Active' && one(xml, 'processType') === 'Workflow') return processGraph(name, xml, source);
@@ -49,7 +43,6 @@ function flowGraph(name, xml, source) {
   if (one(xml, 'status') !== 'Active' || !object || !/^Record(Before|After)(Save|Delete)$/.test(trigger)) return none();
   const id = `Flow:${name}`;
   const before = trigger.startsWith('RecordBefore');
-  // triggerOrder is a child of the Flow root, not of <start>.
   const order = one(xml, 'triggerOrder');
   const node = {
     id, type: 'Flow', object, timing: before ? 'before' : 'after', stage: before ? 'before-save-flows' : 'after-save-flows',
@@ -65,13 +58,14 @@ function flowGraph(name, xml, source) {
   };
   const edges = [];
   const reach = reachIn(xml);
-  const later = scheduledElements(reach, start);
-  const onPath = (element) => (later.has(element) ? { scheduled: later.get(element) } : {});
+  // An element runs on a scheduled path 'only', or on it and 'also' in the save. One that no path reaches runs in the save.
+  const now = reach(refs(start.replace(/<scheduledPaths>[\s\S]*?<\/scheduledPaths>/g, '')));
+  const later = reach(all(start, 'scheduledPaths').flatMap(refs));
+  const onPath = (element) => (later.has(element) ? { scheduled: now.has(element) ? 'also' : 'only' } : {});
   const write = (obj, field, element, via, extra = {}) => edges.push({ from: id, to: `Field:${obj}.${field}`, kind: 'writes', confidence: 'extracted', element, via, ...extra, ...onPath(element) });
   // An element that is not read may write any field.
   const unread = (element, reason) => edges.push({ from: id, to: 'Field:?.?', kind: 'unread', obj: null, field: null, reason, confidence: 'extracted', element, ...onPath(element) });
-  // After the save an assignment to $Record is in memory only, until a later element on its path updates $Record. The docs do
-  // not say if an update that sets its own fields saves the assigned ones too, so with no other kind the write is possible.
+  // After the save, $Record is saved by a later update of it. The docs do not say if one that sets its own fields saves these too: possible.
   const updates = new Map(all(xml, 'recordUpdates').filter((u) => one(u, 'inputReference') === '$Record').map((u) => [one(u, 'name'), !/<inputAssignments>/.test(u)]));
   for (const a of all(xml, 'assignments')) {
     const whole = before ? [true] : [...reach([one(a, 'name')])].filter((n) => updates.has(n)).map((n) => updates.get(n));
@@ -107,14 +101,13 @@ function flowGraph(name, xml, source) {
 
 // --- Validation rules, roll-ups, workflow ----------------------------------------------------------------------------
 // Names a formula reads: no function names (followed by a paren), no literals, globals ($Permission, $User) kept apart.
-const WORDS = /^(?:true|false|null)$/i;
 function formulaReads(formula) {
   const f = (formula || '').replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '""').replace(/\/\*[\s\S]*?\*\//g, ' ');
   const fields = new Set();
   const globals = new Set();
   for (const m of f.matchAll(/(?<![\w.$])(\$?[A-Za-z_][\w.]*)(?![\w.]|\s*\()/g)) {
     if (m[1].startsWith('$')) globals.add(m[1]);
-    else if (!WORDS.test(m[1])) fields.add(m[1]);
+    else if (!/^(?:true|false|null)$/i.test(m[1])) fields.add(m[1]);
   }
   return { fields: [...fields].sort(), globals: [...globals].sort() };
 }
@@ -141,13 +134,12 @@ function workflowGraph(obj, xml, source) {
   const out = none();
   for (const raw of all(xml, 'rules')) {
     if (one(raw, 'active') !== 'true') continue;
-    const timed = all(raw, 'workflowTimeTriggers').length;
     const rule = raw.replace(/<workflowTimeTriggers>[\s\S]*?<\/workflowTimeTriggers>/g, '');
     const id = `WorkflowRule:${obj}.${one(rule, 'fullName')}`;
     const node = {
       id, type: 'WorkflowRule', object: obj, stage: 'workflow-rules', events: WF_EVENTS[one(rule, 'triggerType')] || [],
       criteria: { formula: one(rule, 'formula') ?? null, logic: one(rule, 'booleanFilter') ?? null, items: all(rule, 'criteriaItems').map((c) => ({ field: one(c, 'field'), operation: one(c, 'operation'), value: one(c, 'value') ?? null })) },
-      source, confidence: 'extracted', limits: timed ? ['time-dependent actions: run later, not read'] : [],
+      source, confidence: 'extracted', limits: /<workflowTimeTriggers>/.test(raw) ? ['time-dependent actions: run later, not read'] : [],
     };
     out.nodes.push(node);
     for (const a of all(rule, 'actions')) {
@@ -162,8 +154,7 @@ function workflowGraph(obj, xml, source) {
 }
 
 // --- Apex --------------------------------------------------------------------------------------------------------------
-// from src/cascade.js: stripCode, SKIP, DML (now keeps the verb), outerFrom, inner, PRIMITIVE and the declaration scan.
-// The field name of a put('Field__c', x) stays: it is the one string that names a write.
+// from src/cascade.js: stripCode, SKIP, DML, outerFrom, inner, PRIMITIVE and the declaration scan. A put('Field__c', x) keeps its field name.
 const stripCode = (src) => src.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|(\.\s*put\s*\(\s*'\w+')|'(?:\\.|[^'\\\n])*'/gi, (m, put) => put ?? (m[0] === "'" ? "''" : ' '));
 const SKIP = new Set(['insert', 'update', 'upsert', 'delete', 'undelete', 'merge', 'return', 'new', 'else', 'throw', 'case', 'when', 'in', 'is']);
 const DML = /\b(?<!\bFOR\s+)(insert|update(?!\s+(?:tracking|viewstat)\s*[\],])|upsert|delete|undelete|merge)\s+([^;]+);|\bDatabase\s*\.\s*(insert|update|upsert|delete|undelete|merge)(?:Async|Immediate)?\s*\(\s*([^;]+)/gi;
@@ -224,7 +215,6 @@ function receiverAt(code, dot) {
   }
 }
 
-// The argument text of the call whose "(" is at open, up to its matching ")".
 const argsAt = (code, open) => { let d = 0; for (let i = open; i < code.length; i++) { if (code[i] === '(') d++; else if (code[i] === ')' && --d === 0) return code.slice(open + 1, i); } return ''; };
 // The text just before the unmatched "(" that encloses at, and which top-level argument at is in; ['', 0] when the statement starts first.
 const enclosingCall = (code, at) => { let d = 0; let arg = 0; for (let i = at - 1; i >= 0; i--) { const c = code[i]; if (')]'.includes(c)) d++; else if ('(['.includes(c) && d-- === 0) return [code.slice(Math.max(0, i - 60), i), arg]; else if (!d && c === ',') arg++; else if (!d && ';{}'.includes(c)) return ['', 0]; } return ['', 0]; };
@@ -239,12 +229,8 @@ const handedOver = (code, at, end) => {
 };
 // The methods of a queued, batch or scheduled class that Apex runs.
 const JOB = ['execute', 'start', 'finish'];
-// What code does with its objects of the class name: { calls: [{ method, at, from, over, typed }], open: [{ at, from }], jobs: [at] }.
-// open: where an object goes to code that is not read here, so any of its methods may run. from: where the object comes from;
-// over: the other values its variable gets before the call; typed: only the declared type says what the object is.
-// returns: a method name to 'self' (it gives an object of the class), 'maybe' or undefined. self: code is the class itself, and
-// these methods of it give one. start: where the method around a place starts, or undefined outside every method.
-// returns takes a static field too, as '.inst'. ponytail: a variable is followed in the block that declares it, not by path.
+// What code does with its objects of the class name. In calls and open, from: where the object comes from; over: later values of its variable; typed:
+// known by its declared type only; open: code that is not read here gets it. ponytail: a variable is followed in its block, not by path.
 function usesOf(code, name, returns, self = null, start = () => 0) {
   const calls = [];
   const open = [];
@@ -276,7 +262,6 @@ function usesOf(code, name, returns, self = null, start = () => 0) {
     seen.add(key);
     const text = code.slice(a, b);
     const sets = [...text.matchAll(new RegExp(`(?<![\\w.])(?:this\\s*\\.\\s*)?${v}\\s*=(?!=)`, 'gi'))].map((m) => ({ at: a + m.index, end: a + m.index + m[0].length }));
-    // A variable of a typed kind that only ever holds a new object is followed from that object.
     if (o.typed && sets.some((x) => look(/\s*(?:\([^()]*\)\s*)?new\b/iy, x.end)) && sets.every((x) => look(/\s*(?:null\s*;|(?:\([^()]*\)\s*)?new\b)/iy, x.end))) return;
     const over = o.typed ? [] : sets.filter((x) => x.at > o.from && !look(/\s*null\s*;/iy, x.end)).map((x) => x.at);
     for (const m of text.matchAll(new RegExp(`(?<![\\w.]|\\bnew\\s+)(?:this\\s*\\.\\s*)?${v}\\b(?!\\s*(?:=(?!=)|\\(|>)|\\s+(?!instanceof\\b)\\w)`, 'gi'))) {
@@ -287,7 +272,6 @@ function usesOf(code, name, returns, self = null, start = () => 0) {
       follow(a + m.index, next, { ...o, over: over.filter((x) => x < a + m.index) });
     }
   };
-  // The object is the value of the code at [at, end).
   function follow(at, end, o) {
     for (;;) {
       const m = look(/\s*\??\s*\.\s*(\w+)\s*(\()?/y, end);
@@ -320,7 +304,6 @@ function usesOf(code, name, returns, self = null, start = () => 0) {
   // H.make().go(), H.inst.go(), and in the class itself make().go() and this.
   for (const m of code.matchAll(new RegExp(`(?<![\\w.])${name}\\s*\\.\\s*(\\w+)\\s*(?:\\(|(?=\\??\\s*\\.))${self ? '|(?<![\\w.])this\\b(?!\\s*[.(])' : ''}${self?.length ? `|(?<![\\w.]|\\bnew\\s+)(?:this\\s*\\.\\s*)?(${self.join('|')})\\s*\\(` : ''}`, 'gi'))) {
     const called = m[1] ?? m[2];
-    // A method's own header is no call of it.
     if (m[2] && /[\w>\]]\s+$/.test(code.slice(Math.max(0, m.index - 40), m.index)) && !/\b(?:return|else)\s+$/i.test(code.slice(Math.max(0, m.index - 40), m.index))) continue;
     const call = m[0].endsWith('(');
     const r = called ? returns(`${call ? '' : '.'}${called.toLowerCase()}`) : 'self';
@@ -347,12 +330,7 @@ const ownCalls = (code, own) => [...code.matchAll(/(?<![\w.])(?:(\w+)\s*\.\s*)?(
 // { block(at): at's method block, before(at): whether a callout is on the path to at }: earlier in its method (a trigger body is
 // one), in a method of this class that it calls first, or before a call to it. ponytail: one class only, inner classes read as methods.
 function callouts(code, own, ms) {
-  const blocks = [];
-  for (let i = 0, depth = 0; i < code.length; i++) {
-    if (code[i] === '{' && depth++ === (own ? 1 : 0)) blocks.push({ open: i, close: closeOf(code, i) });
-    else if (code[i] === '}' && depth) depth--;
-  }
-  const block = (at) => holder(blocks, at);
+  const block = (at) => (own ? holder(ms.blocks, at) : undefined);
   const http = new Set(own ? ms.ranges.filter((r) => HTTP.test(code.slice(r.open, r.close))).map((r) => r.name) : []);
   const allows = !!own && /\bAllowsCallouts\b/i.test(code.slice(0, code.indexOf('{')));
   const sync = own ? ms.ranges.filter((r) => !r.future).map((r) => r.name) : [];
@@ -390,7 +368,6 @@ function guards(code, classes, own) {
   const scopes = new Map();
   const lookup = (q, n) => {
     const k = classes.get((q ?? own ?? '').toLowerCase());
-    // A plain name can be a static of a base class.
     const c = k && !q ? [k, ...basesOf(k, classes)].find((x) => declsOf(x).has(n.toLowerCase())) : k;
     if (!c) return null;
     const decl = declsOf(c).get(n.toLowerCase());
@@ -434,7 +411,6 @@ function guards(code, classes, own) {
   const frameAt = (at) => frames[atOrAfter(pos, at, (x) => x) - 1] ?? root;
   const setsOf = (s, name) => [...s.matchAll(new RegExp(`${name}\\s*(?:=(?!=)\\s*([^;]+)|(\\+\\+|\\+=)|--|-=)|(\\+\\+)\\s*${name}|--\\s*${name}`, 'gi'))];
   const valueOf = (m) => m[1]?.trim().toLowerCase() ?? (m[2] || m[3] ? 'up' : 'down');
-  // Whether v is the literal that opens a once guard (the opposite of what closes it).
   const opens = (g, v) => g.once && g.closes !== null && v === String(g.closes === 'false');
   // Whether a flag set to v keeps every later run out: a plain guard, an unread polarity, or v is the value that closes it.
   const shuts = (g, v) => !g.once || g.closes === null || v === g.closes;
@@ -442,9 +418,8 @@ function guards(code, classes, own) {
     const stack = [];
     for (let f = frameAt(at); f; f = f.up) stack.push(f);
     stack.reverse();
-    // Scope: the guarded block, or the method's rest after a return. Set back in scope (`running = false;`, `n--`, a flag
-    // set only to its open value), or reset to it right before a block `if`: no guard, every run writes; set right after a
-    // block `if`, in the `if`'s own block: as if inside; set only elsewhere (a bypass `off()`): a guard, never `once`.
+    // Scope: the guarded block, or the method's rest after a return. A flag set back in it, or reset right before a block `if`,
+    // guards nothing; one set right after that block counts as set inside; one set only elsewhere (a bypass) is never `once`.
     let outside = null;
     for (let k = stack.length - 1; k > 0; k--) {
       const g = stack[k].g;
@@ -454,7 +429,6 @@ function guards(code, classes, own) {
       if (!scopes.has(key)) scopes.set(key, setsOf(code.slice(g.from, end), g.name));
       const found = scopes.get(key);
       const sets = found.map(valueOf);
-      // A block `if`: its flag's sets in the same block as the `if`.
       const up = stack[k - 1];
       let all = null;
       if (g.from === stack[k].open) {
@@ -467,27 +441,24 @@ function guards(code, classes, own) {
       // setAt: where the flag is first set; a DML before it cascades while the flag is still unset.
       // A Boolean set only to the value that opens the guard (`if (!F) { F = false; ... }`): no guard, unless set after the block.
       if (sets.length) { if (sets[0] !== sets.at(-1)) continue; if (shuts(g, sets[0])) return { ...g, setAt: g.from + found[0].index }; }
-      const reopens = sets.length > 0 && opens(g, sets[0]);
       // A block `if` whose flag is set right after the block, in the same block as the `if`: every run that ran it sets it.
       if (all) {
         const after = all.filter((m) => m.at > end && frameAt(m.at) === up);
-        // Any other set in that block outside the guarded one (a conditional reset) re-opens the guard: not once; a set inside
-        // the guarded block does not count. A return in the block or before the set lets a run skip the set: not once.
+        // Not once: another set in that block outside the guarded one, or a return that can skip the set.
         const others = all.filter((m) => m.at < g.from || m.at > end);
         if (after.length && after.length === others.length && after[0].v === after.at(-1).v && shuts(g, after[0].v) && !/\breturn\b/.test(code.slice(g.from, after[0].at))) return { ...g, setAt: after[0].at };
       }
-      if (reopens) continue;
+      if (sets.length && opens(g, sets[0])) continue;
       outside ??= { ...g, once: false };
     }
     return outside;
   };
 }
 
-// A class's methods (depth-1 blocks) as ranges by position, and by lower-case name what a call of each one runs in the class:
-// reach surely, may possibly (loose: and any other method, since an object goes where the reader does not follow it).
-// The name '' is the code that runs when an object is made, '.x' the property or the inner class x. returns: see usesOf.
-// ponytail: an inner class is one block, so an object of it that is made runs all its methods.
+// A class's methods, and by name what a call runs: reach surely, may possibly, loose any method. '' is the code that makes an object, '.x' the
+// property or inner class x. returns: see gives. ponytail: an inner class is one block, so a new object of it runs all its methods.
 function methodsOf(code, own) {
+  const blocks = [];
   const ranges = [];
   const inners = [];
   // The properties and the inner classes: they run when they are used, not when an object is made.
@@ -498,15 +469,17 @@ function methodsOf(code, own) {
     const c = code[i];
     if (c === '{') {
       const h = code.slice(head, i);
-      const n = depth === 1 && (h.match(/(\w+)\s*\([^()]*\)\s*$/) || [])[1];
-      if (n && !NOT_CALLS.has(n.toLowerCase())) ranges.push({ name: n.toLowerCase(), head, open: i, close: closeOf(code, i), future: /@future\b/i.test(h) });
-      else if (depth === 1 && !/^\s*(?:static\s*)?$|=\s*new\b[^=]*$/i.test(h)) {
+      if (depth++ === 1) {
+        const n = h.match(/(\w+)\s*\([^()]*\)\s*$/)?.[1].toLowerCase();
         const type = h.match(/\b(?:class|interface|enum)\s+(\w+)/i);
-        const b = { name: `.${(type ?? h.match(/(\w+)\s*$/))?.[1].toLowerCase()}`, up: h.match(/\bextends\s+(?:\w+\s*\.\s*)?(\w+)/i)?.[1], open: i, close: closeOf(code, i) };
-        idle.push(b);
-        if (type) inners.push(b);
+        const b = { head, open: i, close: closeOf(code, i) };
+        blocks.push(b);
+        if (n && !NOT_CALLS.has(n)) ranges.push(Object.assign(b, { name: n, future: /@future\b/i.test(h) }));
+        else if (!/^\s*(?:static\s*)?$|=\s*new\b[^=]*$/i.test(h)) {
+          idle.push(Object.assign(b, { name: `.${(type ?? h.match(/(\w+)\s*$/))?.[1].toLowerCase()}`, up: h.match(/\bextends\s+(?:\w+\s*\.\s*)?(\w+)/i)?.[1] }));
+          if (type) inners.push(b);
+        }
       }
-      depth++;
     } else if (c === '}') depth--;
     else if (c !== ';') continue;
     head = i + 1;
@@ -577,7 +550,7 @@ function methodsOf(code, own) {
     futures[n] = [...f];
     if ([...p].some((x) => opaque.has(x))) loose.push(n);
   }
-  return { ranges, reach, may, futures, loose, fut, inners, returns, partAt };
+  return { blocks, ranges, reach, may, futures, loose, fut, inners, returns, partAt };
 }
 
 // The class a class extends (not one its inner classes extend), and the project's classes above it, nearest first.
@@ -617,10 +590,9 @@ function withBases(k, bases) {
     code += `${s}\n`;
   });
   code += '}';
-  const own = parts[0][1];
-  const ranges = methodsOf(code, k.name).ranges.filter((r) => r.open >= own);
   // The methods another class can call on the object; an overridden one has its __up name here.
-  const open = ranges.filter((r) => { const h = code.slice(r.head, r.open); return /\b(?:public|global)\b/i.test(h) && !/\bstatic\b/i.test(h) && !/__up\d+$/.test(r.name); }).map((r) => r.name);
+  const callable = (r) => /\b(?:public|global)\b/i.test(code.slice(r.head, r.open)) && !/\bstatic\b/i.test(code.slice(r.head, r.open)) && !/__up\d+$/.test(r.name);
+  const open = methodsOf(code, k.name).ranges.filter((r) => r.open >= parts[0][1] && callable(r)).map((r) => r.name);
   return { code, parts, open };
 }
 
@@ -629,23 +601,15 @@ const declarations = (code) => [...code.matchAll(/\b([A-Za-z_][\w.]*(?:\s*<[^<>;
 // The types a class of the project, or a base of it, declares the lower-case name with.
 const typesIn = (c, name, classes) => [c, ...basesOf(c, classes)].flatMap((k) => (k.declared ??= declarations(codeOf(k))).filter((m) => m[2].toLowerCase() === name && !NOT_TYPES.test(m[1])).map((m) => m[1]));
 
-// What one piece of stripped Apex writes, DMLs and calls; classes maps a lower-case class name to { name, src }.
-// ponytail: regex, not a parser; a name keeps every type it has in the file, so a reused name gives `ambiguous` edges.
-// object: the trigger's object, which Trigger.new and Trigger.newMap hold in its handlers too.
-// unread: a write whose field or object the reader cannot name (null for either), so it may be of the field asked about.
-// part: the [from, to] of one class in withBases' text. Only its facts count; a name it does not declare is its bases'.
+// What one piece of Apex writes, DMLs and calls. object: what Trigger.new holds; unread: a write with a field or object it cannot name; part: the
+// [from, to] of one class in withBases' text. ponytail: a name keeps every type it has in the file, so a reused one is `ambiguous`.
 function apexFacts(code, classes, own = null, object = null, part = null) {
   const guardOf = guards(code, classes, own);
   const guard = (at) => { const g = guardOf(at); return g ? { guard: g.id, ...(g.once ? { once: g.once, setAt: g.setAt } : {}) } : {}; };
   // Each lower-case name's declarations, a property's too; Apex names ignore case.
-  const decls = new Map();
-  const mine = new Set();
-  for (const m of declarations(code)) {
-    const n = m[2].toLowerCase();
-    if (part && (m.index < part[0] || (m.index >= part[1] && mine.has(n)))) continue;
-    if (part && m.index < part[1]) mine.add(n);
-    if (!NOT_TYPES.test(m[1])) (decls.get(n) ?? decls.set(n, []).get(n)).push({ type: m[1], at: m.index });
-  }
+  const found = declarations(code).map((m) => ({ name: m[2].toLowerCase(), type: m[1], at: m.index })).filter((d) => !NOT_TYPES.test(d.type) && (!part || d.at >= part[0]));
+  const mine = new Set(found.filter((d) => part && d.at < part[1]).map((d) => d.name));
+  const decls = Map.groupBy(found.filter((d) => !part || d.at < part[1] || !mine.has(d.name)), (d) => d.name);
   const declared = (name) => decls.get(name.toLowerCase()) ?? [];
   const types = new Map([...decls].map(([n, ds]) => [n, [...new Set(ds.map((d) => d.type))]]));
   const typesOfName = (name) => types.get(name.toLowerCase()) ?? [];
@@ -687,11 +651,9 @@ function apexFacts(code, classes, own = null, object = null, part = null) {
   const limits = [];
   const calls = [];
   const ms = own ? methodsOf(code, own) : null;
-  // u = new X(...) before the write, in its own method or outside every method in the write's own class body (a field, a static block), not an inner class's.
   const innerOf = (at) => (ms ? holder(ms.inners, at) : undefined);
   const methodAt = (at) => (ms ? holder(ms.ranges, at) : undefined);
-  // An Id taken from a Trigger.new row saves the trigger's own rows; a loop name is a row only inside its loop.
-  // ponytail: Trigger.newMap.keySet() and SOQL on those Ids read as other rows.
+  // An Id of a Trigger.new row saves the trigger's own rows. ponytail: Trigger.newMap.keySet() and SOQL on those Ids read as other rows.
   const rowLoops = [...code.matchAll(/\bfor\s*\(\s*\w+\s+(\w+)\s*:\s*Trigger\s*\.\s*new(?:Map\s*\.\s*values\s*\(\s*\))?\s*\)/gi)].map((m) => {
     const s = m.index + m[0].length; const b = code.slice(s).match(/^\s*\{/);
     return { name: m[1], from: s, to: b ? closeOf(code, s + b[0].length - 1) : code.indexOf(';', s) };
@@ -699,8 +661,7 @@ function apexFacts(code, classes, own = null, object = null, part = null) {
   const triggerRow = (v, at) => /^Trigger\s*\.\s*new\s*\[[^\]]*\]\s*\.\s*Id$/i.test(v) || rowLoops.some((l) => l.from < at && at < l.to && l.name === (v.match(/^(\w+)\s*\.\s*Id$/i) || [])[1]);
   const argsOf = (paren) => topLevel(argsAt(code, paren)).map((a) => a.match(/^\s*(\w+)\s*=(?!=)\s*([\s\S]*?)\s*$/)).filter(Boolean);
   const rowId = (paren, at) => argsOf(paren).some(([, f, v]) => f.toLowerCase() === 'id' && triggerRow(v, at));
-  // The name's last plain assignment or declaration before at: u = <a query>, or a later for (A__c u : ...), rebinds u.
-  // Apex names ignore case, so U = ... and for (A__c U : ...) rebind u too.
+  // The name's last assignment or declaration before at: u = <a query> and for (A__c U : ...) rebind u.
   const lastSet = (name, at) => {
     let p = -1;
     for (const a of code.slice(0, at).matchAll(new RegExp(`(?<![\\w.])${name}\\s*=(?![=>])`, 'gi'))) p = a.index;
@@ -722,13 +683,11 @@ function apexFacts(code, classes, own = null, object = null, part = null) {
     const shadowed = () => !!r && declared(m[1])[atOrAfter(declared(m[1]), r.head, (d) => d.at)]?.at < m.index;
     const [first] = r ? newsIn(r, m[1]) : [];
     const by = first?.at < m.index ? [first] : newsIn(undefined, m[1]).filter((n) => n.at < m.index && n.c === innerOf(m.index) && !shadowed());
-    // u = new Obj(Id = <a Trigger.new row>.Id); u.F = x saves the trigger's own rows, as the one-step form does.
     const built = by.length > 0;
     const rows = built && by.every((n) => n.rows) && rowNews.has(lastSet(m[1], m.index));
     for (const t of ts) writes.push({ obj: t, field: m[2], at: m.index, confidence: ts.length > 1 ? 'ambiguous' : 'inferred', ...(built ? { built } : {}), ...(rows ? { triggerRows: true } : {}), ...guard(m.index) });
   }
-  // The same write on a longer expression (Trigger.new[0].F = x, m.get(id).F = x, ((Obj__c) s).F = x), and r.put(F, x).
-  // One whose field, record or object is not in the text is unread; a write to a class or a collection is none.
+  // The same write on a longer expression (m.get(id).F = x), and r.put(F, x). One with no field, record or object in the text is unread.
   const note = (rec, field, reason) => {
     const ts = (typesOf(rec) ?? [null]).filter((t) => !t || (!isColl(t) && (/^sobject$/i.test(t) || (sobject(t) && !inners.has(t.toLowerCase())))));
     for (const t of ts) {
@@ -737,7 +696,6 @@ function apexFacts(code, classes, own = null, object = null, part = null) {
       else unread.push({ obj, field: field?.name ?? null, reason, at: rec.at, ...guard(rec.at) });
     }
   };
-  // A query's filter (WHERE Owner.Name = :x) is a read.
   const queries = [...code.matchAll(/\[\s*(?:SELECT|FIND)\b/gi)].map((m) => { let d = 0; let i = m.index; for (; i < code.length; i++) if (code[i] === '[') d++; else if (code[i] === ']' && --d === 0) break; return { open: m.index, close: i }; });
   for (const m of code.matchAll(/(?<=[\w\])]\s*)\.\s*(\w+)\s*(?:[-+*/|&]?=(?![=>])|\+\+|--)/g)) {
     if (m[1].toLowerCase() === 'id' || holder(queries, m.index)) continue;
@@ -784,7 +742,6 @@ function apexFacts(code, classes, own = null, object = null, part = null) {
   }
   // A write after a callout on its path, up to the DML that saves it: if the callout fails it writes nothing.
   if (CALLOUT.test(code)) {
-    // The saving DML is one in the write's own method; with none, the write's position.
     const co = callouts(code, own, ms);
     for (const w of writes) { const end = co.block(w.at)?.close ?? code.length; const d = dml.find((x) => x.at >= w.at && x.at < end && x.obj.toLowerCase() === w.obj.toLowerCase()); if (co.before(d?.at ?? w.at)) w.afterCallout = true; }
   }
@@ -810,7 +767,6 @@ function apexFacts(code, classes, own = null, object = null, part = null) {
       const record = !path.includes('.') && topLevel(args).every((a) => !a.trim() || /^\s*\w+\s*=(?!=)/.test(a)) && (!method || DATA_METHODS.has(method.toLowerCase())) && !jobOf(m);
       return !record && alien(path) ? path : null;
     }
-    // A call on the result of another call, or of an index: that expression was judged where it starts.
     if (/[)\]]\s*\??\s*\.\s*$/.test(code.slice(Math.max(0, m.index - lead.length - 60), m.index - lead.length))) return null;
     if (DATA_METHODS.has(m[2].toLowerCase()) || /^(?:this|super)\b/i.test(path) || /\.(?:sobjecttype|fields)\b/i.test(path)) return null;
     const ts = typesOfName(path.split('.')[0]);
@@ -821,8 +777,7 @@ function apexFacts(code, classes, own = null, object = null, part = null) {
     // In a trigger body h.go() is a call on the variable h, also when a class has that name.
     const c = !own && decls.has(m[1]?.toLowerCase()) ? null : classes.get((m[1] ?? m[3]).toLowerCase());
     if (!c) { const cls = outsideAt(m); if (cls) outside.push({ cls, at: m.index, async: jobOf(m) }); continue; }
-    // new X(...).m( is a sync call to m, unless it is the argument of enqueueJob, executeBatch, schedule or scheduleBatch.
-    // new H.In( makes the inner class '.In'.
+    // new X(...).m( is a sync call to m, unless it is a job; new H.In( makes the inner class '.In'.
     const method = (m[2] && /\bnew\s+$/i.test(code.slice(Math.max(0, m.index - 20), m.index)) ? `.${m[2]}` : m[2]) ?? (code.slice(m.index + m[0].length + argsAt(code, m.index + m[0].length - 1).length + 1).match(/^\s*\.\s*(\w+)\s*\(/) || [])[1] ?? null;
     const job = jobOf(m);
     const future = method && new RegExp(`@future\\b[^{;]*?\\bvoid\\s+${method}\\s*\\(`, 'i').test(codeOf(c));
@@ -845,48 +800,41 @@ function apexFacts(code, classes, own = null, object = null, part = null) {
 // The trigger operations a point in the body runs under, from the if / else if / else and `when` blocks around it.
 // ponytail: an `if` with no braces and a condition mixing && with || are read as "any operation", which over-reports.
 function opsAt(body, at, ops) {
+  const term = (t) => {
+    const s = t.trim().replace(/^\((.*)\)$/, '$1').trim();
+    const is = s.match(/^(!?)\s*Trigger\s*\.\s*is(Before|After|Insert|Update|Delete|Undelete)$/i);
+    if (is) return ops.filter((o) => o.split(' ').includes(is[2].toLowerCase()) !== !!is[1]);
+    const type = s.match(/^Trigger\s*\.\s*operationType\s*==\s*(?:System\s*\.\s*)?TriggerOperation\s*\.\s*(\w+)$/i);
+    return type && ops.filter((o) => named(o) === type[1].toUpperCase());
+  };
+  const named = (o) => o.replace(' ', '_').toUpperCase();
+  // exact: every term is read, so what the condition leaves out is what its else runs under.
   const condOps = (cond) => {
-    const c = cond.trim();
-    const term = (t) => {
-      const s = t.trim().replace(/^\((.*)\)$/, '$1').trim();
-      let m = s.match(/^(!?)\s*Trigger\s*\.\s*is(Before|After|Insert|Update|Delete|Undelete)$/i);
-      if (m) { const hit = ops.filter((o) => o.split(' ').includes(m[2].toLowerCase())); return m[1] ? ops.filter((o) => !hit.includes(o)) : hit; }
-      m = s.match(/^Trigger\s*\.\s*operationType\s*==\s*(?:System\s*\.\s*)?TriggerOperation\s*\.\s*(\w+)$/i);
-      return m ? ops.filter((o) => o.replace(' ', '_').toUpperCase() === m[1].toUpperCase()) : null;
-    };
-    if (c.includes('&&') && c.includes('||')) return { set: ops, exact: false };
-    const terms = c.split(c.includes('||') ? '||' : '&&').map(term);
-    if (c.includes('||')) return terms.every(Boolean) ? { set: ops.filter((o) => terms.some((t) => t.includes(o))), exact: true } : { set: ops, exact: false };
-    return { set: ops.filter((o) => terms.every((t) => !t || t.includes(o))), exact: terms.every(Boolean) };
+    const [any, every] = [cond.includes('||'), cond.includes('&&')];
+    const terms = any && every ? [null] : cond.split(any ? '||' : '&&').map(term);
+    const holds = (o) => (t) => !t || t.includes(o);
+    return { set: ops.filter((o) => (any ? terms.some(holds(o)) : terms.every(holds(o)))), exact: terms.every(Boolean) };
   };
   const stack = [];
   const closed = [];
   let head = 0;
   for (let i = 0; i < at; i++) {
-    const c = body[i];
-    if (c === '{') {
+    if (body[i] === '{') {
       const h = body.slice(head, i).trim();
-      const prev = closed[stack.length];
-      let block = { set: ops, chain: null };
-      let m;
-      if ((m = h.match(/^(else\s+)?if\s*\(([\s\S]*)\)$/))) {
-        const cond = condOps(m[2]);
-        const left = m[1] && prev?.exact ? ops.filter((o) => !prev.covered.includes(o)) : ops;
-        const chain = m[1] && prev ? { covered: [...new Set([...prev.covered, ...cond.set])], exact: prev.exact && cond.exact } : { covered: cond.set, exact: cond.exact };
-        block = { set: cond.set.filter((o) => left.includes(o)), chain };
-      } else if (/^else$/.test(h)) {
-        block = { set: prev?.exact ? ops.filter((o) => !prev.covered.includes(o)) : ops, chain: null };
-      } else if ((m = h.match(/^when\s+([\w\s,]+)$/i)) && !/^else$/i.test(m[1].trim())) {
-        const names = m[1].split(',').map((s) => s.trim().toUpperCase());
-        block = { set: ops.filter((o) => names.includes(o.replace(' ', '_').toUpperCase())), chain: null };
-      }
-      stack.push(block);
-      head = i + 1;
-    } else if (c === '}') {
+      const [, other, test] = h.match(/^(else\b)?\s*(?:if\s*\(([\s\S]*)\))?$/) ?? [];
+      const names = h.match(/^when\s+([\w\s,]+)$/i)?.[1].split(',').map((n) => n.trim().toUpperCase());
+      const prev = other && closed[stack.length];
+      const cond = test === undefined ? null : condOps(test);
+      const set = cond?.set ?? (names && names[0] !== 'ELSE' ? ops.filter((o) => names.includes(named(o))) : ops);
+      stack.push({
+        set: prev?.exact ? set.filter((o) => !prev.covered.includes(o)) : set,
+        chain: cond && { covered: [...(prev?.covered ?? []), ...cond.set], exact: cond.exact && (prev?.exact ?? true) },
+      });
+    } else if (body[i] === '}') {
       closed[stack.length - 1] = stack.pop()?.chain ?? null;
       closed.length = stack.length + 1;
-      head = i + 1;
-    } else if (c === ';') head = i + 1;
+    } else if (body[i] !== ';') continue;
+    head = i + 1;
   }
   return ops.filter((o) => stack.every((b) => b.set.includes(o)));
 }

@@ -17,13 +17,11 @@ const SCHEDULED = 'scheduled path';
 // ponytail: upsert cascades as an update, merge as a delete; a per-record insert/update split needs the data.
 const EVENT = { insert: 'insert', update: 'update', delete: 'delete', undelete: 'undelete', upsert: 'update', merge: 'delete' };
 const same = (a, b) => a?.toLowerCase() === b?.toLowerCase();
-// The object of a `Field:Obj.Name` id.
 const objOf = (f) => f.slice(6).split('.')[0];
 const cmp = (a, b) => { for (let i = 0; i < Math.max(a.length, b.length); i++) { if (a[i] === b[i]) continue; if (a[i] === undefined) return -1; if (b[i] === undefined) return 1; return a[i] < b[i] ? -1 : 1; } return 0; };
 
-// Flows of one stage: 1 to 1000 ascending, then no trigger order (one shared rank: ambiguous among themselves), then 1001 to 2000.
-// Equal orders run by API name ("alphabetical", case and collation unsaid): a pair whose order flips without case or
-// under locale collation ties, and the group shares one rank.
+// Flows of one stage: orders 1 to 1000, then none (one shared rank), then 1001 to 2000. Equal orders run by API name ("alphabetical", case and
+// collation unsaid): a pair whose order flips without case or under locale collation ties.
 const flowRank = (n) => (n.order == null ? [1, 0, ''] : [n.order <= 1000 ? 0 : 2, n.order, n.id]);
 const caseFlips = (a, b) => { const s = Math.sign(cmp([a], [b])); return s !== Math.sign(cmp([a.toLowerCase()], [b.toLowerCase()])) || s !== Math.sign(a.localeCompare(b, 'en')); };
 
@@ -36,8 +34,7 @@ function chain(graph, { object, event, field, record }) {
   const mayBe = (e) => (!e.obj || same(e.obj, fObj)) && (!e.field || same(e.field, fName));
   const written = (id) => graph.edges.filter((e) => e.from === id && (e.kind === 'writes' || (e.kind === 'unread' && (record || mayBe(e)))));
   const entries = [];
-  const cycles = [];
-  const cycleKeys = new Set();
+  const cycles = new Map();
   const deferred = [];
   const dropped = [];
   const stale = new Set();
@@ -46,7 +43,6 @@ function chain(graph, { object, event, field, record }) {
   const unread = new Map();
   // An inserted root record is saved at step 7: a save started before then cannot query it, so its root-object writes miss it.
   const unborn = (save, f) => event === 'insert' && save.depth > 0 && save.at[0] < STEP.save && same(objOf(f), object);
-  // Takes only writes that reach the checked record (an entry's `reaches`, from `misses`).
   const wrote = (f, save) => { const k = f.toLowerCase(); if (!save.depth) unread.set(k, 0); else if (!unread.has(k)) unread.set(k, STEP.save); };
   const ran = new Set();
   const resumedOf = new Map();
@@ -74,11 +70,10 @@ function chain(graph, { object, event, field, record }) {
       const tws = ws.filter((w) => same(w.to, target));
       const tw = tws.find((w) => !misses(w) && !possible(w)) ?? tws.find((w) => !misses(w)) ?? tws[0];
       const miss = tw && misses(tw);
-      const reach = !miss;
       const e = {
         component: node.id, type: node.type, object: save.object, event: save.event, save: save.n, depth: save.depth,
         stage, step: STEP[stage], at: [...save.at, STEP[stage]], via, writes: ws.map((w) => w.to),
-        writesField: reach && !!tw, confidence: (reach && tw?.confidence) || null,
+        writesField: !miss && !!tw, confidence: (!miss && tw?.confidence) || null,
         cascades: dml.map((d) => `${d.to.replace(/^CustomObject:/, '')} ${d.op}`), limits: [...new Set([...(node.limits || []), ...unread.map((u) => u.reason)])], ...extra,
         reaches: all.filter((w) => !misses(w)).map((w) => w.to),
       };
@@ -91,7 +86,6 @@ function chain(graph, { object, event, field, record }) {
       if (g) Object.assign(e, { guard: g.guard }, g.once ? { once: g.once } : {});
       if (tw?.afterCallout) e.afterCallout = true;
       if (e.writesField && (extra.async === SCHEDULED || possible(tw))) Object.assign(e, { confidence: 'ambiguous', possible: true });
-      // A change-only flow on an update may not run (criteria.js `changeOnly`).
       if (changeOnly(node.entry, save.event)) e.changeOnly = true;
       e.sort = [STEP[stage], pass, ...(extra.rerunOf ? [STEP[extra.rerunOf]] : []), ...rank];
       return e;
@@ -102,8 +96,7 @@ function chain(graph, { object, event, field, record }) {
     const carrier = (w) => (held(w) ? undefined : w.element ? dml.find((d) => d.element === w.element) : dml.find((d) => d.at >= w.at && same(d.to, `CustomObject:${objOf(w.to)}`)));
     const lands = (w) => carrier(w)?.at ?? w.at;
     const after = (w) => (split ? dml.filter((d) => d.at < lands(w)).at(-1) : undefined);
-    const late = new Map();
-    for (const w of writes) { const d = after(w); if (d) (late.get(d) ?? late.set(d, []).get(d)).push(w); }
+    const late = Map.groupBy(writes.filter(after), after);
     const resumed = new Map([...late].map(([d, ws]) => [d, { ...make(ws), cascades: [], resumedAfter: `${d.to.replace(/^CustomObject:/, '')} ${d.op}` }]));
     const again = (keep) => entry(save, node, stage, rank, { writes: writes.filter(keep), dml: dml.filter(keep), via, pass, extra, split });
     return { e: make(writes.filter((w) => !after(w))), writes, dml, resumed, again };
@@ -146,9 +139,7 @@ function chain(graph, { object, event, field, record }) {
         else if (c.open) { into(g, inner ?? [], false); if (k.queueable) lent.set(k, () => into(grp('async class'), inner ?? JOB, false)); }
         else if (c.made) { if (made.length) into(g, made); }
         else into(g, [method], !c.possible);
-        // A queued job's constructor runs now, in the caller's stage.
         if (queued && made.length) into(grp(null), made);
-        // The @future callees of a sync method run later.
         const fs = (queued ? [...JOB, ...made] : c.made ? made : [method]).flatMap((n) => k.futures?.[n] ?? []);
         if (fs.length) into(grp('future'), fs, !c.possible);
       }
@@ -174,16 +165,14 @@ function chain(graph, { object, event, field, record }) {
     const skip = (stage) => recursive && SKIPPED_ON_RECURSION.has(stage);
     const mine = (n, ev = save.event) => same(n.object, save.object) && (n.events || []).includes(ev);
     const items = [];
-    const flows = graph.nodes.filter((n) => n.type === 'Flow' && mine(n) && !skip(n.stage));
-    for (const f of flows) {
+    for (const f of graph.nodes.filter((n) => n.type === 'Flow' && mine(n) && !skip(n.stage))) {
       const [writes, dml] = [written(f.id), out(f.id, 'dml')];
       const it = entry(save, f, f.stage, flowRank(f), { writes: writes.filter((x) => x.scheduled !== 'only'), dml: dml.filter((x) => x.scheduled !== 'only') });
       const [w, d] = [writes.filter((x) => x.scheduled), dml.filter((x) => x.scheduled)];
-      // The node's own limits stay on its entry in the save.
       if (w.length || d.length) it.scheduled = entry(save, { ...f, limits: [] }, 'post-commit', flowRank(f), { writes: w, dml: d, split: false, extra: { async: SCHEDULED } });
       items.push(it);
     }
-    items.push(...triggerEntries(save, 'before', save.event, 'before-triggers', 1), ...triggerEntries(save, 'after', save.event, 'after-triggers', 1));
+    for (const timing of ['before', 'after']) items.push(...triggerEntries(save, timing, save.event, `${timing}-triggers`, 1));
     for (const v of graph.nodes.filter((n) => n.type === 'ValidationRule' && mine(n))) {
       items.push(entry(save, v, 'validation-rules', [0, v.id], { writes: [], dml: [], extra: { reads: out(v.id, 'reads').map((r) => r.to), globals: v.globals } }));
     }
@@ -195,36 +184,28 @@ function chain(graph, { object, event, field, record }) {
         rerun ||= writes.some((x) => same(x.to.split('.')[0], `Field:${save.object}`));
       }
       // A same-object field update reruns the before and after update triggers once, in the workflow step.
-      if (rerun) {
-        const extra = { rule: 'workflow-field-update-rerun' };
-        items.push(...triggerEntries(save, 'before', 'update', 'workflow-rules', 2, { ...extra, rerunOf: 'before-triggers' }));
-        items.push(...triggerEntries(save, 'after', 'update', 'workflow-rules', 2, { ...extra, rerunOf: 'after-triggers' }));
-      }
+      for (const timing of rerun ? ['before', 'after'] : []) items.push(...triggerEntries(save, timing, 'update', 'workflow-rules', 2, { rule: 'workflow-field-update-rerun', rerunOf: `${timing}-triggers` }));
     }
     if (!skip('parent-rollup')) {
       // One parent save per parent object: only its last roll-up field in sort order carries the update.
       const rollups = graph.edges.filter((e) => e.kind === 'rollup_summary' && same(e.from, `CustomObject:${save.object}`)).sort((a, b) => cmp([a.to], [b.to]));
-      const parentOf = (r) => r.to.split(':')[1].split('.')[0];
       rollups.forEach((r, i) => {
-        const parent = parentOf(r);
-        const last = !rollups.slice(i + 1).some((x) => same(parentOf(x), parent));
+        const parent = objOf(r.to);
+        const last = !rollups.slice(i + 1).some((x) => same(objOf(x.to), parent));
         const w = { to: r.to, confidence: 'extracted' };
         items.push(entry(save, { id: r.to, type: 'RollupSummary' }, 'parent-rollup', [0, r.to], { writes: [w], dml: last ? [{ from: r.to, to: `CustomObject:${parent}`, op: 'update' }] : [] }));
       });
     }
     items.sort((a, b) => cmp(a.e.sort, b.e.sort));
     const start = entries.length;
-    // The save one DML of e starts, or the cycle it closes.
     const cascade = (e, d, cycleOnly) => {
       const key = `${d.from}|${d.to}|${d.op}`;
       const seen = stack.findIndex((s) => s.key === key);
       if (seen >= 0) {
         const path = stack.slice(seen).map((s) => s.from);
         const last = stack[stack.length - 1];
-        // One cycle per full path and closing edge: identical DMLs in one body close the same loop again.
         const c = { entry: path[0], path: [...path, d.from], closingEdge: { from: last.from, to: last.to, op: last.op } };
-        const k = JSON.stringify(c);
-        if (!cycleKeys.has(k)) { cycleKeys.add(k); cycles.push(c); }
+        cycles.set(JSON.stringify(c), c);
         return;
       }
       if (cycleOnly) return;
@@ -233,8 +214,7 @@ function chain(graph, { object, event, field, record }) {
       if (ev) run({ object: d.to.replace(/^CustomObject:/, ''), event: ev, parent: save.object, depth: save.depth + 1, at: e.at, n: ++saves, from: e.component, possible: save.possible || d.possible }, [...stack, { key, from: d.from, to: d.to, op: d.op }]);
     };
     for (const item of items) {
-      // A Boolean flag guard is set by its block's first run and statics hold for the transaction: a later entry of the
-      // component skips its writes and DML under that flag (a DML back into the stack still closes its cycle). Not for counters.
+      // Statics hold for the transaction: a later entry skips its writes and DML under a flag that an earlier run set. Not for counters.
       const spent = (x) => x.once && ran.has(`${item.e.component}|${x.once}`);
       const skipped = item.dml.filter(spent);
       const set = [...item.writes, ...skipped].find(spent)?.guard;
@@ -297,17 +277,11 @@ function chain(graph, { object, event, field, record }) {
 
   // Ambiguous: ties in the same save, stage and pass the docs leave unordered.
   const ambiguous = [];
-  const groups = new Map();
-  for (const e of entries) {
-    const k = JSON.stringify([e.save, e.sort, e.async ? 'async' : '']);
-    (groups.get(k) ?? groups.set(k, []).get(k)).push(e);
-  }
-  for (const g of groups.values()) {
+  for (const g of Map.groupBy(entries, (e) => JSON.stringify([e.save, e.sort, e.async ? 'async' : ''])).values()) {
     if (g.length < 2) continue;
     const triggers = new Set(g.map((e) => e.trigger).filter(Boolean));
     const rule = g[0].stage === 'process-builder' ? 'process-builder-unordered' : g.every((e) => e.type === 'Flow') ? (nodes.get(g[0].component).order != null ? 'flows-equal-trigger-order' : 'flows-without-trigger-order') : triggers.size > 1 ? 'multiple-apex-triggers' : 'one-trigger-body-order';
-    // Inside one trigger the order of its writes is in the body, which the edges do not keep: a tie only for two writers,
-    // one of which can be an unread one.
+    // The edges do not keep the order of the writes in one trigger: a tie only for two writers, one of which can be unread.
     if (rule === 'one-trigger-body-order' && new Set(g.filter((e) => e.writesField || e.unread).map(head)).size < 2) continue;
     const id = ambiguous.length;
     for (const e of g) e.ambiguous = id;
@@ -326,10 +300,8 @@ function chain(graph, { object, event, field, record }) {
     component: e.component, at: e.at, stage: e.stage, reasons: [...(e.blindSpot ? [e.blindSpot] : []), ...e.limits],
     afterLastWriter: !!last && opaque(e) && (e.async === SCHEDULED ? e.component !== last.component : index.get(e) > index.get(last) || (e.ambiguous != null && e.ambiguous === last.ambiguous)),
   }));
-  // A static once-guard writes in the first trigger run only. Which records that run holds is not in the docs, so a guard
-  // that runs in the root save leaves its writes unsure unless the state says one record (`count` or `rows`).
-  // ponytail: a guard first run in a cascaded save is read as one run; the nested DML's record count is not known.
-  // Queued work runs in its own transaction (statics fresh): it is never a root-save run.
+  // A static once-guard writes in the first run only, and the docs do not say which records it holds: unsure unless the state says one.
+  // ponytail: a guard first run in a cascaded save is read as one run. Queued work is in its own transaction, with fresh statics.
   const st = record?.[Object.keys(record).find((k) => same(k, object))];
   const runs = st?.count ?? st?.rows?.length ?? null;
   // A sync writer is unsure under a root guard of its class, unless both are flags (`once`) and the flags differ.
@@ -355,7 +327,7 @@ function chain(graph, { object, event, field, record }) {
   for (const e of entries) { delete e.sort; delete e.reaches; delete e.unread; }
   // The state applies to the root save only: say which objects of it went unused.
   const ignoredState = record ? Object.keys(record).filter((k) => !same(k, object)) : [];
-  return { object, event, field: target, chain: entries, lastWriter, ambiguous, cycles, blindSpots, ...(record ? { dropped, blockedBy, ignoredState } : {}) };
+  return { object, event, field: target, chain: entries, lastWriter, ambiguous, cycles: [...cycles.values()], blindSpots, ...(record ? { dropped, blockedBy, ignoredState } : {}) };
 }
 
 module.exports = { chain };
