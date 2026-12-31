@@ -26,21 +26,36 @@ const SHARED = `
     for (let c = tree.firstChild(); c; c = tree.nextSibling()) out.push(c);
     return out;
   };
-  // The text under root as the page draws it, on a new line after a box of its own, a line end or a gap over a fifth of an em.
+  const turned = (t, css) => !css.writingMode.startsWith('horizontal')
+    || chain(t).some((n) => n.nodeType === 1 && (getComputedStyle(n).rotate !== 'none' || /^matrix\\([^,]+, (?!0,)/.test(getComputedStyle(n).transform)));
+  // The text under root as the page draws it, on a new line after a box of its own, a line end or a gap (parted).
   // at: the part of it that each element draws. nodes: each text node with its start. skip: text nodes to leave out.
   const drawnOf = (root, skip) => {
-    const [at, nodes] = [new Map(), []];
+    const [at, nodes, edges] = [new Map(), [], []]; // edges: the inline boxes that open or close after the last text
     let [text, tail, last, apart] = ['', ' ', null, false]; // tail: what the text ends in, drawn by last
     const rects = (t) => { const r = document.createRange(); r.selectNodeContents(t); return [...r.getClientRects()].filter((q) => q.width > 1 && q.height > 1); };
+    // A gap between two texts: a margin of 1 px, or over a fifth of an em of anything else (a highlight has a small padding). A soft
+    // wrap is none; there, and in a box on its side, the places say nothing, so a ::before or ::after between them is looked for.
+    const parted = (t, b, css) => {
+      const a = rects(last).at(-1);
+      if (!a) return true;
+      const fifth = parseFloat(css.fontSize) / 5;
+      const sum = (...names) => edges.flatMap(([, own, side]) => (own.display === 'contents' ? [] : names).map((x) => parseFloat(own.getPropertyValue(x.replace('*', side))) || 0)).reduce((x, y) => x + y, 0);
+      const margin = sum('margin-inline-*');
+      if (margin >= 1 || margin + sum('padding-inline-*', 'border-inline-*-width') > fifth) return true;
+      const gap = Math.max(b.left - a.right, a.left - b.right) > fifth;
+      const onLine = Math.abs(a.top + a.bottom - b.top - b.bottom) <= Math.max(a.height, b.height) && !(gap && turned(t, css));
+      return onLine ? gap : edges.some(([n, , side]) => !/^(none|normal|"")$/.test(getComputedStyle(n, side === 'start' ? '::before' : '::after').content));
+    };
     const add = (t, said, css) => {
       const solid = /\\S/.test(said);
       if (!said || (apart && !solid) || css.visibility !== 'visible' || skip?.has(t)) return;
       if (!apart && /^\\S/.test(said) && /\\S/.test(tail)) {
         const [b] = rects(t);
         if (!b) return; // nothing drawn, so it parts nothing and is part of no word
-        const a = rects(last).at(-1);
-        apart = !a || Math.abs(a.top + a.bottom - b.top - b.bottom) > Math.max(a.height, b.height) || Math.max(b.left - a.right, a.left - b.right) > parseFloat(css.fontSize) / 5;
+        apart = parted(t, b, css);
       }
+      edges.length = 0;
       if (apart && text) [text, tail] = [text + '\\n', ' '];
       apart = false;
       nodes.push([t, text.length]);
@@ -54,12 +69,14 @@ const SHARED = `
       if (n.nodeType !== 1) return;
       const own = getComputedStyle(n);
       if (own.display === 'none') return;
-      const [from, line] = [text.length, ownLine(n, own)];
+      const [from, line] = [text.length, ownLine(n, own) || (/^(img|canvas|video|iframe|object|embed)$/.test(n.localName) && n.getBoundingClientRect().width > 1)];
       apart ||= line;
+      edges.push([n, own, 'start']);
       if (n.localName === 'input' && /^(submit|button)$/.test(n.type)) add(n, n.value, own);
       const slotted = n.localName === 'slot' ? n.assignedNodes() : [];
       for (const c of slotted.length ? slotted : below(n)) walk(c, own);
       apart ||= line;
+      edges.push([n, own, 'end']);
       at.set(n, [from, text.length]);
     };
     walk(root);

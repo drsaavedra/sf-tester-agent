@@ -1451,8 +1451,9 @@ Some codes have cases that their message in the table does not show:
   - The text matches whole words, in any letter case. "Active" is not found in "Inactive" or "Not_Active". The same rule applies with `gone`.
   - A number is one word with its minus and its separators. "5" is not found in "2.5" or "-5", and "1" is not found in "1,000". But "100" is found in
     "100.00", which is the same amount.
-  - Two texts that the page draws with no gap between them are one word. "active" is not found in `In<b>active</b>`. A gap that only CSS makes
-    parts two words, and so does a new line or a button.
+  - Two texts that the page draws with no gap between them are one word. "active" is not found in `In<b>active</b>`. A margin of 1 px or
+    more parts two words, and so does a line break, a button or an icon. The padding of a tag in the line, for example of a search highlight, parts
+    them only when it is more than a fifth of the font size. A word that goes on in the next line because the box is narrow is still one word.
   - Japanese, Chinese, Thai, Lao, Khmer and Burmese put no space between words. In these scripts, a text is also found in a longer word.
     A Korean text must start at the start of a word, but a particle can follow it.
   - With `exact`, the text is the whole text of one element, in the letter case that the page shows: a CSS `text-transform` counts. A component that draws more text round its own text does not match.
