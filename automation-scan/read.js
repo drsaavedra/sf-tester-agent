@@ -456,7 +456,7 @@ function guards(code, classes, own) {
 }
 
 // A class's methods, and by name what a call runs: reach surely, may possibly, loose any method. '' is the code that makes an object, '.x' the
-// property or inner class x. returns: see gives. ponytail: an inner class is one block, so a new object of it runs all its methods.
+// property x, ':x' the inner class x. returns: see gives. ponytail: an inner class is one block, so a new object of it runs all its methods.
 function methodsOf(code, own) {
   const blocks = [];
   const ranges = [];
@@ -476,7 +476,7 @@ function methodsOf(code, own) {
         blocks.push(b);
         if (n && !NOT_CALLS.has(n)) ranges.push(Object.assign(b, { name: n, future: /@future\b/i.test(h) }));
         else if (!/^\s*(?:static\s*)?$|=\s*new\b[^=]*$/i.test(h)) {
-          idle.push(Object.assign(b, { name: `.${(type ?? h.match(/(\w+)\s*$/))?.[1].toLowerCase()}`, up: h.match(/\bextends\s+(?:\w+\s*\.\s*)?(\w+)/i)?.[1] }));
+          idle.push(Object.assign(b, { name: `${type ? ':' : '.'}${(type ?? h.match(/(\w+)\s*$/))?.[1].toLowerCase()}`, up: h.match(/\bextends\s+(?:\w+\s*\.\s*)?(\w+)/i)?.[1] }));
           if (type) inners.push(b);
         }
       }
@@ -522,13 +522,13 @@ function methodsOf(code, own) {
   for (const b of idle) {
     const n = b.name.slice(1);
     if (inners.includes(b)) {
-      if (direct.has(`.${b.up?.toLowerCase()}`)) direct.get(b.name).add(`.${b.up.toLowerCase()}`);
+      if (direct.has(`:${b.up?.toLowerCase()}`)) direct.get(b.name).add(`:${b.up.toLowerCase()}`);
       for (const m of code.matchAll(new RegExp(`\\bnew\\s+${n}\\s*\\(`, 'gi'))) add(m.index, b.name);
       for (const c of usesOf(code, n, () => undefined, null, startOf).calls) if (c.method[0] !== '.') add(c.at, b.name, !c.over?.length);
       continue;
     }
-    // A read of the property; one of a variable that the method declares by its name is none.
-    for (const m of code.matchAll(new RegExp(`(?<![\\w.])((?:this|${own})\\s*\\.\\s*)?${n}\\b(?!\\s*(?:[({]|=(?!=)))`, 'gi'))) {
+    // A read of the property: not its name as a type (Config c, List<Config>, a cast), nor a variable that the method declares by its name.
+    for (const m of code.matchAll(new RegExp(`(?<![\\w.]|\\w<|\\bnew\\s+)((?:this|${own})\\s*\\.\\s*)?${n}\\b(?!>|\\s*(?:[({]|=(?!=)|\\[\\s*\\])|\\s+(?!instanceof\\b)\\w|(?<=(?:[^\\w\\s]|\\breturn)\\s*\\(\\s*${n})\\s*\\)\\s*[\\w(])`, 'gi'))) {
       const r = holder(ranges, m.index);
       const mine = !r || m[1] || ![...code.slice(r.head, r.close).matchAll(new RegExp(`([\\w>\\]]+)\\s+${n}\\s*[=;,):]`, 'gi'))].some((d) => !SKIP.has(d[1].toLowerCase()));
       if (mine) add(m.index, b.name);
@@ -778,8 +778,8 @@ function apexFacts(code, classes, own = null, object = null, part = null) {
     // In a trigger body h.go() is a call on the variable h, also when a class has that name.
     const c = !own && decls.has(m[1]?.toLowerCase()) ? null : classes.get((m[1] ?? m[3]).toLowerCase());
     if (!c) { const cls = outsideAt(m); if (cls) outside.push({ cls, at: m.index, async: jobOf(m) }); continue; }
-    // new X(...).m( is a sync call to m, unless it is a job; new H.In( makes the inner class '.In'.
-    const method = (m[2] && /\bnew\s+$/i.test(code.slice(Math.max(0, m.index - 20), m.index)) ? `.${m[2]}` : m[2]) ?? (code.slice(m.index + m[0].length + argsAt(code, m.index + m[0].length - 1).length + 1).match(/^\s*\.\s*(\w+)\s*\(/) || [])[1] ?? null;
+    // new X(...).m( is a sync call to m, unless it is a job; new H.In( makes the inner class ':In'.
+    const method = (m[2] && /\bnew\s+$/i.test(code.slice(Math.max(0, m.index - 20), m.index)) ? `:${m[2]}` : m[2]) ?? (code.slice(m.index + m[0].length + argsAt(code, m.index + m[0].length - 1).length + 1).match(/^\s*\.\s*(\w+)\s*\(/) || [])[1] ?? null;
     const job = jobOf(m);
     const future = method && new RegExp(`@future\\b[^{;]*?\\bvoid\\s+${method}\\s*\\(`, 'i').test(codeOf(c));
     // A chained call (new X(...).m(, X.m(...).n() runs methods the call record cannot name: the whole class.
@@ -790,7 +790,7 @@ function apexFacts(code, classes, own = null, object = null, part = null) {
   // Disp.run(X.class) and Disp.run(X.In.class): the dispatcher makes the object, so what it runs is possible.
   for (const m of code.matchAll(/(?<![\w.])(\w+)(?:\s*\.\s*(\w+))?\s*\.\s*class\b/gi)) {
     const c = classes.get(m[1].toLowerCase());
-    if (c && handedOver(code, m.index, m.index + m[0].length)) calls.push({ cls: c.name, method: m[2] ? `.${m[2]}` : null, at: m.index, async: null, open: true });
+    if (c && handedOver(code, m.index, m.index + m[0].length)) calls.push({ cls: c.name, method: m[2] ? `:${m[2]}` : null, at: m.index, async: null, open: true });
   }
   // A class's write or DML belongs to the method, property or inner class it is in: a call carries only what it reaches.
   for (const x of [...writes, ...dml, ...unread]) { const n = ms?.partAt(x.at); if (n) x.in = n; }

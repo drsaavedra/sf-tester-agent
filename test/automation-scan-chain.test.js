@@ -1952,3 +1952,14 @@ test('a write in an inner class or a property is possible, and sure when the cod
   const set = `public H() { ${SETS} } public static void set() { ${SETS} }`;
   table('public class In { }', [['Disp.run(H.In.class);', set, F], ['new H.In();', set, F], ['System.enqueueJob(new H.In());', set, F], ['new H();', set, H], ['H h = new H(); Integer i = h.other;', `public Integer other; public void idle() { ${SETS} }`, F]]);
 });
+
+test('a property and an inner class of one name are two parts, and the name of a type is no read of the property', (t) => {
+  const run = afterFlow(t);
+  const own = (code, body) => run('H.run();', { H: `public class H { ${code} static void run() { ${body} } }` });
+  const Type = `public class Config { public String name; public void apply() { ${SETS} } } public static Config config { get; set; }`;
+  assert.equal(own(Type, 'String n = config.name;'), MAYBE, 'a read of the property runs nothing of the inner class');
+  assert.equal(own(Type, 'new Config().apply();'), H, 'control: the inner class');
+  const Getter = `public class Config { } public static Config config { get { ${SETS} return null; } }`;
+  for (const read of ['String n = config.name;', 'Object o = config;', 'if (config == null) go();', 'if (config) go();', 'return (config);', 'Integer i = config < 2 ? 1 : 0;']) assert.equal(own(Getter, read), H, `a read: ${read}`);
+  for (const type of ['Config c = null;', 'Object o = new Config();', 'Object o = new Config[2];', 'List<Config> all;', 'Map<Config, Id> all;', 'Map<Id, Config> all;', 'Config[] all;', 'Object o = (Config) x;', 'return ((Config) x);', 'return (Config) x;']) assert.equal(own(Getter, type), MAYBE, `a type: ${type}`);
+});
