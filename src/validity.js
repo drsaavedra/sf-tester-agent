@@ -185,23 +185,23 @@ async function actsAs(s, id) {
 }
 
 // The user a replay runs a persona's route as: active, this profile, exactly these perm sets, as a superset is another view.
-// A session-based set or group counts only when the persona names it: one beside the named ones grants nothing until activated.
+// A session-based set or group is left out, as nobody activated it; with session, one that the persona names pairs too.
 // query reads every page; the assignments are asked by profile, not by a list of ids that grows with the users.
 // same pairs a persona's set name with an assignment's, one to one; exact unless a caller passes another.
-async function userFor(query, { profile, permissionSets, userId }, self, same = (a, b) => a === b) {
+async function userFor(query, { profile, permissionSets, userId }, self, same = (a, b) => a === b, session = false) {
   const name = profile.replace(/[\\']/g, '\\$&');
   const users = await query(`SELECT Id FROM User WHERE IsActive = true AND Profile.Name = '${name}' ORDER BY Username`);
-  const sets = users.length ? await query(`SELECT AssigneeId, PermissionSet.Type, ${SET_FIELDS} FROM PermissionSetAssignment WHERE Assignee.IsActive = true AND Assignee.Profile.Name = '${name}' AND PermissionSet.IsOwnedByProfile = false`) : [];
-  const session = (r) => r.PermissionSet.Type === 'Session'; // a session group's own set too (measured)
+  const sets = users.length ? await query(`SELECT AssigneeId, PermissionSet.Type, ${SET_FIELDS} FROM PermissionSetAssignment WHERE Assignee.IsActive = true AND Assignee.Profile.Name = '${name}' AND ${session ? 'PermissionSet.IsOwnedByProfile = false' : PERM_SETS}`) : [];
+  const bySession = (r) => r.PermissionSet.Type === 'Session'; // a session group's own set too (measured)
   const pairs = (mine) => {
     // The others first: a set and a session group can share a name, and only a session-based one may be left over.
-    const have = [...mine.filter((r) => !session(r)), ...mine.filter(session)];
+    const have = [...mine.filter((r) => !bySession(r)), ...mine.filter(bySession)];
     return permissionSets.every((p) => {
       const i = have.findIndex((r) => same(p, permName(r)));
       if (i < 0) return false;
       have.splice(i, 1);
       return true;
-    }) && have.every(session);
+    }) && have.every(bySession);
   };
   const matches = users.filter((u) => pairs(sets.filter((r) => r.AssigneeId === u.Id)));
   // The user the route was checked as first: two users with one persona can still see different records.

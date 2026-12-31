@@ -1121,8 +1121,8 @@ what each set grants, and the user's Id, in
 save one route once for each persona. The replay logs in as an active user with that profile and exactly those
 permission sets: the saved user while that user still matches, as two users of one persona can see different records,
 else the alias's user, else the first match by username. The saved persona does not include a session-based permission
-set or group, and a user who holds one still matches. So Login As must be on, unless the alias's user matches and
-is the one picked; with Login As off, the replay skips the saved user. A route run as another user than the saved one
+set or group, and a user who holds one still matches. A user who holds a saved name only as a session-based set or
+group does not match. So Login As must be on, unless the alias's user matches and is the one picked; with Login As off, the replay skips the saved user. A route run as another user than the saved one
 says so (`ran as <user>, not the saved user <id>`) on its console line and in the `--junit` output. `replay --baseline`
 keeps the saved user. If no user matches, the route is an `ERROR` with `NO_PERSONA_USER`: the org has no test user for
 it, so the product did not run. When the alias's user cannot open the app saved with the route (`APP_UNAVAILABLE`), the replay starts

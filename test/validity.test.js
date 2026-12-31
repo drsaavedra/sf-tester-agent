@@ -770,7 +770,7 @@ test('userFor matches a persona\'s sets exactly by default, as replay needs, and
   await assert.rejects(validity.userFor(query(['ns__Probe_Read']), persona(['Probe_Read', 'ns__Probe_Read']), undefined, loose), /NO_PERSONA_USER/);
 });
 
-test('userFor matches a session-based set or group the persona names, and ignores one it does not name', { timeout: 30_000 }, async () => {
+test('userFor matches a session-based set or group the persona names only for a caller that asks, and ignores one it does not name', { timeout: 30_000 }, async () => {
   // Rows as measured: a session set and a session group's own set are both Type Session; only the group's row has a PermissionSetGroup.
   const set = (Name, Type = 'Regular') => ({ AssigneeId: '005A', PermissionSet: { Name, NamespacePrefix: null, Type }, PermissionSetGroup: null });
   const group = (DeveloperName, Type) => ({ ...set(`${DeveloperName}_own`, Type), PermissionSetGroup: { DeveloperName, NamespacePrefix: null } });
@@ -778,13 +778,17 @@ test('userFor matches a session-based set or group the persona names, and ignore
   const query = (held) => async (q) => (q.includes('FROM User ') ? [{ Id: '005A' }]
     : [...held, set('X00e_profile', 'Profile')].filter((r) => (!q.includes("Type != 'Session'") || r.PermissionSet.Type !== 'Session') && (!q.includes('IsOwnedByProfile = false') || r.PermissionSet.Type !== 'Profile'))
       .map((r) => (q.includes('PermissionSet.Type,') ? r : { ...r, PermissionSet: { ...r.PermissionSet, Type: undefined } })));
-  const go = (held, permissionSets) => validity.userFor(query(held), { profile: 'Read Only', permissionSets });
+  const go = (held, permissionSets, ...ask) => validity.userFor(query(held), { profile: 'Read Only', permissionSets }, undefined, undefined, ...(ask.length ? ask : [true]));
   const held = [set('Sess', 'Session'), group('SessGrp', 'Session'), set('Probe_Read'), group('Grp', 'Group')];
   const plain = ['Probe_Read', 'Grp'];
   for (const named of [['SessGrp'], ['Sess'], ['Sess', 'SessGrp'], []]) assert.equal(await go(held, [...plain, ...named]), '005A', `named: ${named.join() || 'none'}`);
   await assert.rejects(go(held.slice(2), [...plain, 'SessGrp']), /NO_PERSONA_USER/, 'a named session group the user does not hold');
   await assert.rejects(go(held, ['Probe_Read', 'SessGrp']), /NO_PERSONA_USER/, 'a regular group the persona does not name is still another view');
   assert.equal(await go([group('Twin', 'Session'), set('Twin')], ['Twin']), '005A', 'one name for a session group and a set: the set pairs, the session group is left over');
+  // A replay does not ask: a saved persona names no session-based set, so its Probe_Read is never one that nobody activated.
+  await assert.rejects(go([set('Probe_Read', 'Session')], ['Probe_Read'], undefined), /NO_PERSONA_USER/, 'held only as session-based');
+  await assert.rejects(go([group('Grp', 'Session')], ['Grp'], undefined), /NO_PERSONA_USER/, 'a group held only as session-based');
+  assert.equal(await go(held, plain, undefined), '005A', 'one beside the named sets is still no other view');
 });
 
 // One rule for a token's refusal (verify's rule read and discover's persona parts): a coded 400 INVALID_TYPE only.
