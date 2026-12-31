@@ -762,16 +762,13 @@ const LAYOUT_ONLY = '; not checked: the Lightning page, only the layout was read
 const view = (content, object) => ({ actionName: 'View', type: 'Flexipage', content, formFactor: 'Large', pageOrSobjectType: object });
 const APP_MD = { actionOverrides: [view('SfUi_Dyn_Gated_Page', 'SfUiDyn__c'), view('SfUi_Gate_Record_Page', 'SfUiGate__c'), view('SfUi_Dyn_Typed', 'SfUiTyped__c')], profileActionOverrides: [] };
 // The org: Tooling rows by the SOQL's shape; the queries it was asked are kept.
-function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false }, flexi, readable = true, setFound = true, objectName, noProfile = false, noObject = false, objectViews = [], viewsOf = {}, unread = [], apexClass, grantedBy = [], authorApex = [], managed = { sets: [], groups: [] }, mutingSet = false, objectReadable = true, objectRows = true, typed = false, profileFullName = 'StandardAul', appMd = APP_MD, fieldDefs = [], typeActive = true, allData = null, groupSet = false, groupStatus = 'Updated', members = [], objectGrants = null, fieldGrants = null, grantors = [], holders = [{ Name: 'X00eProfileSet', NamespacePrefix: null, IsOwnedByProfile: true, Profile: { Name: 'Standard Platform User' } }], matched = 1, users = [['005A', ['SfUi_Probe']]], access = [], models = ['Private', 'Private'], entity = objectName ?? 'SfUiPrivate__c', describe404 = false, flowDef = '300FLOW', activeVersion = '301V', flowMeta = { isAdditionalPermissionRequiredToRun: true, runInMode: null }, runFlow = [], manageFlow = [], appSets = ['0PSprofile', '0PSnamed'], appMenu = [{ ApplicationId: '02uAPP', Name: 'SfUi_App', NamespacePrefix: null }, { ApplicationId: '02uAPP', Name: 'SfUi_App', NamespacePrefix: 'ns' }, { ApplicationId: '02uAPP', Name: 'SfUi_B', NamespacePrefix: null }], consoles = [], rules = [], bypass = [], sessions = [], sessionSets = [], allDataIds = ['0PSprofile'], grantIds = null, fieldGrantIds = null, sessionReads = [], sessionHeld = [], userRows = [] } = {}) {
+function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false }, flexi, readable = true, setFound = true, objectName, noProfile = false, noObject = false, objectViews = [], viewsOf = {}, unread = [], apexClass, grantedBy = [], authorApex = [], managed = { sets: [], groups: [] }, mutingSet = false, objectReadable = true, objectRows = true, typed = false, profileFullName = 'StandardAul', appMd = APP_MD, fieldDefs = [], typeActive = true, allData = null, groupSet = false, groupStatus = 'Updated', members = [], objectGrants = null, fieldGrants = null, grantors = [], holders = [{ Name: 'X00eProfileSet', NamespacePrefix: null, IsOwnedByProfile: true, Profile: { Name: 'Standard Platform User' } }], matched = 1, users = [['005A', ['SfUi_Probe']]], access = [], models = ['Private', 'Private'], entity = objectName ?? 'SfUiPrivate__c', describe404 = false, flowDef = '300FLOW', activeVersion = '301V', flowMeta = { isAdditionalPermissionRequiredToRun: true, runInMode: null }, runFlow = [], manageFlow = [], appSets = ['0PSprofile', '0PSnamed'], appMenu = [{ ApplicationId: '02uAPP', Name: 'SfUi_App', NamespacePrefix: null }, { ApplicationId: '02uAPP', Name: 'SfUi_App', NamespacePrefix: 'ns' }, { ApplicationId: '02uAPP', Name: 'SfUi_B', NamespacePrefix: null }], consoles = [], rules = [], bypass = [], sessions = [], sessionSets = [], allDataIds = ['0PSprofile'], grantIds = null, fieldGrantIds = null, sessionReads = [] } = {}) {
   const asked = [];
   const call = async (s, p) => {
     const q = decodeURIComponent(p.split('q=')[1] || '');
     asked.push(p.startsWith('/sobjects') ? p : q);
     // sessionReads: the session-based sets assigned to the user that grant read on the object.
     if (/FROM ObjectPermissions .*HasActivationRequired = true\)$/.test(q)) return { records: sessionReads.map((Name) => ({ Parent: { Name, NamespacePrefix: null } })) };
-    // sessionHeld: the PermissionSet rows of the user's session-based sets; userRows: the ObjectPermissions rows of all its sets.
-    if (/^SELECT Id, Name, .* FROM PermissionSet WHERE Id IN \(SELECT .*HasActivationRequired = true\)$/.test(q)) return { records: sessionHeld };
-    if (/^SELECT ParentId, .* FROM ObjectPermissions WHERE SobjectType = 'SfUiPrivate__c' .*IsActive = true\)$/.test(q)) return { records: userRows };
     // recordAccess: matched records of SfUiPrivate__c; users as [Id, set names] of the profile; access the UserRecordAccess rows in turn, the last kept.
     if (/FROM UserRecordAccess/.test(q)) return { records: access.length > 1 ? [access.shift()] : access };
     // rules: the active RestrictionRule rows (Tooling), or 'fail' for a refused read; bypass: the user's own columns
@@ -779,9 +776,13 @@ function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size
     if (/FROM RestrictionRule/.test(q)) { if (rules === 'fail') throw new (require('../src/errors').SfUiError)('API_ERROR', "sObject type 'RestrictionRule' is not supported.", { status: 400, errorCode: 'INVALID_TYPE' }); return { records: rules }; }
     if (/FROM PermissionSet WHERE Id IN \(SELECT PermissionSetId FROM PermissionSetAssignment WHERE AssigneeId/.test(q)) return { records: [{ PermissionsViewAllData: bypass.includes('ViewAllData'), PermissionsModifyAllData: bypass.includes('ModifyAllData') }] };
     if (/FROM ObjectPermissions WHERE SobjectType = .* AssigneeId/.test(q)) return { records: bypass.some((b) => /AllRecords/.test(b)) ? [{ PermissionsViewAllRecords: bypass.includes('ViewAllRecords'), PermissionsModifyAllRecords: bypass.includes('ModifyAllRecords') }] : [] };
-    // sessions: the session-based set names the recordAccess user holds (HasActivationRequired true).
-    if (/FROM PermissionSetAssignment WHERE AssigneeId = .* PermissionSet.HasActivationRequired = true$/.test(q)) return { records: sessions.map((Name) => ({ PermissionSet: { Name, NamespacePrefix: null } })) };
-    if (/FROM PermissionSetAssignment/.test(q)) return { records: users.flatMap(([AssigneeId, sets]) => sets.map((Name) => ({ AssigneeId, PermissionSet: { Name, NamespacePrefix: null }, PermissionSetGroup: null }))) };
+    // sessions: the session-based sets 005A holds, by name, or as [group, its own set's name]; rows as measured, both Type Session.
+    if (/FROM PermissionSetAssignment/.test(q)) {
+      const row = (AssigneeId, Name, on, group) => ({ AssigneeId, PermissionSet: { Name, NamespacePrefix: null, Type: on ? 'Session' : 'Regular', HasActivationRequired: on }, PermissionSetGroup: group ? { DeveloperName: group, NamespacePrefix: null } : null });
+      const all = [...users.flatMap(([id, sets]) => sets.map((n) => row(id, n, false))), ...sessions.map((n) => (Array.isArray(n) ? row('005A', n[1], true, n[0]) : row('005A', n, true)))];
+      const id = q.match(/WHERE AssigneeId = '(\w+)'/)?.[1];
+      return { records: all.filter((r) => (!id || r.AssigneeId === id) && !(q.includes("Type != 'Session'") && r.PermissionSet.Type === 'Session')) };
+    }
     if (/FROM User WHERE Id/.test(q)) return { records: [{ Username: `user-${q.match(/Id = '(\w+)'/)[1]}@x` }] };
     if (/FROM User WHERE IsActive/.test(q)) return { records: users.map(([Id]) => ({ Id })) };
     // models: the InternalSharingModel and ExternalSharingModel of entity, the one QualifiedApiName with a row.
@@ -3505,13 +3506,13 @@ test('recordAccess: a yes under an active restriction rule on the object is NEED
   assert.match(notWanted.out[0], /^NEEDS BROWSER ra .*read true in UserRecordAccess/);
 });
 
-test('recordAccess: a yes for a user who holds a session-based set or group is NEEDS BROWSER naming it; a no it cannot change stays a FAIL', { timeout: 30_000 }, async (t) => {
+test('recordAccess: a yes for a user who holds a session-based set or group is NEEDS BROWSER naming it; a no of one the persona does not name stays a FAIL', { timeout: 30_000 }, async (t) => {
   const p = project(t, [ra('ra', { read: true })]);
   const o = org({ access: [URA(true)], sessions: ['SfUi_Sess'] });
   const r = await gora(p, o);
   assert.equal(r.code, 0, r.out.join('\n'));
   assert.equal(r.out[0], 'NEEDS BROWSER ra SfUiPrivate__c a0T000000000000 session-based source: valid only in the session that activates it: user-005A@x holds SfUi_Sess, so read true may need that session: as user-005A@x, read /ui-api/records/a0T000000000000?layoutTypes=Full&modes=View with sf_api as=user after sf_login_as, and open the page only if that read cannot answer (403: no access); sf_login_as runs no login flow, so its session may not activate SfUi_Sess: a no read there is not a FAIL (read from UserRecordAccess for user-005A@x; no active restriction or scoping rule on SfUiPrivate__c; session-based SfUi_Sess) (requirement: req ra)');
-  assert.ok(o.asked.includes("SELECT PermissionSet.Name, PermissionSet.NamespacePrefix FROM PermissionSetAssignment WHERE AssigneeId = '005A' AND IsActive = true AND PermissionSet.HasActivationRequired = true"), o.asked.join('\n'));
+  assert.ok(o.asked.some((q) => q.includes("FROM PermissionSetAssignment WHERE AssigneeId = '005A' AND IsActive = true AND ")), o.asked.join('\n'));
   assert.match((await gora(p, org({ access: [URA(true)] }))).out[0], /^PASS ra /, 'control: no session-based source');
   const no = org({ access: [URA(false)], sessions: ['SfUi_Sess'] });
   assert.match((await gora(p, no)).out[0], /^FAIL ra .* read is false, the requirement says true/);
@@ -3522,18 +3523,14 @@ test('recordAccess: a yes for a user who holds a session-based set or group is N
 });
 
 // URA does not count a session-based source until a session activates it, so its no is not final for a persona that names one.
-const SESS = (more = {}) => ({ Id: '0PSsess', Name: 'SfUi_Sess', NamespacePrefix: null, PermissionSetGroup: null, PermissionsViewAllData: false, PermissionsModifyAllData: false, ...more });
-const ROW = (ParentId, ...on) => ({ ParentId, ...Object.fromEntries(['Read', 'Edit', 'Delete', 'ViewAllRecords', 'ModifyAllRecords'].map((n) => [`Permissions${n}`, on.includes(n)])) });
 const raSess = (expect, extra = {}) => ra('ra', expect, { persona: { profile: 'Standard Platform User', permissionSets: ['SfUi_Probe', 'SfUi_Sess'] }, ...extra });
-const sessOrg = (o = {}) => org({ users: [['005A', ['SfUi_Probe', 'SfUi_Sess']]], access: [URA(false)], sessionHeld: [SESS()], userRows: [ROW('0PSsess', 'Read')], ...o });
+const sessOrg = (o = {}) => org({ sessions: ['SfUi_Sess'], access: [URA(false)], ...o });
 
-test('recordAccess: a no on an expected yes that a session-based set the persona names can give is NEEDS BROWSER', { timeout: 30_000 }, async (t) => {
+test('recordAccess: a no on an expected yes is NEEDS BROWSER when the persona names a session-based set that the user holds', { timeout: 30_000 }, async (t) => {
   const p = project(t, [raSess({ read: true })]);
-  const o = sessOrg();
-  const r = await gora(p, o);
+  const r = await gora(p, sessOrg());
   assert.equal(r.code, 0, r.out.join('\n'));
   assert.equal(r.out[0], 'NEEDS BROWSER ra SfUiPrivate__c a0T000000000000 read false in UserRecordAccess, which does not count the session-based SfUi_Sess until a session activates it: as user-005A@x, read /ui-api/records/a0T000000000000?layoutTypes=Full&modes=View with sf_api as=user after sf_login_as, and open the page only if that read cannot answer (403: no access); sf_login_as runs no login flow, so its session may not activate SfUi_Sess: a no read there is not a FAIL (read from UserRecordAccess for user-005A@x; restriction rules not read, as no access asked is true; session-based SfUi_Sess) (requirement: req ra)');
-  assert.ok(o.asked.some((q) => q.startsWith('SELECT Id, Name, ') && q.endsWith("(SELECT PermissionSetId FROM PermissionSetAssignment WHERE AssigneeId = '005A' AND IsActive = true AND PermissionSet.HasActivationRequired = true)")), o.asked.join('\n'));
   // Any other answer keeps its verdict.
   const no = await gora(project(t, [raSess({ read: false })]), sessOrg());
   assert.match(no.out[0], /^PASS ra /, 'an expected no that reads no');
@@ -3541,50 +3538,35 @@ test('recordAccess: a no on an expected yes that a session-based set the persona
   assert.match(extra.out[0], /^FAIL ra .* read is true, the requirement says false/, 'an expected no that reads yes');
   const both = await gora(project(t, [raSess({ read: true, edit: false })]), sessOrg({ access: [URA(false, true)] }));
   assert.match(both.out[0], /^FAIL ra \S+ \S+ edit is true, the requirement says false \(/, 'a FAIL of another verb decides, and the open no is not in it');
+  const none = await gora(project(t, [ra('ra', { read: true })]), sessOrg());
+  assert.match(none.out[0], /^FAIL ra .* read is false, the requirement says true/, 'one the persona does not name');
 });
 
-test('recordAccess: a session-based source hands off a no only for the access it can give', { timeout: 30_000 }, async (t) => {
-  const line = async (expect, o) => (await gora(project(t, [raSess(expect)]), sessOrg(o))).out[0];
-  const hands = (verb) => new RegExp(`^NEEDS BROWSER ra \\S+ \\S+ ${verb} false in UserRecordAccess`);
-  assert.match(await line({ read: true }, { userRows: [] }), /^FAIL ra .* read is false, the requirement says true/, 'nothing on the object');
-  assert.match(await line({ edit: true }, {}), /^FAIL ra .* edit is false/, 'read alone does not give edit');
-  // Another set of the user gives the plain read already, so sharing said no: only View or Modify All changes that.
-  const other = ROW('0PSother', 'Read', 'Edit', 'Delete');
-  assert.match(await line({ read: true }, { userRows: [other, ROW('0PSsess', 'Read')] }), /^FAIL ra .* read is false/, 'a read the user has without it');
-  assert.match(await line({ read: true }, { userRows: [other, ROW('0PSsess', 'Read', 'ViewAllRecords')] }), hands('read'), 'View All');
-  assert.match(await line({ edit: true }, { userRows: [other, ROW('0PSsess', 'Read', 'ViewAllRecords')] }), /^FAIL ra .* edit is false/, 'View All gives read alone');
-  assert.match(await line({ read: true }, { userRows: [other], sessionHeld: [SESS({ PermissionsViewAllData: true })] }), hands('read'), 'View All Data');
-  assert.match(await line({ edit: true }, { userRows: [other], sessionHeld: [SESS({ PermissionsViewAllData: true })] }), /^FAIL ra .* edit is false/, 'View All Data gives read alone');
+test('recordAccess: the rule of a no reads no grant of the source, for each verb', { timeout: 30_000 }, async (t) => {
   for (const verb of ['read', 'edit', 'delete', 'transfer', 'share']) {
-    assert.match(await line({ [verb]: true }, { userRows: [other, ROW('0PSsess', 'ModifyAllRecords')] }), hands(verb), `Modify All, ${verb}`);
-    assert.match(await line({ [verb]: true }, { userRows: [other], sessionHeld: [SESS({ PermissionsModifyAllData: true })] }), hands(verb), `Modify All Data, ${verb}`);
+    const o = sessOrg({ objectRows: false, objectReadable: false });
+    const r = await gora(project(t, [raSess({ [verb]: true })]), o);
+    assert.match(r.out[0], new RegExp(`^NEEDS BROWSER ra \\S+ \\S+ ${verb} false in UserRecordAccess, which does not count the session-based SfUi_Sess`), verb);
+    assert.ok(!o.asked.some((q) => /FROM ObjectPermissions|PermissionSetGroup\.Status/.test(q)), o.asked.join('\n'));
   }
-  for (const [verb, col] of [['edit', 'Edit'], ['delete', 'Delete'], ['transfer', 'Edit'], ['share', 'Edit'], ['share', 'Delete']]) {
-    assert.match(await line({ [verb]: true }, { userRows: [ROW('0PSsess', col)] }), hands(verb), `${col} gives ${verb}`);
-  }
-  assert.match(await line({ read: true }, { sessionHeld: [SESS(), SESS({ Id: '0PSbeside', Name: 'SfUi_Beside' })], userRows: [ROW('0PSbeside', 'Read')] }), /^FAIL ra .* read is false/, 'the read of a session-based set the persona does not name');
-  // A second session-based source is not activated either, so its read is none the user already has.
-  assert.match(await line({ read: true }, { sessionHeld: [SESS(), SESS({ Id: '0PSbeside', Name: 'SfUi_Beside' })], userRows: [ROW('0PSbeside', 'Read'), ROW('0PSsess', 'Read')] }), /^NEEDS BROWSER ra .*the session-based SfUi_Sess until a session activates it/);
 });
 
-test('recordAccess: a session-based set the persona does not name leaves a no a FAIL', { timeout: 30_000 }, async (t) => {
-  const r = await gora(project(t, [ra('ra', { read: true })]), sessOrg({ users: [['005A', ['SfUi_Probe']]] }));
+test('recordAccess: a session-based group has the name of the group in the line, once, beside a yes too', { timeout: 30_000 }, async (t) => {
+  const r = await gora(project(t, [raSess({ read: true, edit: true })]), sessOrg({ sessions: [['SfUi_Sess', 'Other_Set_Name']], access: [URA(true)] }));
+  assert.match(r.out[0], /^NEEDS BROWSER ra .* holds SfUi_Sess, so read true may need that session; edit false in UserRecordAccess, which does not count the session-based SfUi_Sess until .*; session-based SfUi_Sess\) \(requirement/, r.out.join('\n'));
+  assert.doesNotMatch(r.out[0], /Other_Set_Name/);
+});
+
+test('recordAccess: a name the user also holds as a regular set is that set, so its no is a FAIL', { timeout: 30_000 }, async (t) => {
+  const r = await gora(project(t, [raSess({ read: true })]), sessOrg({ users: [['005A', ['SfUi_Probe', 'SfUi_Sess']]], sessions: [['SfUi_Sess', 'SfUi_Sess']] }));
   assert.match(r.out[0], /^FAIL ra .* read is false, the requirement says true/, r.out.join('\n'));
-});
-
-test('recordAccess: a session-based group hands off a no by the group\'s name, and gives no answer until recalculated', { timeout: 30_000 }, async (t) => {
-  const p = project(t, [raSess({ read: true })]);
-  const group = (Status) => [SESS({ Name: 'Other_Set_Name', PermissionSetGroup: { DeveloperName: 'SfUi_Sess', NamespacePrefix: null, Status } })];
-  assert.match((await gora(p, sessOrg({ sessionHeld: group('Updated') }))).out[0], /^NEEDS BROWSER ra .*the session-based SfUi_Sess until/);
-  assert.match((await gora(p, sessOrg({ sessionHeld: group('Outdated') }))).out[0], /^ERROR ra SfUiPrivate__c group SfUi_Sess has Status Outdated, not Updated/);
 });
 
 test('recordAccess with timeoutMs: the last read decides before a session-based source hands a no off', { timeout: 30_000 }, async (t) => {
   const p = project(t, [raSess({ read: true }, { timeoutMs: 1000 })]);
   const more = { sleep: async () => {}, now: () => 0 };
   const late = sessOrg({ access: [URA(false), URA(true)] });
-  assert.match((await gora(p, late, more)).out[0], /^PASS ra /, 'a yes that comes late is the answer');
-  assert.ok(!late.asked.some((q) => q.startsWith('SELECT Id, Name, ')), 'and no session-based set is read');
+  assert.match((await gora(p, late, more)).out[0], /^NEEDS BROWSER ra .* holds SfUi_Sess, so read true may need that session: as /, 'a yes that comes late is the answer');
   const never = sessOrg();
   assert.match((await gora(p, never, more)).out[0], /^NEEDS BROWSER ra .* read false in UserRecordAccess/);
   assert.equal(never.asked.filter((q) => /FROM UserRecordAccess/.test(q)).length, 3);

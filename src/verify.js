@@ -1169,9 +1169,6 @@ async function groupGrant(members, mutes, fileGrants, orgGrants) {
 const profilesSeen = new WeakMap();
 const profileRows = (name, proj, rest) => perRun(profilesSeen, proj, name.toLowerCase(), () => rest(`SELECT Id, PermissionsViewAllData, PermissionsModifyAllData FROM PermissionSet WHERE Profile.Name = '${sq(name)}'`));
 
-// Throws for a group whose own set may not hold its members' grants yet.
-const recalculated = (full, group) => { if (group?.Status !== 'Updated') throw new Error(`group ${full} has Status ${group?.Status ?? 'unknown'}, not Updated: its own set is not recalculated, so it gives no answer`); };
-
 // Whether the persona holds a grant, and from where: a branch set file decides for itself, else the org's profile, set and group grants.
 // fileGrants(xml, muting) reads a branch file, orgGrants(ids, muting) asks the org; muting is true for a group's muting sets.
 async function personaGrants(c, { rest, proj, fileGrants: readFile, orgGrants }) {
@@ -1218,7 +1215,8 @@ async function personaGrants(c, { rest, proj, fileGrants: readFile, orgGrants })
       // An org group with no branch file in it: its own set holds the org's grants less its muting.
       if (!filed && !(parts && [...parts.members, ...parts.mutes].some((r) => r.xml))) {
         // Only a recalculated group's set is its grants less its muting: any other status gives no answer.
-        recalculated(full, set[0].PermissionSetGroup);
+        const status = set[0].PermissionSetGroup.Status;
+        if (status !== 'Updated') throw new Error(`group ${full} has Status ${status ?? 'unknown'}, not Updated: its own set is not recalculated, so it gives no answer`);
         if (sess) { sessionIds.push(set[0].Id); session.push(full); } else ids.push(set[0].Id);
         continue;
       }
@@ -2318,7 +2316,8 @@ async function recordAccessCheck(c, ctx) {
   const validity = require('./validity'); // at call time: validity loads the browser helpers
   // A set the persona names matches its assignment with the project namespace and case aside, as other verify lookups do.
   // ctx.self: the user a caller names (sf_preflight), read when it has the persona; verify names none.
-  const user = await validity.userFor(rest, c.persona, ctx.self, (a, b) => sameName(ctx.proj.namespace, a, b), true);
+  const same = (a, b) => sameName(ctx.proj.namespace, a, b);
+  const user = await validity.userFor(rest, c.persona, ctx.self, same, true);
   // userFor falls back to another match (one page, or a set name paired otherwise): never answer for the named user with it.
   if (ctx.self && user !== ctx.self) throw new Error(`the named user ${ctx.self} is not among the users read for this persona, so another user's access would answer`);
   const [who] = await rest(`SELECT Username FROM User WHERE Id = '${sq(user)}'`);
@@ -2342,43 +2341,25 @@ async function recordAccessCheck(c, ctx) {
   const open = await ruleOpen(c, ctx, { rest, sobject, user, yes });
   // URA ignored a session set not activated (n = 1, 11f); one activated in a session is not measured, so an expected yes
   // for a user holding any session-based source is the page's (choice 2, interim). An unexpected yes stays a FAIL.
-  const wanted = yes.filter((v) => c.expect[v] === true);
-  const sess = wanted.length ? (await rest(`SELECT PermissionSet.Name, PermissionSet.NamespacePrefix FROM PermissionSetAssignment WHERE ${assignedSession(user)}`)).map((r) => memberName(r.PermissionSet)) : [];
-  // An expected yes that reads no is the page's too, when a session-based source the persona names can give it.
-  const opened = await sessionOpens(c, ctx, { rest, sobject, user, verbs: asked.filter((v) => c.expect[v] === true && got[ACCESS[v]] !== true) });
-  const openers = [...new Set(opened.flatMap(([, sets]) => sets))];
-  const sources = [...new Set([...sess, ...openers])];
-  const hand = [...new Set([...open.verbs, ...(sess.length ? wanted : []), ...opened.map(([v]) => v)])];
+  const wants = asked.filter((v) => c.expect[v] === true);
+  const held = wants.length ? await validity.setsOf(rest, user) : { session: [] };
+  const wanted = held.session.length ? wants.filter((v) => yes.includes(v)) : [];
+  // An expected yes that reads no is the page's too, when the persona names such a source, or for a user asked about itself.
+  // A name that the user also holds as a regular set or group is that one.
+  const named = ctx.self ? held.session : held.session.filter((n) => c.persona.permissionSets.some((p) => same(p, n) && !held.permissionSets.some((x) => same(p, x))));
+  const closed = named.length ? wants.filter((v) => !yes.includes(v)) : [];
+  const sources = wanted.length ? held.session : closed.length ? named : [];
+  const hand = [...new Set([...open.verbs, ...wanted, ...closed])];
   const detail = `read from UserRecordAccess for ${name}; ${open.note}${sources.length ? `; session-based ${sources.join(', ')}` : ''}`;
   const base = { check: c.id, name: `${c.object} ${found[0].Id}`, detail, evidence: 'verified' };
   const off = asked.filter((v) => got[ACCESS[v]] !== c.expect[v] && !hand.includes(v));
   // Any other "no" stays final; a "yes" a rule or a session can take away is the browser's, read as the user (choices 15, 2).
   const why = [open.verbs.length && `${open.verbs.join(', ')} true in UserRecordAccess, which ignores restriction rules`,
-    sess.length && `session-based source: valid only in the session that activates it: ${name} holds ${sess.join(', ')}, so ${wanted.join(', ')} true may need that session`,
-    opened.length && `${opened.map(([v]) => v).join(', ')} false in UserRecordAccess, which does not count the session-based ${openers.join(', ')} until a session activates ${openers.length > 1 ? 'them' : 'it'}`].filter(Boolean);
+    wanted.length && `session-based source: valid only in the session that activates it: ${name} holds ${sources.join(', ')}, so ${wanted.join(', ')} true may need that session`,
+    closed.length && `${closed.join(', ')} false in UserRecordAccess, which does not count the session-based ${named.join(', ')} until a session activates ${named.length > 1 ? 'them' : 'it'}`].filter(Boolean);
   if (!off.length && hand.length) return { check: c.id, name: base.name, detail, status: 'handoff', error: `${why.join('; ')}: as ${name}, ${asUser(`/ui-api/records/${found[0].Id}?layoutTypes=Full&modes=View`)} (403: no access)${sources.length ? `; ${noFlow(sources)}` : ''}` };
   if (!off.length) return { ...base, status: 'pass' };
   return { ...base, status: 'fail', error: off.map((v) => `${v} is ${got[ACCESS[v]]}, the requirement says ${c.expect[v]}`).join('; ') };
-}
-// The object permissions each recordAccess verb needs besides sharing. Full access is taken to need edit and delete, not measured.
-const NEEDS = { read: ['Read'], edit: ['Edit'], delete: ['Delete'], transfer: ['Edit'], share: ['Edit', 'Delete'] };
-// Each verb read as no that a session-based set or group the persona names can give, with those names. It gives a verb by View
-// or Modify All, or by an object permission no other set of the user holds. Read from the org, as UserRecordAccess is.
-async function sessionOpens(c, ctx, { rest, sobject, user, verbs }) {
-  if (!verbs.length) return [];
-  const { permName } = require('./validity'); // at call time: validity loads the browser helpers
-  const held = await rest(`SELECT Id, Name, NamespacePrefix, PermissionSetGroup.DeveloperName, PermissionSetGroup.NamespacePrefix, PermissionSetGroup.Status, PermissionsViewAllData, PermissionsModifyAllData FROM PermissionSet WHERE Id IN (SELECT PermissionSetId FROM PermissionSetAssignment WHERE ${assignedSession(user)})`);
-  const named = held.map((set) => ({ set, full: permName({ PermissionSet: set, PermissionSetGroup: set.PermissionSetGroup }) })).filter(({ full }) => c.persona.permissionSets.some((n) => sameName(ctx.proj.namespace, n, full)));
-  if (!named.length) return [];
-  for (const { set, full } of named) if (set.PermissionSetGroup) recalculated(full, set.PermissionSetGroup);
-  const rows = await rest(`SELECT ParentId, PermissionsRead, PermissionsEdit, PermissionsDelete, PermissionsViewAllRecords, PermissionsModifyAllRecords FROM ObjectPermissions WHERE SobjectType = '${sq(sobject)}' AND ParentId IN (SELECT PermissionSetId FROM PermissionSetAssignment WHERE AssigneeId = '${sq(user)}' AND IsActive = true)`);
-  const always = rows.filter((r) => !held.some((h) => h.Id === r.ParentId));
-  const gives = (set, verb) => {
-    const own = rows.filter((r) => r.ParentId === set.Id);
-    return ['ModifyAll', ...(verb === 'read' ? ['ViewAll'] : [])].some((a) => set[`Permissions${a}Data`] || own.some((r) => r[`Permissions${a}Records`]))
-      || NEEDS[verb].some((n) => own.some((r) => r[`Permissions${n}`]) && !always.some((r) => r[`Permissions${n}`]));
-  };
-  return verbs.map((v) => [v, named.filter(({ set }) => gives(set, v)).map(({ full }) => full)]).filter(([, sets]) => sets.length);
 }
 // The active restriction and scoping rules (Tooling, spec limit 54), once a run. A refused read (400 INVALID_TYPE, 11d) is kept
 // as its cause; any other, after its one retry (queryPaged), is the ERROR of each check that waited for it, and is not kept.

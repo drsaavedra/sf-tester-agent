@@ -521,11 +521,11 @@ keep such a check in a check file.
   An expected true answer is also NEEDS BROWSER when the user holds a session-based permission set or group: it gives
   access only in a session that activates it. `sf_login_as` runs no login flow, so its session can be without the set
   or group: a "no" there is not a FAIL.
-  When `UserRecordAccess` says "no" to an expected yes, the line is NEEDS BROWSER if a session-based set or group that
-  the persona names can give the access. It can give the access in two ways: with View All (for read) or Modify All, or
-  with an object permission that no other set of the user gives. If the `Status` of such a group is not `Updated`, the
-  check is an ERROR. If the set or group cannot give the access, or the persona does not name it, the line is a FAIL. An
-  expected no stays as it is. For access through a different record, see L63 in `docs/known-limits.md`.
+  When `UserRecordAccess` says "no" to an expected yes, the line is NEEDS BROWSER if the persona names a session-based
+  set or group that the user holds. The check does not read what the set or group grants. If the user also holds a
+  regular set or group with that name, the name is the regular one. If the persona names no session-based one, the line
+  is a FAIL. An expected no stays as it is. `sf_preflight` asks about the user, thus each session-based set or group
+  that the user holds counts.
   Sharing that an async job writes, for example a sharing rule recalculation, can be late. With `timeoutMs` (a maximum of
   120000), the check reads the answer again each 500 ms. When `expect` has only true values, the check stops at the first
   answer that agrees. When `expect` has a false value, the check reads until the time ends and the last answer decides,

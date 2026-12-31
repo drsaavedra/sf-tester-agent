@@ -171,17 +171,22 @@ async function personaOf(s, alias = false, hashMs = HASH_MS) {
   return key;
 }
 
-// What a user is now, for a verdict: never the kept persona, since a set can be assigned while the browser is open. session:
-// the sets that count only once activated.
+// The names of a user's sets and groups. session: the ones that count only once activated.
+async function setsOf(query, id) {
+  const rows = await query(`SELECT PermissionSet.Type, PermissionSet.HasActivationRequired, ${SET_FIELDS} FROM PermissionSetAssignment WHERE AssigneeId = '${id}' AND IsActive = true AND PermissionSet.IsOwnedByProfile = false`);
+  const named = (session) => rows.filter(({ PermissionSet: p }) => (p.Type === 'Session' || p.HasActivationRequired) === session).map(permName);
+  return { permissionSets: named(false), session: named(true) };
+}
+
+// What a user is now, for a verdict: never the kept persona, since a set can be assigned while the browser is open.
 async function actsAs(s, id) {
   if (!id || id === 'unknown') throw new SfUiError('VIEWER_UNKNOWN', 'nobody can say who this page runs as');
   const query = queryAs(s);
   const [[user], sets] = await Promise.all([
     query(`SELECT Profile.Name FROM User WHERE Id = '${id}'`),
-    query(`SELECT PermissionSet.Type, PermissionSet.HasActivationRequired, ${SET_FIELDS} FROM PermissionSetAssignment WHERE AssigneeId = '${id}' AND PermissionSet.IsOwnedByProfile = false`),
+    setsOf(query, id),
   ]);
-  const named = (session) => sets.filter(({ PermissionSet: p }) => (p.Type === 'Session' || p.HasActivationRequired) === session).map(permName);
-  return { profile: user.Profile.Name, permissionSets: named(false), session: named(true) };
+  return { profile: user.Profile.Name, ...sets };
 }
 
 // The user a replay runs a persona's route as: active, this profile, exactly these perm sets, as a superset is another view.
@@ -359,4 +364,4 @@ async function profileSet(s, profile, unchecked, deadline) {
   return {};
 }
 
-module.exports = { id15, SET_FIELDS, PERM_SETS, read, readParts, changed, check, guarded, shape, hash, personaOf, actsAs, personaKey, userFor, permName, queryAs, queryPaged, permSetHashes, PROFILE, transient, refused, retryOnce, formNote };
+module.exports = { id15, SET_FIELDS, PERM_SETS, read, readParts, changed, check, guarded, shape, hash, personaOf, setsOf, actsAs, personaKey, userFor, permName, queryAs, queryPaged, permSetHashes, PROFILE, transient, refused, retryOnce, formNote };
