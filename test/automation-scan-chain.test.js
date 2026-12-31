@@ -1592,6 +1592,7 @@ test('a call to a class outside the project hides an earlier writer; standard Ap
     'A__c r = new A__c(); r.get(f); r.addError(x); A__c q = new A__c(Name = n); A__c.SObjectType.getDescribe(); Setting__c.getInstance(); Account a = new Account(); a.clone(); Account.getSObjectType();',
     'List<A__c> rows = new List<A__c>(); rows.add(r); rows[0].getErrors(); inherited.size(); Map<Id, A__c> m = new Map<Id, A__c>(rows); m.get(k).Name.length();',
     "HttpResponse res = null; res.getBody(); Database.SaveResult sr = null; sr.isSuccess(); String s = 'a'; s.trim(); Date d = Date.today(); d.addDays(1); throw new BadException('x');",
+    "LoggingLevel l = LoggingLevel.valueOf('INFO'); RoundingMode.valueOf('UP').name(); DisplayType.valueOf('ID'); SObjectType.A__c.getName(); TriggerOperation.values(); StatusCode.valueOf('X'); Page.Home.getUrl(); Request.getCurrent().getQuiddity(); List<FieldSetMember> fs; fs[0].getFieldPath(); FieldSet f = null; f.getFields(); Cases.generateThreadingMessageId(id);",
   ]) assert.equal(run(body), F, body);
   assert.equal(run('H.run();', { H: 'public class H { class In { void go() {} } enum Op { ONE } public static void run() { In i = new In(); i.go(); new In().go(); Op.ONE.name(); } }' }), F, 'the class\'s own inner types');
   assert.equal(run('H.run();', { H: 'public class H { public static void run() { pkg.Util.go(); } }' }), 'hidden by ApexClass:H', 'called one level down');

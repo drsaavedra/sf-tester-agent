@@ -182,7 +182,12 @@ const STANDARD = new Set(`system database schema trigger math string integer lon
   domaincreator timezone address location version installhandler stubprovider finalizer finalizercontext queueable queueablecontext batchable
   batchablecontext schedulable schedulablecontext asyncoptions asyncinfo businesshours continuation restcontext restrequest restresponse cookie
   queueableduplicatesignature describesobjectresult describefieldresult picklistentry recordtypeinfo childrelationship sobjectfield
-  formulaeval quickaction kbmanagement territorymgmt userprovisioning answers ideas process support invocable abstract virtual`.split(/\s+/));
+  formulaeval quickaction kbmanagement territorymgmt userprovisioning answers ideas process support invocable abstract virtual
+  logginglevel roundingmode displaytype soaptype triggeroperation statuscode jsontoken xmltag accesstype applicationreadwritemode sobjecttype fieldset
+  fieldsetmember sobjectdescribeoptions fielddescribeoptions filteredlookupinfo describetabresult describetabsetresult describecolorresult
+  describeiconresult datacategory cases emailmessages flexqueue resetpasswordresult sandboxcontext sandboxpostcopy installcontext uninstallcontext
+  uninstallhandler staticresourcecalloutmock multistaticresourcecalloutmock webservicemock page component datacloud datasource applauncher isvpartners
+  lxscheduler sfc slack txnsecurity visualeditor wave`.split(/\s+/));
 // Words that stand before a name with no type meant: x instanceof Handler, and SELECT Id, inside a query.
 const NOT_TYPES = /^(?:instanceof|select|from|where|and|or|not|like|by|as|asc|desc|nulls|limit|having|with|using|scope|typeof|then|end)$/i;
 // Methods of a record, a collection or a value: on a name the class does not declare (an inherited field), no class is called.
