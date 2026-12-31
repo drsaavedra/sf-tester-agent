@@ -920,25 +920,79 @@ test('a check whose branch file resolves into the bench key at read time is refu
   refused(await go(p, org({ md: ORG_MD('Edit') })), layout);
 });
 
-test('pageRequired with no flexiPage hands off when the project holds a Dynamic Forms page of the object, and names it', { timeout: 30_000 }, async (t) => {
-  const field = '<itemInstances><fieldInstance><fieldItem>Record.Size__c</fieldItem><identifier>f</identifier></fieldInstance></itemInstances>';
-  const file = (object, { type = 'RecordPage', items = field } = {}) => `<FlexiPage><flexiPageRegions>${items}</flexiPageRegions><sobjectType>${object}</sobjectType><type>${type}</type></FlexiPage>`;
-  const go = async (pages) => {
-    const p = pageProject(t);
-    for (const [name, xml] of Object.entries(pages)) { const f = path.join(p.dir, D, `flexipages/${name}.flexipage-meta.xml`); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, xml); }
-    const o = org({ typed: true, md: ORG_MD('Required') });
-    const r = await run(['verify', '--org', 'x', '--checks', p.file], { api: o.api });
-    return { line: r.out[0], code: r.code, asked: o.asked };
-  };
-  const plain = await go({});
+// A project whose size check names no flexiPage, with these FlexiPage files and changes to the check.
+const DYN_FIELD = '<itemInstances><fieldInstance><fieldItem>Record.Size__c</fieldItem><identifier>f</identifier></fieldInstance></itemInstances>';
+const dynFile = (object, { type = 'RecordPage', items = DYN_FIELD } = {}) => `<FlexiPage><flexiPageRegions>${items}</flexiPageRegions><sobjectType>${object}</sobjectType><type>${type}</type></FlexiPage>`;
+const besideDyn = async (t, { pages = { Typed_Page: dynFile('sfuityped__c') }, check = {}, ...o } = {}) => {
+  const p = pageProject(t);
+  for (const [name, xml] of Object.entries(pages)) { const f = path.join(p.dir, D, `flexipages/${name}.flexipage-meta.xml`); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, xml); }
+  const c = JSON.parse(fs.readFileSync(p.file, 'utf8'));
+  Object.assign(c.checks[0], check);
+  fs.writeFileSync(p.file, JSON.stringify(c));
+  const at = org({ typed: true, md: ORG_MD('Required'), ...o });
+  const r = await run(['verify', '--org', 'x', '--checks', p.file], { api: at.api, soap: at.soap });
+  return { line: r.out[0], code: r.code, asked: at.asked };
+};
+
+test('pageRequired with no flexiPage hands off a PASS of the layout alone when the project holds a Dynamic Forms page of the object, and names it', { timeout: 30_000 }, async (t) => {
+  const plain = await besideDyn(t, { pages: {} });
   assert.match(plain.line, /^PASS size Size__c /, plain.line);
-  const held = await go({ Typed_Page: file('sfuityped__c') });
-  assert.match(held.line, /^NEEDS BROWSER size Size__c the project holds the Dynamic Forms page Typed_Page of SfUiTyped__c, .*: give flexiPage and app/, held.line);
+  const held = await besideDyn(t);
+  assert.match(held.line, /^NEEDS BROWSER size Size__c the project holds the Dynamic Forms page Typed_Page of SfUiTyped__c, .*: give app, or flexiPage and app for a persona who gets that page \(layout SF UI Typed Layout from org: Required;/, held.line);
   assert.equal(held.code, 0);
   assert.deepEqual(held.asked.filter((q) => !plain.asked.includes(q)), [], 'no org call for it');
   // Controls: a page of another object, one that is no record page, one with no field on it, and one with the field in a comment.
-  const none = await go({ A: file('Account'), B: file('SfUiTyped__c', { type: 'AppPage' }), C: file('SfUiTyped__c', { items: '<itemInstances/>' }), E: file('SfUiTyped__c', { items: `<!-- ${field} -->` }) });
+  const none = await besideDyn(t, { pages: { A: dynFile('Account'), B: dynFile('SfUiTyped__c', { type: 'AppPage' }), C: dynFile('SfUiTyped__c', { items: '<itemInstances/>' }), E: dynFile('SfUiTyped__c', { items: `<!-- ${DYN_FIELD} -->` }) } });
   assert.match(none.line, /^PASS size Size__c .*only the layout was read/, none.line);
+});
+
+test('pageRequired beside a Dynamic Forms page keeps a FAIL of the layout, a record type error and what the field itself decides', { timeout: 30_000 }, async (t) => {
+  const optional = await besideDyn(t, { md: ORG_MD('Edit') });
+  assert.match(optional.line, /^FAIL size Size__c required is false, the requirement says true \(.*only the layout was read \(the Dynamic Forms page Typed_Page can differ/, optional.line);
+  assert.equal(optional.code, 1);
+  const off = await besideDyn(t, { md: { layoutSections: [] } });
+  assert.match(off.line, /^FAIL size Size__c not on layout SF UI Typed Layout \(.*Typed_Page can differ/, off.line);
+  const typo = await besideDyn(t, { check: { recordType: 'Beta_Typo' } });
+  assert.match(typo.line, /^ERROR size Size__c no record type Beta_Typo on SfUiTyped__c$/, typo.line);
+  const unnamed = await besideDyn(t, { check: { recordType: undefined } });
+  assert.match(unnamed.line, /^ERROR size Size__c name a recordType: SfUiTyped__c has record types$/, unnamed.line);
+  // Required on the field itself, so on every form: with the layout's Required and without it.
+  const describe = { name: 'Size__c', nillable: false, createable: true, defaultedOnCreate: false };
+  for (const b of ['Required', 'Edit']) {
+    const own = await besideDyn(t, { md: ORG_MD(b), describe });
+    assert.match(own.line, new RegExp(`^PASS size Size__c \\(layout SF UI Typed Layout from org: ${b}.*; field required true from org`), own.line);
+  }
+  // An optional field is not decided by its definition, as a page can make it required.
+  assert.match((await besideDyn(t, { md: ORG_MD('Edit'), check: { expect: { required: false } } })).line, /^NEEDS BROWSER size Size__c /);
+});
+
+test('pageRequired with an app and no flexiPage asks which page the persona gets there, and its advice can be followed', { timeout: 30_000 }, async (t) => {
+  const check = { app: 'SfUi_App' };
+  const placing = (field) => ({ flexiPageRegions: [{ itemInstances: field ? [{ fieldInstance: { fieldItem: `Record.${field}`, fieldInstanceProperties: [{ name: 'uiBehavior', value: 'required' }] } }] : [{ componentInstance: { componentName: 'force:detailPanel' } }] }] });
+  const bare = await besideDyn(t, { check, flexi: placing(null) });
+  assert.match(bare.line, /^PASS size Size__c \(layout SF UI Typed Layout from org: Required.*; the persona gets SfUi_Dyn_Typed in SfUi_App, which places no fields\) \[predicted\]$/, bare.line);
+  const standard = await besideDyn(t, { check, appMd: { actionOverrides: [], profileActionOverrides: [] } });
+  assert.match(standard.line, /^PASS size Size__c .*; the persona gets Lightning's own page in SfUi_App, which places no fields\) \[predicted\]$/, standard.line);
+  const dyn = await besideDyn(t, { check, flexi: placing('Size__c') });
+  assert.match(dyn.line, /^NEEDS BROWSER size Size__c the persona gets the Dynamic Forms page SfUi_Dyn_Typed in SfUi_App, .*: give flexiPage SfUi_Dyn_Typed too \(/, dyn.line);
+  assert.match((await besideDyn(t, { check: { ...check, flexiPage: 'SfUi_Dyn_Typed' }, flexi: placing('Size__c') })).line, /^PASS size Size__c \(page SfUi_Dyn_Typed /);
+  // The app finds a page that only the org holds.
+  assert.match((await besideDyn(t, { pages: {}, check, flexi: placing('Size__c') })).line, /^NEEDS BROWSER size Size__c the persona gets the Dynamic Forms page SfUi_Dyn_Typed /);
+  assert.match((await besideDyn(t, { check, flexi: placing(null), appSets: [] })).line, /^ERROR size Size__c Standard Platform User cannot open app SfUi_App/);
+  // One layout for every record type: no recordType is asked for, and each type's page is read.
+  const rows = [{ LayoutId: '00hDEFAULT', Layout: { Name: 'Default Layout' }, RecordTypeId: null }];
+  const untyped = { check: { ...check, recordType: undefined }, rows };
+  assert.match((await besideDyn(t, { ...untyped, flexi: placing(null) })).line, /^PASS size Size__c \(layout Default Layout /);
+  const appMd = { actionOverrides: [], profileActionOverrides: [{ ...view('SfUi_Dyn_Typed', 'SfUiTyped__c'), profile: 'StandardAul', recordType: 'SfUiTyped__c.Beta_Type' }] };
+  const beta = await besideDyn(t, { ...untyped, appMd, flexi: placing('Size__c') });
+  assert.match(beta.line, /^NEEDS BROWSER size Size__c the persona gets the Dynamic Forms page SfUi_Dyn_Typed for record type Beta_Type in SfUi_App, .*: give flexiPage SfUi_Dyn_Typed and recordType Beta_Type too \(/, beta.line);
+  assert.match(verify.badChecks({ checks: [{ ...page('p', [LAYOUT]), app: 'a b' }] })[0], /^p: app must be a plain API name/);
+});
+
+test('a layout check lists the bench key once for all the FlexiPage files of the project', { timeout: 30_000 }, async (t) => {
+  const homes = t.mock.method(require('node:os'), 'homedir');
+  const count = async (n) => { homes.mock.resetCalls(); await besideDyn(t, { pages: Object.fromEntries(Array.from({ length: n }, (_, i) => [`P${i}`, dynFile('Account')])) }); return homes.mock.callCount(); };
+  assert.equal(await count(12), await count(1));
 });
 
 test('pageRequired picks the record type row, else the default row, and escapes every value in a query', { timeout: 30_000 }, async (t) => {

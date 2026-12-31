@@ -46,7 +46,9 @@ async function requiredChecks(s, blocked, { org, verify }) {
   const asked = fields.filter((f) => !f.unread);
   if (!asked.length) return fields;
   const { profile, permissionSets } = await validity.personaOf(s, true);
-  const checks = asked.map((f, i) => ({ id: `explain${i}`, kind: 'pageRequired', persona: { profile, permissionSets }, object: f.object, field: f.field, expect: { required: true }, covers: [`fields/${f.object}.${f.field}`] }));
+  // The layout decides only where every blocked form of the object came from it; a page's form is told apart by its source.
+  const form = (o) => (blocked.every((b) => b.object !== o || b.form?.model?.source === 'pageLayout') ? 'pageLayout' : 'page');
+  const checks = asked.map((f, i) => ({ id: `explain${i}`, kind: 'pageRequired', persona: { profile, permissionSets }, object: f.object, field: f.field, form: form(f.object), expect: { required: true }, covers: [`fields/${f.object}.${f.field}`] }));
   const out = await access.run({ org, checks, project });
   // A check with no line did not run, so it was not searched. A NEEDS BROWSER status is two words.
   return [...fields.filter((f) => f.unread), ...asked.map((f, i) => { const line = out.lines.find((l) => l.replace(/^NEEDS BROWSER/, 'NEEDS').split(' ')[1] === `explain${i}`); return line ? { ...f, profile, line } : { ...f, unread: `not run: ${out.problems?.join('; ') || out.verdict}` }; })];

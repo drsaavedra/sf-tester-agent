@@ -295,9 +295,11 @@ Some rules for each family:
 - **Required field.** A page message gives field labels. Explain finds each field from its label in
   `/ui-api/object-info/<object>`. Two fields with the same label give no field. Then explain runs a `pageRequired`
   check of the field, with the profile and sets of the session's user, through the same runner as
-  `sf_verify_checks`. That check names no page, so it reads the layout only. When it says that the field is not on the
-  layout, but the form of the blocked save had the field, the layout is not the cause. The line is then `NOT SEARCHED`
-  and ends with the line of the check. A NEEDS BROWSER answer of the check is `NOT SEARCHED` too.
+  `sf_verify_checks`. That check names no page, so it reads the layout only. The form of the blocked save shows if the
+  user got the layout or a Dynamic Forms page. On the layout, the answer of the check is the cause. On a Dynamic Forms
+  page, only a field that is required on its own definition gives a cause. When the check says that the field is not on
+  the layout, but the form was a Dynamic Forms page or had the field, the layout is not the cause. The line is then
+  `NOT SEARCHED` and ends with the line of the check. A NEEDS BROWSER answer of the check is `NOT SEARCHED` too.
 - **api/ui split.** Explain loads the record page again and reads the field as `sf_assert_field` reads it. It does
   this only when the page still shows that record, and no form or dialog is open. Else it prints `NOT SEARCHED` with
   the reason. `STALE` and `NOT STALE` lines are observations, not causes, so they are `[verified]`.
@@ -405,10 +407,15 @@ keep such a check in a check file.
   layout, or a FlexiPage the check names, from the branch's file, else from the org. They save nothing: a field
   required only on a layout is enforced only by the UI. An object with active record types needs one named, and a
   record type the object lacks is an ERROR, an inactive one is an ERROR, and `Master` is always valid.
-  A check with no `flexiPage` reads the layout only. A Dynamic Forms page can differ from the layout. Thus when the
-  project holds a record page of the object that places fields, the line is NEEDS BROWSER and names the page: give
-  `flexiPage` and `app`. With no such page in the project, each line of the check ends with
-  `not checked: the Lightning page, only the layout was read`. The check finds a layout file on
+  A check with no `flexiPage` reads the layout only, and its line says
+  `not checked: the Lightning page, only the layout was read`. A Dynamic Forms page can differ from the layout. Thus
+  when the project holds a record page of the object that places fields, the line names the page. A FAIL of the layout
+  stays a FAIL. A field that is required on its own definition is required on each form, thus its PASS stays a PASS. A
+  PASS that the layout alone gives becomes NEEDS BROWSER: give `app`, or `flexiPage` and `app`. With `app` and no
+  `flexiPage`, the check finds the page that the persona gets in that app, before it gives such a PASS. A page that
+  places no fields, or the standard page, gives the PASS. A page that places fields is NEEDS BROWSER, and the line
+  gives its name. With no `recordType` on an object with active record types, the check finds the page for each record
+  type. A persona that cannot open the app is an ERROR. The check finds a layout file on
   the branch by its name in any case, also when the file name has escaped characters (`%28` for a bracket).
   On a `flexiPage`, the check reads each copy of the field, with its visibility rule and the rules of its containers.
   The line is NEEDS BROWSER when a required copy has such a rule, or when only some of the copies are required. A field

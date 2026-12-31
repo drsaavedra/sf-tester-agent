@@ -430,6 +430,39 @@ test('an api/ui split is STALE or NOT STALE after a reload, and neither is a cau
   assert.deepEqual(explain({ splits: [{ object: 'O', field: 'F', ui: 'a', api: 'b', after: 'b' }] }, [require('../src/explain/split').apiUiSplit, found]), ['STALE: O.F showed "a" until a reload, then "b" as the record holds [verified]', 'CAUSE rule R [predicted]'], 'a CAUSE line drops NO CAUSE');
 });
 
+// The check itself, on an org whose layout requires Amount__c, in a project that holds a Dynamic Forms page of the object.
+test('explain names a field the layout or its definition requires beside a Dynamic Forms page, by the form the session saw', { timeout: 30_000 }, async (t) => {
+  const { gather } = require('../src/explain/gather');
+  const access = require('../src/access');
+  const verify = require('../src/verify');
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-explain-dyn-'));
+  t.after(() => fs.rmSync(project, { recursive: true }));
+  fs.writeFileSync(path.join(project, 'sfdx-project.json'), JSON.stringify({ packageDirectories: [{ path: 'app' }], sourceApiVersion: '66.0' }));
+  fs.mkdirSync(path.join(project, 'app/flexipages'), { recursive: true });
+  fs.writeFileSync(path.join(project, 'app/flexipages/Req_Page.flexipage-meta.xml'), '<FlexiPage><flexiPageRegions><itemInstances><fieldInstance><fieldItem>Record.Amount__c</fieldItem></fieldInstance></itemInstances></flexiPageRegions><sobjectType>Req__c</sobjectType><type>RecordPage</type></FlexiPage>');
+  const rows = (q, own, on) => (/FROM CustomObject/.test(q) ? [{ Id: '01I' }] : /FROM ProfileLayout/.test(q) ? [{ LayoutId: '00h', Layout: { Name: 'L' }, RecordTypeId: null }]
+    : /FROM Layout/.test(q) ? [{ Metadata: { layoutSections: [{ layoutColumns: [{ layoutItems: on ? [{ field: 'Amount__c', behavior: own ? 'Edit' : 'Required' }] : [] }] }] } }] : assert.fail(q));
+  const saved = async (source, { own = false, on = true, fields = [{ apiName: 'Amount__c' }] } = {}) => {
+    api = { PINNED_VERSION: '66.0', call: async (s, p) => (p.startsWith('/sobjects/') ? { name: 'Req__c', fields: [{ name: 'Amount__c', permissionable: false, nillable: !own, createable: true, defaultedOnCreate: false }] } : { records: rows(decodeURIComponent(p), own, on) }) };
+    const blocked = [{ object: 'Req__c', fieldErrors: [{ apiName: 'Amount__c', message: 'Complete this field.' }], form: { model: { source, fields } } }];
+    const { required } = await gather({}, blocked, { org: 'o', verify: { project } });
+    return requiredField({ required, blocked: blocked.map((b) => ({ ...b, fieldErrors: [] })) }).causes[0];
+  };
+  const { run } = access;
+  let api;
+  t.mock.method(access, 'run', (a) => run(a, { main: (x, o) => verify.main(x, { ...o, api, connect: async () => ({ orgApiVersion: '67.0' }) }) }));
+  t.mock.method(require('../src/discover'), 'objectContext', async () => ({ onSave: { validationRules: [] } }));
+  t.mock.method(require('../src/validity'), 'personaOf', async () => ({ profile: 'P', permissionSets: [] }));
+  assert.match(await saved('pageLayout'), /^Req__c\.Amount__c is required for profile P \(layout L from org: Required/);
+  assert.match(await saved('pageLayout', { on: false, fields: [] }), /^Req__c\.Amount__c is required but not on layout L/);
+  assert.match(await saved('dynamicForms', { own: true }), /^Req__c\.Amount__c is required for profile P \(layout L from org: Edit; field required true from org/);
+  // On the page itself the layout is no cause, and the line asks for no page or app, which its reader cannot give.
+  for (const line of [await saved('dynamicForms'), await saved('dynamicForms', { on: false, fields: [] })]) {
+    assert.match(line, /^NOT SEARCHED: required field: Req__c\.Amount__c: .*Req_Page/);
+    assert.doesNotMatch(line, /give /);
+  }
+});
+
 test('gather marks a required-field check that did not run, or could not be read, as not searched, per asking object', async (t) => {
   const { gather } = require('../src/explain/gather');
   t.mock.method(require('../src/discover'), 'objectContext', async () => ({ onSave: { validationRules: [] } }));

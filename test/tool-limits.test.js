@@ -365,7 +365,7 @@ test('agent looks a quoted label up in step 0 repo only', () => {
 test('sf_verify_checks says when a page check needs a recordType', { timeout: 30_000 }, async () => {
   const { tools: listed } = await client.listTools();
   const said = listed.find((t) => t.name === 'sf_verify_checks').description;
-  assert.match(said, /- pageRequired, is a field required on the layout or page: \{ object, field, recordType\?, flexiPage\? with app, expect: \{ required \} \}\n/);
+  assert.match(said, /- pageRequired, is a field required on the layout or page: \{ object, field, recordType\?, app\?, flexiPage\? with app, expect: \{ required \} \}\n/);
   assert.match(said, /- componentVisible, does it see a component, action or field on a page: \{ object, flexiPage, app, component or field, action\?, recordType\?, cases: /);
   // Only these two kinds read it: a record check with a recordType saves with the persona's default one and does not say so.
   // On a layout, a type with no row of its own is an ERROR too (verify.js, "no layout row for record type").

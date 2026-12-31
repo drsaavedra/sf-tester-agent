@@ -290,6 +290,7 @@ function badChecks(file, proj = null, mapped = true) {
       if (typeof c.field !== 'string' || !FIELD.test(c.field)) return fail('field must be a plain API name');
       // The app decides which record page the persona gets, which must be the named flexiPage.
       if (c.flexiPage != null && (typeof c.app !== 'string' || !FIELD.test(c.app))) return fail('a check that names a flexiPage needs app, a plain API name: the app decides the persona\'s page');
+      if (c.app != null && (typeof c.app !== 'string' || !FIELD.test(c.app))) return fail('app must be a plain API name');
       if (typeof c.expect?.required !== 'boolean') return fail('expect.required must be true or false');
       return;
     }
@@ -1336,9 +1337,22 @@ async function grantedBy(ctx, granted, from, p = '', none) {
 // The project's record pages of an object that place fields (Dynamic Forms), by name; the files are read once a run.
 function fieldPages(object, ctx) {
   const { proj } = ctx;
-  ctx.fieldPages ??= folders(proj, 'flexipages').flatMap(filesUnder).filter((f) => f.endsWith('.flexipage-meta.xml')).map((f) => [path.basename(f, '.flexipage-meta.xml'), readIn(f, 'utf8')])
+  const key = ctx.fieldPages ? undefined : keyList();
+  ctx.fieldPages ??= folders(proj, 'flexipages').flatMap(filesUnder).filter((f) => f.endsWith('.flexipage-meta.xml')).map((f) => [path.basename(f, '.flexipage-meta.xml'), readIn(f, 'utf8', key)])
     .filter(([, xml]) => /<fieldInstance>/.test(xml) && /<type>\s*RecordPage\s*</.test(xml));
   return [...new Set(ctx.fieldPages.filter(([, xml]) => sameName(proj.namespace, xml.match(/<sobjectType>([^<]*)</)?.[1].trim(), object, { object: true })).map(([n]) => n))];
+}
+// Each page the persona gets in a layout check's app, and whether it places fields: with no recordType, one for each type.
+async function appPages(c, ctx, objectName) {
+  const types = c.recordType ? [] : (await recordTypes(ctx, objectName)).filter((r) => r.IsActive).map((r) => memberName({ ...r, Name: r.DeveloperName }));
+  const out = [];
+  for (const recordType of types.length ? ['Master', ...types] : [c.recordType]) {
+    const { page } = await personaPage({ ...c, recordType }, ctx);
+    const { xml, md } = page ? await flexiPageOf({ flexiPage: page }, ctx.proj, toolingOf(ctx.s, ctx.api)) : {};
+    if (page && !xml && !md) throw new Error(`no FlexiPage ${page} on the branch or in the org`);
+    out.push({ page, type: types.length ? recordType : null, places: !!page && components(xml ?? md).some((x) => x.field) });
+  }
+  return out;
 }
 // A layout-required field is enforced only by the UI, so this reads metadata: which form the persona gets, whether the
 // field is on it and required there or on the field itself, each fact from the branch's file else the org.
@@ -1373,7 +1387,7 @@ async function pageCheck(c, ctx) {
     if (!read.ok) return { check: c.id, name: c.field, status: 'fail', error: `${whoOf(c)} cannot read ${c.field}`, detail: `field-level security from ${read.from}` };
     security = `; readable from ${read.from}`;
   }
-  let landed = '', unread = '';
+  let landed = '', unread = '', pages = [];
   // on(name): every copy of a field on the form, each { behavior, rules }: a page may place one field more than once.
   // API names are case-insensitive: a form may spell the field differently from the check.
   const same = (a, b) => a?.toLowerCase() === b?.toLowerCase();
@@ -1386,8 +1400,6 @@ async function pageCheck(c, ctx) {
     const all = components(xml ?? md);
     on = (name) => all.filter((x) => same(x.field, name)).map((x) => ({ behavior: x.behavior, rules: rulesFor(all, x) }));
   } else {
-    const pages = fieldPages(c.object, ctx);
-    if (pages.length) return { check: c.id, name: c.field, status: 'handoff', error: `the project holds the Dynamic Forms page ${pages.join(', ')} of ${c.object}, which can hold the field differently from the layout: give flexiPage and app to check it` };
     // A namespaced object ns__Obj__c is its DeveloperName Obj and its NamespacePrefix ns.
     const [ns, devName] = c.object.endsWith('__c') ? splitNs(c.object.slice(0, -3)) : [null, null];
     const tableId = devName ? (await q(`SELECT Id FROM CustomObject WHERE DeveloperName = '${sq(devName)}'${nsRule('NamespacePrefix', ns, proj)} ORDER BY NamespacePrefix NULLS FIRST LIMIT 1`))[0]?.Id : c.object;
@@ -1407,7 +1419,9 @@ async function pageCheck(c, ctx) {
     if (!xml && !md) throw new Error(`no layout ${row.Layout.Name} on the branch or in the org`);
     const items = Object.entries(xml ? layoutXml(xml) : layoutJson(md));
     on = (name) => items.filter(([n]) => same(n, name)).map(([, behavior]) => ({ behavior, rules: [] }));
-    unread = '; not checked: the Lightning page, only the layout was read (a Dynamic Forms page can differ)';
+    // c.form is what explain's session saw on the page: a layout is then in no doubt, and its reader can give no page or app.
+    if (c.form !== 'pageLayout') pages = fieldPages(c.object, ctx);
+    unread = `; not checked: the Lightning page, only the layout was read (${pages.length ? `the Dynamic Forms page ${pages.join(', ')} can differ${c.form ? '' : ': give flexiPage and app for a persona who gets that page'}` : 'a Dynamic Forms page can differ'})`;
   }
   const base = { check: c.id, name: c.field };
   // A form lists a compound field (Name, MailingAddress), not its parts, so a part it does not list is read by its compound.
@@ -1429,15 +1443,11 @@ async function pageCheck(c, ctx) {
   let detail = `${label} from ${from}: ${held}${via}${security}${landed}`;
   // ponytail: the record type's IsPersonType would tell the two apart; every Account goes to the page instead.
   if (ofName && same(c.object, 'Account')) return { ...base, status: 'handoff', error: "Name on an Account is a person's name only on a person account: only the rendered page answers", detail: detail + unread };
-  let actual = onForm;
-  if (!onForm) {
-    // Required on the field counts on the form too: the branch's field file first, else the org describe.
-    let fieldReq;
-    if (fromFile) fieldReq = REQUIRED_FILE.test(fieldXml);
-    else fieldReq = !f.nillable && f.createable && !f.defaultedOnCreate;
-    actual = fieldReq;
-    detail += `; field required ${fieldReq} from ${fromFile ? 'branch file' : 'org'}`;
-  }
+  // Required on the field counts on every form: the branch's field file first, else the org describe.
+  const fieldReq = fromFile ? REQUIRED_FILE.test(fieldXml) : !f.nillable && f.createable && !f.defaultedOnCreate;
+  const actual = onForm || fieldReq;
+  if (!onForm || (fieldReq && pages.length)) detail += `; field required ${fieldReq} from ${fromFile ? 'branch file' : 'org'}`;
+  const known = detail;
   detail += unread;
   if (!actual && required.length) {
     const why = [
@@ -1447,8 +1457,20 @@ async function pageCheck(c, ctx) {
     ].filter(Boolean).join('; ');
     return { ...base, status: 'handoff', error: `${why}: only the rendered page answers`, detail };
   }
-  if (actual === c.expect.required) return { ...base, status: 'pass', detail };
-  return { ...base, status: 'fail', error: `required is ${actual}, the requirement says ${c.expect.required}`, detail };
+  if (actual !== c.expect.required) return { ...base, status: 'fail', error: `required is ${actual}, the requirement says ${c.expect.required}`, detail };
+  // A PASS of the layout alone stands only for a persona whose page places no fields: the app says which page that is.
+  if (!c.flexiPage && !fieldReq) {
+    const differs = 'which can hold the field differently from the layout';
+    if (c.app) {
+      const got = await appPages(c, ctx, objectName);
+      const refused = await appRefusal(c, ctx);
+      if (refused) throw new Error(refused);
+      const dyn = got.find((x) => x.places);
+      if (dyn) return { ...base, status: 'handoff', error: `the persona gets the Dynamic Forms page ${dyn.page}${dyn.type ? ` for record type ${dyn.type}` : ''} in ${c.app}, ${differs}: give flexiPage ${dyn.page}${dyn.type ? ` and recordType ${dyn.type}` : ''} too`, detail };
+      detail = `${known}; the persona gets ${[...new Set(got.map((x) => x.page ?? "Lightning's own page"))].join(', ')} in ${c.app}, which places no fields`;
+    } else if (pages.length) return { ...base, status: 'handoff', error: `the project holds the Dynamic Forms page ${pages.join(', ')} of ${c.object}, ${differs}: ${c.form ? 'only the rendered page answers' : 'give app, or flexiPage and app for a persona who gets that page'}`, detail };
+  }
+  return { ...base, status: 'pass', detail };
 }
 
 // Whether the persona holds each permission a rule names: a custom one through SetupEntityAccess, a standard one through the
