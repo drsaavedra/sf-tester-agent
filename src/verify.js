@@ -1905,7 +1905,7 @@ async function objectGrant(c, ctx, sobject, verb, memo) {
     orgGrants: async (ids) => (await rest(`SELECT Id FROM ${objectFrom(sobject, verb)} AND ParentId IN (${inList(ids)}) LIMIT 1`)).length > 0,
   });
   // A session-based yes still asks the All Data flags, which may give it outside the session; pick: the flag that decides.
-  const all = got.ok && !got.session ? null : await allData(c, ctx, verb === 'read');
+  const all = got.ok && !got.session ? null : await allData(c, ctx, verb);
   const pick = all && (!got.ok || !all.session) ? all : null;
   const ok = got.ok || Boolean(all);
   // The flag of whichever answered: the rows, else Modify or View All Data. memo.rows holds the query, so verbs run together share it.
@@ -1935,11 +1935,13 @@ async function sessionGrant(c, verb, ctx) {
 // The sets that grant one verb on the object, for a fail.
 const objectFrom = (sobject, verb) => `ObjectPermissions WHERE SobjectType = '${sq(sobject)}' AND Permissions${VERBS[verb][0]} = true`;
 
-// Modify All Data grants every object verb and View All Data read, with no rows (the org's are 000 Ids), so they are read
-// as user permissions, sets, groups and muting counted. Returns their source and whether a branch file decided, or null.
-async function allData(c, ctx, read) {
-  for (const [p, label] of [['ModifyAllData', 'Modify All Data'], ...(read ? [['ViewAllData', 'View All Data']] : [])]) {
-    const h = labelled(await personaHold(c, 'UserPermission', p, ctx), label);
+// The user permissions that give a verb on every object: Modify All Data gives each one, View All Data read alone.
+const allDataFor = (verb) => ['ModifyAllData', ...(verb === 'read' ? ['ViewAllData'] : [])];
+// They have no rows (the org's are 000 Ids), so they are read as user permissions, sets, groups and muting counted.
+// Returns their source and whether a branch file decided, or null.
+async function allData(c, ctx, verb) {
+  for (const p of allDataFor(verb)) {
+    const h = labelled(await personaHold(c, 'UserPermission', p, ctx), p.replace(/\B[A-Z]/g, ' $&'));
     if (h) return h;
   }
   return null;
@@ -2361,8 +2363,9 @@ async function ruleOpen(c, ctx, { rest, sobject, user, yes }) {
   const sets = `SELECT PermissionSetId FROM PermissionSetAssignment WHERE AssigneeId = '${sq(user)}' AND IsActive = true AND PermissionSet.HasActivationRequired = false`;
   const [sys, obj] = await Promise.all([rest(`SELECT PermissionsViewAllData, PermissionsModifyAllData FROM PermissionSet WHERE Id IN (${sets})`),
     rest(`SELECT PermissionsViewAllRecords, PermissionsModifyAllRecords FROM ObjectPermissions WHERE SobjectType = '${sq(sobject)}' AND ParentId IN (${sets})`)]);
-  const modify = sys.some((r) => r.PermissionsModifyAllData) || obj.some((r) => r.PermissionsModifyAllRecords);
-  const view = modify || sys.some((r) => r.PermissionsViewAllData) || obj.some((r) => r.PermissionsViewAllRecords);
+  const all = (verb) => allDataFor(verb).some((p) => sys.some((r) => r[`Permissions${p}`]));
+  const modify = all('edit') || obj.some((r) => r.PermissionsModifyAllRecords);
+  const view = modify || all('read') || obj.some((r) => r.PermissionsViewAllRecords);
   const verbs = yes.filter((v) => !(v === 'read' ? view : modify));
   return { verbs, note: `${which}${verbs.length < yes.length ? `; the user bypasses it for ${yes.filter((v) => !verbs.includes(v)).join(', ')} (${modify ? 'Modify All' : 'View All'})` : ''}` };
 }
@@ -2730,4 +2733,4 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
   return uncovered.length || n('fail') || n('error') ? 1 : 0;
 }
 
-module.exports = { changedFiles, refRefused, describeOf, describeField, NOT_PLACED, sq, sharingDiffers, visibleVerdicts, execSf, pkgDir, main, defaultConnect, notAdmin, generate, flowPlan, flowCheck, layoutXml, itemOf, sameName, badChecks, changes, loadProject, readProject, Usage, apexImports, classFile, resolveCI, RUNNERS, validates, userObjectRead, USAGE };
+module.exports = { changedFiles, refRefused, allDataFor, describeOf, describeField, NOT_PLACED, sq, sharingDiffers, visibleVerdicts, execSf, pkgDir, main, defaultConnect, notAdmin, generate, flowPlan, flowCheck, layoutXml, itemOf, sameName, badChecks, changes, loadProject, readProject, Usage, apexImports, classFile, resolveCI, RUNNERS, validates, userObjectRead, USAGE };

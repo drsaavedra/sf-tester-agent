@@ -262,10 +262,11 @@ async function contextOf(s, objectApiName, { users = [], fields } = {}) {
       q(`SELECT Field, PermissionsRead, PermissionsEdit, ${FROM_SET} FROM FieldPermissions WHERE SobjectType = '${obj}' AND ${held}`),
       q(`SELECT PermissionsCreate, PermissionsRead, PermissionsEdit, PermissionsDelete, ${FROM_SET} FROM ObjectPermissions WHERE SobjectType = '${obj}' AND ${held}`),
       // Its own query: a user with View All Data can have no object row that would carry it.
-      q(`SELECT PermissionsModifyAllData, ${FROM_SET.replaceAll('Parent.', '')} FROM PermissionSet WHERE (PermissionsViewAllData = true OR PermissionsModifyAllData = true) AND ${assigned}`),
+      q(`SELECT PermissionsViewAllData, PermissionsModifyAllData, ${FROM_SET.replaceAll('Parent.', '')} FROM PermissionSet WHERE (PermissionsViewAllData = true OR PermissionsModifyAllData = true) AND ${assigned}`),
     ]);
-    // View All Data as an object row that reads, Modify All Data as one that does all four.
-    const systemRows = system.map((r) => ({ Parent: r, PermissionsRead: true, ...Object.fromEntries(['Create', 'Edit', 'Delete'].map((v) => [`Permissions${v}`, r.PermissionsModifyAllData])) }));
+    // View All Data and Modify All Data as object rows with the verbs they give, by verify's own rule.
+    const { allDataFor } = require('./verify');
+    const systemRows = system.map((r) => ({ Parent: r, ...Object.fromEntries(['Create', 'Read', 'Edit', 'Delete'].map((v) => [`Permissions${v}`, allDataFor(v.toLowerCase()).some((p) => r[`Permissions${p}`])])) }));
     const [fieldRows, objectRows] = [allFieldRows, [...allObjectRows, ...systemRows]].map((rows) => rows.filter((r) => !bySession(r)));
     const session = [...new Set([...allObjectRows, ...systemRows, ...allFieldRows].filter(bySession).map(({ Parent: p }) => require('./validity').permName({ PermissionSet: p, PermissionSetGroup: p.PermissionSetGroup })))];
     allFieldRows.forEach((r) => rowsHeld.add(r.Field));
