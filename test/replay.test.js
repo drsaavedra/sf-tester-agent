@@ -409,12 +409,35 @@ test('the CLI prints a line per route and a count, and exits 0 all green, 1 on a
   const leftXml = fs.readFileSync(junitFile, 'utf8');
   assert.match(leftXml, /tests="4" failures="0" errors="3" skipped="0"/, 'each record left is an error case, as the exit code is red');
   assert.match(leftXml, /<testcase classname="sf-tester.replay" name="cleanup SfUiProbe__c SfUiProbe__c#\d+" time="0.000"><error message="nope"\/><\/testcase>/);
-  assert.equal((await run([])).code, 2);
   assert.equal((await run(['replay', '--org', 'x', '--only', '('])).code, 2);
   assert.equal((await run(['replay', '--org', 'x', '--catalogue', '/no/such/file.json'])).code, 2);
   const refused = await run(['replay', '--org', 'x', '--catalogue', fake(t).file]);
   assert.equal(refused.code, 2);
   assert.match(refused.out[2], /^BAD_ARGS: no value for childName: /);
+});
+
+test('the CLI prints the usage and exits 0 for --help, -h or no arguments, and names an unknown command, exit 2', async () => {
+  const { USAGE } = require('../src/verify');
+  const run = async (...args) => {
+    const out = { log: [], warn: [] };
+    const code = await cli.main(args, { log: (l) => out.log.push(l), warn: (l) => out.warn.push(l) });
+    return [code, out.log.join('\n'), out.warn.join('\n')];
+  };
+  const [code, both, warned] = await run();
+  assert.deepEqual([code, warned], [0, '']);
+  assert.match(both, /^usage: sf-tester replay --org .*\nusage: sf-tester verify --org .*$/);
+  for (const flag of ['--help', '-h']) {
+    assert.deepEqual(await run(flag), [0, both, ''], flag);
+    assert.deepEqual(await run('replay', flag), [0, both.split('\n')[0], ''], `replay ${flag}`);
+    assert.deepEqual(await run('verify', flag), [0, USAGE, ''], `verify ${flag}`);
+  }
+  // Named also when its option is unknown, when an option leads, and when help is asked for with it.
+  for (const args of [['replya', '--org', 'x'], ['replya', '--no-such'], ['--org', 'x', 'replya'], ['replya', '--help'], ['--org', 'x', 'replya', '--help']]) {
+    assert.deepEqual(await run(...args), [2, '', `unknown command "replya"\n${both}`], args.join(' '));
+  }
+  assert.deepEqual(await run(''), [2, '', `unknown command ""\n${both}`], 'an empty variable in quotes is not a run with no arguments');
+  assert.deepEqual(await run('--org', 'x'), [2, '', `no command\n${both}`]);
+  assert.match((await run('replay', '--no-such'))[2], /^Unknown option '--no-such'.*\nusage: sf-tester replay [^\n]*$/, 'control: a known command keeps its own usage');
 });
 
 test('the CLI replay sends a verify step\'s relative path from the --catalogue folder, and an absolute one as it is', { timeout: 30_000 }, async (t) => {
