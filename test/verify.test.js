@@ -174,8 +174,8 @@ test('a project file that resolves into the bench key at read time is refused, n
   // Every other project read goes through the same helper: only the check file and sfdx-project.json, which the guard judges, read directly.
   const direct = (f) => (fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8').match(/fs\.(readFileSync|copyFileSync|cpSync|createReadStream)\(/g) ?? []).length;
   assert.deepEqual([direct('verify.js'), direct('cascade.js')], [2, 1], 'verify.js: readProject and the check file; cascade.js: readIn itself');
-  // The visible, page, class, grants, recordAccess, flowAccess (check and element), grantedBy, runAs session-set, runAs session-grant, runAs group-member and sf_preflight UserEntityAccess org-lookup catches have end-to-end tests; the two matrix ones and matrix itself only this count.
-  assert.equal(fs.readFileSync(path.join(__dirname, '..', 'src', 'verify.js'), 'utf8').match(/notUsage\(e\)/g)?.length, 15);
+  // The visible, page, class, grants, recordAccess, flowAccess (check and element), grantedBy, runAs session-set, runAs session-grant, runAs group-member, org-copy compare and sf_preflight UserEntityAccess org-lookup catches have end-to-end tests; the two matrix ones and matrix itself only this count.
+  assert.equal(fs.readFileSync(path.join(__dirname, '..', 'src', 'verify.js'), 'utf8').match(/notUsage\(e\)/g)?.length, 16);
 });
 
 test('a class is one item for its source and meta file, an lwc file is its bundle, and only an Apex-calling bundle is checkable', { timeout: 30_000 }, (t) => {
@@ -4042,40 +4042,117 @@ test('the org names a standard profile\'s file and an org group\'s muting set, s
   assert.equal((await covered(muted, 'mutingpermissionsets/Mute', org({ groupSet: true, members: [['Grp', 'S'], ['Grp', null, 'Other']] }))).no, true, 'control: the group holds another muting set');
 });
 
-test('an answer from the org\'s copy of a changed profile, restriction rule or muting set says so; one from the branch file does not', { timeout: 30_000 }, async (t) => {
-  const OLD = (k) => `${k} changed, and this answer is from the org's copy, before the deploy`;
+// readMetadata answers from copies ({ 'Profile/P': body }), a missing name nil; asked keeps each type and names.
+const copiesSoap = (copies, asked = []) => async (s, body) => {
+  const [, type] = body.match(/<met:type>(\w+)<\/met:type>/);
+  const names = [...body.matchAll(/<met:fullNames>([^<]*)<\/met:fullNames>/g)].map((m) => m[1]);
+  asked.push(`${type} ${names.join(' ')}`);
+  const recs = names.map((n) => (copies[`${type}/${n}`] == null ? '<records xsi:nil="true"/>' : `<records xsi:type="${type}"><fullName>${n}</fullName>${copies[`${type}/${n}`]}</records>`));
+  return `<soapenv:Envelope><soapenv:Body><readMetadataResponse><result>${recs.join('')}</result></readMetadataResponse></soapenv:Body></soapenv:Envelope>`;
+};
+const CLASS_ROW = (on, name = 'SfUiProbeController') => `<classAccesses><apexClass>${name}</apexClass><enabled>${on}</enabled></classAccesses>`;
+const FIELD_ROW = (field, read, edit) => `<fieldPermissions><editable>${edit}</editable><field>${field}</field><readable>${read}</readable></fieldPermissions>`;
+const RULE_BODY = (filter = "Owner.Department = 'Sales'", active = true) => `<active>${active}</active><description>d</description><enforcementType>Restrict</enforcementType><masterLabel>R</masterLabel><recordFilter>${filter}</recordFilter><targetEntity>SfUiPrivate__c</targetEntity><userCriteria>$User.IsActive = true</userCriteria><version>1</version>`;
+
+test('a check that covers a changed profile, restriction rule or, under runAs, muting set is an ERROR until the org holds the change', { timeout: 60_000 }, async (t) => {
+  const MUTE = 'mutingpermissionsets/Mute';
   const line = (r) => r.out.find((l) => /^(PASS|FAIL|NEEDS BROWSER|ERROR) c /.test(l)) ?? r.out.join('\n');
-  // recordAccess: the rule's change is no sharing file, so nothing is compared (soap would fail the test).
-  const ruled = project(t, [ra('c', { read: true }, { covers: ['restrictionRules/R'] })]);
-  put(ruled, 'restrictionRules/R.rule-meta.xml', '<RestrictionRule><targetEntity>SfUiPrivate__c</targetEntity></RestrictionRule>');
-  const soap = async () => assert.fail('a restriction rule is not compared as sharing');
-  const rule = await run(['verify', '--org', 'x', '--checks', ruled.file, '--since', 'main'], { api: org({ access: [URA(true)] }).api, soap, git: gitOf([accessPath('restrictionRules/R')]) });
-  assert.match(line(rule), /^PASS c /, rule.out.join('\n'));
-  assert.ok(line(rule).includes(OLD('restrictionRules/R')), line(rule));
-  // Control: a page map's items are no change, so no line speaks of one.
+  const NOT_YET = (k) => `${k} on the branch differs from the org: deploy the change, then run again`;
+  // The run of one check with these branch files, against an org that holds copies.
+  const go = async (check, branch, copies, asked) => {
+    const p = selecting(t, { checks: [check], answers: [OK_ENVELOPE, REPORT_OF(['c0_0'], {})] });
+    for (const [key, body] of Object.entries(branch)) { const f = path.join(p.dir, accessPath(key)); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, body); }
+    const o = org({ access: [URA(true)], apexClass: CLS, groupSet: true, members: [['Grp', 'S'], ['Grp', null]], grantedBy: ['0PSm0', '0PSprofile'] });
+    return run(['verify', '--org', 'x', '--checks', p.file, '--since', 'main'], { api: o.api, sf: p.sf, soap: copiesSoap(copies, asked), git: gitOf(Object.keys(branch).map((k) => accessPath(k))) });
+  };
+  const grouped = { persona: { profile: 'P', permissionSets: ['Grp'] } };
+  const cases = [
+    [klass('c', { ...grouped, covers: ['profiles/P'] }), 'profiles/P', 'Profile/P', 'Profile', CLASS_ROW(true), CLASS_ROW(false)],
+    [ra('c', { read: true }, { covers: ['restrictionRules/R'] }), 'restrictionRules/R', 'RestrictionRule/R', 'RestrictionRule', RULE_BODY(), RULE_BODY("Owner.Department = 'Ops'")],
+    [grants('c', { read: true }, { ...grouped, covers: [MUTE] }), MUTE, 'MutingPermissionSet/Mute', 'MutingPermissionSet', CLASS_ROW(true), CLASS_ROW(true, 'Other')],
+  ];
+  for (const [check, key, copy, type, same, other] of cases) {
+    const file = { [key]: `<?xml version="1.0"?>\n<${type} xmlns="http://soap.sforce.com/2006/04/metadata">\n  ${same}\n</${type}>` };
+    const asked = [];
+    const held = await go(check, file, { [copy]: same }, asked);
+    assert.match(line(held), /^PASS c /, `${key}\n${held.out.join('\n')}`);
+    assert.ok(!held.out.join('\n').includes("the org's copy"), held.out.join('\n'));
+    assert.equal(held.code, 0, held.out.join('\n'));
+    assert.deepEqual(asked, [copy.replace('/', ' ')]);
+    for (const [what, copies] of [['differs', { [copy]: other }], ['no copy', {}]]) {
+      const r = await go(check, file, copies);
+      assert.ok(line(r).startsWith('ERROR c ') && line(r).includes(NOT_YET(key)), `${key} ${what}\n${r.out.join('\n')}`);
+      assert.ok(!r.out.some((l) => l.startsWith('PASS c')) && r.code === 1, r.out.join('\n'));
+    }
+  }
+  // Control: a check that reads the muting set's branch file does not ask the org for its copy.
+  const asked = [];
+  const read = await go(klass('c', { ...grouped, covers: [MUTE] }), { [MUTE]: '<MutingPermissionSet/>' }, {}, asked);
+  assert.match(line(read), /^PASS c /, read.out.join('\n'));
+  assert.deepEqual(asked, []);
+  // Control: a page map's items are no change, so nothing is compared.
+  const ruled = project(t, [cases[1][0]]);
+  put(ruled, 'restrictionRules/R.rule-meta.xml', `<RestrictionRule>${RULE_BODY()}</RestrictionRule>`);
   const map = path.join(ruled.dir, 'map.json');
   fs.writeFileSync(map, JSON.stringify(['restrictionRules/R']));
-  const mapped = await run(['verify', '--org', 'x', '--checks', ruled.file, '--items', map], { api: org({ access: [URA(true)] }).api });
+  const mapped = await run(['verify', '--org', 'x', '--checks', ruled.file, '--items', map], { api: org({ access: [URA(true)] }).api, soap: copiesSoap({}, asked) });
   assert.match(line(mapped), /^PASS c /, mapped.out.join('\n'));
-  assert.ok(!line(mapped).includes('before the deploy'), line(mapped));
-  // classAccess reads the muting set's branch file, and the profile's grants from the org.
-  const MUTE = 'mutingpermissionsets/Mute';
-  const p = project(t, [klass('c', { persona: { profile: 'P', permissionSets: ['Grp'] }, covers: ['profiles/P', MUTE] })]);
-  touch(p.dir, [accessPath('profiles/P'), accessPath(MUTE)]);
-  const o = org({ apexClass: CLS, groupSet: true, members: [['Grp', 'S'], ['Grp', null]], grantedBy: ['0PSm0', '0PSprofile'] });
-  const read = await run(['verify', '--org', 'x', '--checks', p.file, '--since', 'main'], { api: o.api, git: gitOf([accessPath('profiles/P'), accessPath(MUTE)]) });
-  assert.match(line(read), /^PASS c /, read.out.join('\n'));
-  assert.ok(line(read).includes(`; ${OLD('profiles/P')}`), line(read));
-  // runAs takes the group's carried sets, and the org's muting set.
-  const ranAs = selecting(t, { checks: [grants('c', { read: true }, { persona: { profile: 'P', permissionSets: ['Grp'] }, covers: [MUTE] })], answers: [OK_ENVELOPE, REPORT_OF(['c0_0'], {})] });
-  touch(ranAs.dir, [accessPath(MUTE)]);
-  const as = await run(['verify', '--org', 'x', '--checks', ranAs.file, '--since', 'main'], { api: o.api, sf: ranAs.sf, git: gitOf([accessPath(MUTE)]) });
-  assert.match(line(as), /^PASS c /, as.out.join('\n'));
-  assert.ok(line(as).includes(OLD(MUTE)), line(as));
-  // An ERROR is no answer, so it does not say where one came from.
-  const none = await run(['verify', '--org', 'x', '--checks', ranAs.file, '--since', 'main'], { api: o.api, git: gitOf([accessPath(MUTE)]) });
-  assert.match(line(none), /^ERROR c /, none.out.join('\n'));
-  assert.ok(!line(none).includes('before the deploy'), line(none));
+  assert.deepEqual(asked, []);
+});
+
+test('two checks of two kinds that cover one changed profile read its copy once a run', { timeout: 30_000 }, async (t) => {
+  const covers = ['profiles/P'];
+  const p = project(t, [klass('c', { persona: { profile: 'P', permissionSets: [] }, covers }), klass('d', { persona: { profile: 'P', permissionSets: [] }, covers }), { ...page('e', covers), persona: { profile: 'P', permissionSets: [] } }]);
+  put(p, 'profiles/P.profile-meta.xml', `<Profile>${CLASS_ROW(true)}</Profile>`);
+  const asked = [];
+  const r = await run(['verify', '--org', 'x', '--checks', p.file, '--since', 'main'], { api: org({ apexClass: CLS }).api, soap: copiesSoap({ 'Profile/P': CLASS_ROW(false) }, asked), git: gitOf([accessPath('profiles/P')]) });
+  assert.equal(r.out.filter((l) => /^ERROR [cde] .*profiles\/P on the branch differs/.test(l)).length, 3, r.out.join('\n'));
+  assert.deepEqual(asked, ['Profile P']);
+});
+
+test('a changed profile file that resolves into the bench key is bad usage, not an ERROR of the check that covers it', { timeout: 30_000 }, async (t) => {
+  const key = benchKey(t);
+  const p = project(t, [klass('c', { persona: { profile: 'P', permissionSets: [] }, covers: ['profiles/P'] })]);
+  put(p, 'profiles/P.profile-meta.xml', `<Profile>${CLASS_ROW(true)}</Profile>`);
+  const file = path.join(p.dir, accessPath('profiles/P'));
+  intoKey(key, file);
+  refused(await run(['verify', '--org', 'x', '--checks', p.file, '--since', 'main'], { api: org({ apexClass: CLS }).api, soap: copiesSoap({}), git: gitOf([accessPath('profiles/P')]) }), file);
+});
+
+test('what counts as a difference between a branch file and the org\'s copy, by type', async (t) => {
+  const dir = project(t, []).dir;
+  const proj = verify.loadProject(path.join(dir, 'checks.json'));
+  const differs = async (type, key, branch, copy, { namespace = null, name } = {}) => {
+    const f = path.join(dir, accessPath(key));
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, `<${type}>${branch}</${type}>`);
+    return (await verify.sharingDiffers(key, { s: {}, proj: { ...proj, namespace }, soap: copiesSoap(copy == null ? {} : { [`${type}/${name ?? key.split('/')[1]}`]: copy }) })) != null;
+  };
+  const LAYOUT_ROW = (layout, rt) => `<layoutAssignments><layout>${layout}</layout>${rt ? `<recordType>${rt}</recordType>` : ''}</layoutAssignments>`;
+  const A = CLASS_ROW(true, 'A');
+  const profile = (...a) => differs('Profile', 'profiles/P', ...a);
+  assert.equal(await profile(A + FIELD_ROW('Account.Name', true, false), `\n ${FIELD_ROW('account.name', true, false)}\n${CLASS_ROW(' true ', ' a ')}`), false, 'order, white space and case');
+  assert.equal(await profile(A, A + CLASS_ROW(true, 'B') + FIELD_ROW('Account.Name', true, true)), false, 'what the org adds: a profile file is partial');
+  assert.equal(await profile('<custom>true</custom><description>new</description>', '<custom>true</custom>'), false, 'a file that lists no entry');
+  assert.equal(await profile(FIELD_ROW('Account.Name', true, false), FIELD_ROW('Account.Name', true, true)), true, 'a grant taken away');
+  assert.equal(await profile(A + CLASS_ROW(true, 'New'), A), true, 'an entry the org lacks');
+  assert.equal(await profile('<userPermissions><enabled>false</enabled><name>ApiEnabled</name></userPermissions>', A), false, 'an entry that is off has no row in the org');
+  assert.equal(await profile('<userPermissions><enabled>false</enabled><name>ApiEnabled</name></userPermissions>', '<userPermissions><enabled>true</enabled><name>ApiEnabled</name></userPermissions>'), true, 'one that is on in the org');
+  assert.equal(await profile(LAYOUT_ROW('Account-B'), LAYOUT_ROW('Account-A') + LAYOUT_ROW('Account-B', 'Account.X')), true, 'the default layout is not the one of a record type');
+  assert.equal(await profile(LAYOUT_ROW('Account-B'), LAYOUT_ROW('Account-B') + LAYOUT_ROW('Account-A', 'Account.X')), false);
+  assert.equal(await profile(FIELD_ROW('ns__Obj__c.F__c', true, true) + LAYOUT_ROW('Obj__c-ns__L'), FIELD_ROW('ns__Obj__c.ns__F__c', true, true) + LAYOUT_ROW('ns__Obj__c-ns__L'), { namespace: 'ns', name: 'ns__P' }), false, 'the project\'s own prefix');
+  assert.equal(await profile(FIELD_ROW('Obj__c.F__c', true, true), FIELD_ROW('pkg__Obj__c.F__c', true, true), { namespace: 'ns' }), true, 'another package\'s prefix');
+  const mute = (...a) => differs('MutingPermissionSet', 'mutingpermissionsets/Mute', ...a);
+  assert.equal(await mute(A, CLASS_ROW(true, 'B') + A), true, 'a mute the branch dropped');
+  assert.equal(await mute('<label>Mute</label>', A), true, 'also when it dropped the last one');
+  assert.equal(await mute(A, A + FIELD_ROW('Account.Name', false, false)), false);
+  assert.equal(await mute(A + FIELD_ROW('Account.Name', true, false), A), false, 'a mute of readable alone stores no row');
+  assert.equal(await mute(A + FIELD_ROW('Account.Name', true, true), A), true);
+  const rule = (...a) => differs('RestrictionRule', 'restrictionRules/R', ...a);
+  assert.equal(await rule(RULE_BODY().replace('<version>1', '<version>2').replace('>d<', '>e<'), RULE_BODY('owner.department  =  \'Sales\'')), false, 'its description and version decide nothing');
+  assert.equal(await rule(RULE_BODY(), RULE_BODY("Owner.Department = 'sales'")), true, 'the case of a quoted value');
+  assert.equal(await rule(RULE_BODY(), RULE_BODY(undefined, false)), true, 'a rule not active yet');
+  assert.equal(await rule(RULE_BODY(undefined, false), null), true, 'a rule the org lacks');
 });
 
 test('a FlexiPage, a layout or a class key the check does not read covers nothing: --plan names it UNCOVERED', { timeout: 30_000 }, async (t) => {

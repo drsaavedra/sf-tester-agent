@@ -465,8 +465,8 @@ keep such a check in a check file.
   file name of the profile. With no key it is a `BAD_CHECK` (`no covers`) with `since` and in a check file, and one
   `BAD_CHECK` stops the whole run.
   With `--since`, a changed profile selects only the checks that cover it. Thus run the other checks of that persona
-  again without `--since`. A failure there is part of the change. The answer about a changed profile is from the org's
-  copy, before the deploy (see "What the org answers for" below). A field change
+  again without `--since`. A failure there is part of the change. While the org does not hold a changed profile
+  yet, the check is an ERROR (see "What the org answers for" below). A field change
   reads as covered by the grant read alone, but the grant read proves only field-level security. A change to a formula,
   a picklist value or a required setting on that field needs a `record` check.
 
@@ -807,9 +807,18 @@ keep such a check in a check file.
   file of the project, so that line also lists a changed file that is not metadata (`README.md`, `package.json`); where
   a file is under more than one package directory, the longest one names its item.
 - **What the org answers for.** No check answers from the branch file of a profile or of a restriction rule, and no
-  run deploys one. The answer is from the org's copy. A muting set is the same for an object or field `grants` check. When
-  such an item changed, each line of the check says so, except an ERROR line: `<item> changed, and this answer is from
-  the org's copy, before the deploy`. The exit code does not change. Deploy the change, then run the check again.
+  run deploys one. The answer is from the org's copy. A muting set is the same for an object or field `grants` check.
+  With `--since`, when such an item changed, the run reads the org's copy one time with `readMetadata`, and compares it
+  with the branch file. While they are different, each check that covers the item is an ERROR, and the run exits 1:
+  `<item> on the branch differs from the org: deploy the change, then run again`. When they agree, the check gives its
+  usual answer. The order of the entries, white space, the case of a name and the project's own namespace prefix are no
+  difference.
+  - A profile: only the entries that the branch file lists are compared, because a profile file can be partial. An entry
+    that you remove from the file is thus no difference, and the check answers with the entry that the org holds. To take
+    a grant away, set it to `false`. An entry that is off, and that the org does not list, is no difference.
+  - A muting set: an entry that only the org has is also a difference, because the file is the whole set. A mute of
+    `readable` alone is not compared, because the org keeps no row for it.
+  - A restriction rule: the label, the description and the version are not compared.
 - A changed validation rule, field, record type, layout, FlexiPage, permission set, permission set group, muting set, profile, restriction rule, class, LWC bundle or flow that no check covers is `UNCOVERED`, which fails the run, so a gap
   no check claims is never silent. A class is checkable when it has an `@AuraEnabled` method, a bundle when it imports Apex, or when a check
   covers it; a deleted class or bundle no check covers is not checkable. A class in a subfolder is keyed with it

@@ -163,7 +163,7 @@ Salesforce decides access in layers. sf-tester checks each one on its own, with 
 
 - **A hand-off is cheap.** When a lower layer can't give a final answer (NEEDS BROWSER), it reads the UI API as the user, and opens the page only if that can't answer. A hand-off never counts as a pass.
 - **Every PASS still goes to the browser,** because access isn't the page.
-- **The checks run in CI** with no model. The Apex ones use a check-only validate, so no data or metadata stays in the org. A changed rule, field, record type, layout, FlexiPage, profile, permission set or group, muting set, restriction rule, class, LWC bundle or flow that no check covers is `UNCOVERED`, which fails the run. For a changed profile or restriction rule the answer comes from the org's copy, so run it again after the deploy. The line says so.
+- **The checks run in CI** with no model. The Apex ones use a check-only validate, so no data or metadata stays in the org. A changed rule, field, record type, layout, FlexiPage, profile, permission set or group, muting set, restriction rule, class, LWC bundle or flow that no check covers is `UNCOVERED`, which fails the run. A check that covers a changed profile, restriction rule or, for `grants`, muting set answers from the org's copy, so it is an ERROR until the org holds the change: deploy, then run it again.
 
 Check kinds, restriction rules, muting, `--cascade` and `--matrix`: [Verify a metadata change](docs/reference.md#verify-a-metadata-change-with-no-browser). Measured releases: [Tested versions](docs/reference.md#tested-versions).
 

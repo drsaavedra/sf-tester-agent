@@ -311,7 +311,7 @@ function badChecks(file, proj = null, mapped = true) {
 const UNKNOWN_IN_PLAN = { permissionsets: 'a member of a permission set group the persona names', mutingpermissionsets: 'a muting set of a group the persona names', profiles: 'the file name of a standard profile' };
 // The changed items a check covers but answers from the org's copy of, as no run reads or carries their branch file.
 // A muting set is one only under runAs, where its group and member sets are carried and it is not.
-const fromOrg = (c, items) => (c.keys ?? []).filter((k) => items.has(k) && (['profiles', 'restrictionRules'].includes(keyType(k)) || (keyType(k) === 'mutingpermissionsets' && runnerFor(c) === RUNNERS.record)));
+const fromOrg = (c, items) => (c.keys ?? []).filter((k) => items.has(k) && (['sharingRules', 'objects', 'profiles', 'restrictionRules'].includes(keyType(k)) || (keyType(k) === 'mutingpermissionsets' && runnerFor(c) === RUNNERS.record)));
 
 // What the diff changed: item keys of the supported types, the rest by type, and the files behind each key.
 function changes(files, proj, covers = new Set()) {
@@ -1025,6 +1025,7 @@ const setFile = (n) => `permissionsets/${n}.permissionset-meta.xml`;
 const muteFile = (n) => `mutingpermissionsets/${n}.mutingpermissionset-meta.xml`;
 const groupFile = (n) => `permissionsetgroups/${n}.permissionsetgroup-meta.xml`;
 const ruleFile = (n) => `restrictionRules/${n}.rule-meta.xml`;
+const profileFile = (n) => `profiles/${n}.profile-meta.xml`;
 const targetOf = (xml) => (xml == null ? null : unxml(xml.match(/<targetEntity>([^<]*)<\/targetEntity>/)?.[1] ?? '').trim());
 // A file name with the characters Salesforce escapes in it (%28) read back; one that does not decode stays as it is.
 const plainName = (n) => { try { return decodeURIComponent(n); } catch { return n; } };
@@ -1509,10 +1510,14 @@ function orgObject(names, ctx) {
   if (!m.has(key)) m.set(key, readObject(names, ctx).catch((e) => { m.delete(key); throw e; }));
   return m.get(key);
 }
-async function readObject(names, { s, signal, soap = ranlog.soapPost }) {
-  const text = await soap(s, `<met:readMetadata><met:type>CustomObject</met:type>${names.map((n) => `<met:fullNames>${esc(n)}</met:fullNames>`).join('')}</met:readMetadata>`, { signal });
-  const rec = [].concat(ranlog.xmlObj(text).Envelope?.Body?.readMetadataResponse?.result?.records ?? []).find((r) => r && typeof r === 'object');
+async function readObject(names, ctx) {
+  const rec = await orgCopy('CustomObject', names, ctx);
   return rec && { actionOverrides: [].concat(rec.actionOverrides ?? []) };
+}
+// The org's copy of one item, by the first of its names the org holds.
+async function orgCopy(type, names, { s, signal, soap = ranlog.soapPost }) {
+  const text = await soap(s, `<met:readMetadata><met:type>${type}</met:type>${names.map((n) => `<met:fullNames>${esc(n)}</met:fullNames>`).join('')}</met:readMetadata>`, { signal });
+  return [].concat(ranlog.xmlObj(text).Envelope?.Body?.readMetadataResponse?.result?.records ?? []).find((r) => r && typeof r === 'object');
 }
 
 // The record page the persona gets in the check's app: its Profile as the org names it (Admin for System Administrator),
@@ -2176,14 +2181,46 @@ const canon = (v) => (v && typeof v === 'object' ? (Array.isArray(v) ? `[${v.map
 // A SharingRules body's rules by kind and name; xmlObj gives one rule as an object, more as an array.
 // A body or rule with only whitespace inside reads as text, not an element, so it holds no rules.
 const rulesOf = (o) => new Map(Object.entries(o && typeof o === 'object' ? o : {}).filter(([k]) => k !== 'fullName').flatMap(([kind, v]) => [].concat(v ?? []).filter((r) => r && typeof r === 'object').map((r) => [`${kind} ${r.fullName}`, r])));
-// Each branch rule is in the org, and each key it sets, but label and description, has its value in the org's rule.
+// Each branch rule is in the org (or off: it grants nothing), and each key it sets, but UNSEEN, has its value in the org's rule.
 // An empty or nil key sets nothing, so it decides on neither side; a key only the org sets (a newer API's) is no difference.
-const inOrg = (org, branch) => [...branch].every(([n, r]) => org.has(n) && Object.keys(r).every((k) => k === 'label' || k === 'description' || canon(r[k]) === '""' || canon(org.get(n)[k]) === canon(r[k])));
-const differs = (key) => `${key} on the branch differs from the org: deploy the sharing change, then run again`;
-// Why the org's sharing differs from the branch file behind a sharingRules/<O> or objects/<O>/<O> key, else null.
+const UNSEEN = ['label', 'description', 'masterLabel', 'fullName', 'version'];
+const inOrg = (org, branch, off = () => false) => [...branch].every(([n, r]) => (org.has(n) ? Object.keys(r).every((k) => UNSEEN.includes(k) || canon(r[k]) === '""' || canon(org.get(n)[k]) === canon(r[k])) : off(r)));
+const differs = (key, what = 'sharing change') => `${key} on the branch differs from the org: deploy the ${what}, then run again`;
+// A value with its names as one project spells them: case, runs of space, its own ns__ and the order of a list are no
+// difference. A quoted text of a rule's filter stays as it is.
+const plainly = (v, ns) => (Array.isArray(v) ? v.map((x) => plainly(x, ns)).sort((a, b) => (canon(a) < canon(b) ? -1 : 1))
+  : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, plainly(x, ns)]))
+    : String(v ?? '').split(/('[^']*'|"[^"]*")/).map((x, i) => (i % 2 ? x : x.toLowerCase().replace(/\s+/g, ' ').replace(/\w+/g, (w) => ownName(ns, w, { object: true })))).join('').trim());
+// An entry's switches (what it grants) against the rest of it, which says what it is about. An entry with every switch off
+// has no row in the org (measured on a scratch org: objects and user permissions).
+const isSwitch = ([k, v]) => k === 'visibility' || ['true', 'false', ''].includes(v);
+const allOff = (r) => { const on = Object.entries(r).filter(isSwitch).map(([, v]) => v); return on.length > 0 && on.every((v) => ['false', 'hidden', ''].includes(v)); };
+// The types compared entry by entry: the Metadata API type, its file, and its entries of a body. A mute of readable alone
+// stores no row (measured), so it is no entry.
+const entriesOf = (o) => new Map(Object.entries(o).flatMap(([kind, v]) => [].concat(v).filter((r) => r && typeof r === 'object').map((r) => [`${kind} ${canon(Object.fromEntries(Object.entries(r).filter((e) => !isSwitch(e) && !UNSEEN.includes(e[0]))))}`, r])));
+const COPIES = {
+  profiles: ['Profile', profileFile, entriesOf],
+  restrictionRules: ['RestrictionRule', ruleFile, (o) => new Map(Object.keys(o).length ? [['rule', o]] : [])],
+  mutingpermissionsets: ['MutingPermissionSet', muteFile, (o) => new Map([...entriesOf(o)].filter(([k, r]) => !k.startsWith('fieldPermissions ') || r.editable === 'true'))],
+};
+// Why the org's copy of a profile, restriction rule or muting set differs from the branch file, else null. A profile file can
+// be partial, so what it leaves out is no difference; a muting set's file is the whole set.
+async function copyDiffers(key, ctx) {
+  const { proj } = ctx;
+  const [type, file, entries] = COPIES[keyType(key)];
+  const name = key.split('/')[1];
+  const read = (o) => entries(plainly(o && typeof o === 'object' ? o : {}, proj.namespace));
+  const want = read(ranlog.xmlObj(branchFile(proj, file(name)) ?? '')[type]);
+  if (!want.size && type !== 'MutingPermissionSet') return null;
+  const have = read(await orgCopy(type, [name, ...(proj.namespace ? [`${proj.namespace}__${name}`] : [])], ctx));
+  const dropped = type === 'MutingPermissionSet' && [...have].some(([n, r]) => !want.has(n) && !allOff(r));
+  return dropped || !inOrg(have, want, type === 'RestrictionRule' ? undefined : allOff) ? differs(key, 'change') : null;
+}
+// Why the org's copy differs from the branch file behind a sharingRules/<O>, objects/<O>/<O> or COPIES key, else null.
 // An object file decides only by the sharing models it sets; a rule by its name and the keys the branch sets.
 async function sharingDiffers(key, ctx) {
-  const { s, api, proj, signal, soap = ranlog.soapPost } = ctx;
+  if (COPIES[keyType(key)]) return copyDiffers(key, ctx);
+  const { s, api, proj, signal } = ctx;
   const name = key.split('/')[1];
   if (keyType(key) === 'objects') {
     const xml = branchFile(proj, objectFile(name)) ?? '';
@@ -2197,8 +2234,7 @@ async function sharingDiffers(key, ctx) {
     if (!row) throw new Error(`EntityDefinition has no row for ${qualified}, so its sharing models cannot be compared`);
     return want.some(([col, v]) => row[col] !== v) ? differs(key) : null;
   }
-  const text = await soap(s, `<met:readMetadata><met:type>SharingRules</met:type><met:fullNames>${esc(name)}</met:fullNames></met:readMetadata>`, { signal });
-  const org = ranlog.xmlObj(text).Envelope?.Body?.readMetadataResponse?.result?.records;
+  const org = await orgCopy('SharingRules', [name], ctx);
   const branch = ranlog.xmlObj(branchFile(proj, `sharingRules/${name}.sharingRules-meta.xml`) ?? '').SharingRules;
   const [have, want] = [rulesOf(org), rulesOf(branch)];
   // A deploy adds and changes rules but never removes one, so a rule only the org holds is named apart.
@@ -2207,18 +2243,19 @@ async function sharingDiffers(key, ctx) {
   return why.length ? why.join('; ') : null;
 }
 // A key's compare, once per run for every check covering it; a failed read is not kept.
-const sharingOf = (key, ctx) => {
-  const m = (ctx.sharing ??= new Map());
-  if (!m.has(key)) m.set(key, sharingDiffers(key, ctx).catch((e) => { m.delete(key); throw e; }));
-  return m.get(key);
-};
+const comparesSeen = new WeakMap();
+const compareOf = (key, ctx) => perRun(comparesSeen, ctx.proj, key, () => sharingDiffers(key, ctx));
+// The ERROR of a check that would answer from an org copy the change is not in yet, else null (Dave 2026-12-02 for sharing).
+async function notDeployed(c, ctx) {
+  try {
+    const differ = [];
+    for (const k of fromOrg(c, ctx.items)) differ.push(await compareOf(k, ctx));
+    return differ.filter(Boolean).join('; ') || null;
+  } catch (e) { notUsage(e); return e.message; }
+}
 // Whether the persona's real user can read, edit, delete, transfer or share the one record match finds, from UserRecordAccess.
 async function recordAccessCheck(c, ctx) {
   const { s, api, sleep = nap, now = () => performance.now() } = ctx;
-  // A covered sharing change the diff makes and the org lacks: its answer is about the old sharing (Dave 2026-12-02).
-  const differ = [];
-  for (const k of (c.keys ?? []).filter((x) => ctx.items?.has(x) && ['sharingRules', 'objects'].includes(keyType(x)))) differ.push(await sharingOf(k, ctx));
-  if (differ.some(Boolean)) throw new Error(differ.filter(Boolean).join('; '));
   const rest = queryOf(s, api);
   // A namespaced org's SOQL knows only the prefixed names the describe gives; an object neither form finds fails the query as before.
   const d = await describeOf(ctx, c.object);
@@ -2508,7 +2545,7 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
     ({ items, other, gone, live } = changes(files, proj, new Set(file.checks.flatMap((c) => [...c.keys, ...c.selects]))));
     log(`since ${a.since}, ${files.length} files changed`);
     if (other.length) log(`not checkable yet: ${other.join(', ')}`);
-    if (files.some((f) => /(^|\/)profiles\//.test(f))) log('note: the layout a profile gets and its class access are read from the org, so a changed layoutAssignments or classAccesses is checked against the old profile');
+    if (files.some((f) => /(^|\/)profiles\//.test(f))) log('note: the layout a profile gets and its class access are read from the org, so a check that does not cover the profile answers a changed layoutAssignments or classAccesses from the old one');
     // The map of what a changed bundle or class could set off; a gap is a note and never changes the verdict.
     const starts = [...new Set(files.map((f) => itemOf(f, proj)).filter((x) => x && (x.type === 'lwc' || x.type === 'classes')).map((x) => x.key))]
       .filter((k) => (k.startsWith('lwc/') ? liveBundle(proj, k) : classFile(proj, classOf(k), '.cls')));
@@ -2598,13 +2635,16 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
     if (signal?.aborted) break;
     const group = [...runnable, ...generated].filter((c) => runnerFor(c) === runner);
     if (!group.length) continue;
-    for (const r of await runner(group, { s, api, proj, sf: sf || execSf, org: a.org, since: a.since, items, live, files, signal, unrun, time, sleep, now, soap, cascade: a.cascade ? { post: soap, sleep } : undefined })) {
+    const ctx = { s, api, proj, sf: sf || execSf, org: a.org, since: a.since, items, live, files, signal, unrun, time, sleep, now, soap, cascade: a.cascade ? { post: soap, sleep } : undefined };
+    const held = [];
+    for (const c of a.since ? group : []) { const error = await notDeployed(c, ctx); if (error) held.push({ check: c.id, name: c.object ?? c.class ?? c.flow ?? c.permission ?? c.covers[0], status: 'error', error }); }
+    if (signal?.aborted) break;
+    const ready = group.filter((c) => !held.some((r) => r.check === c.id));
+    for (const r of [...held, ...(ready.length ? await runner(ready, ctx) : [])]) {
       r.id = `${r.check}/${r.name}`;
       const asker = r.aside ? null : group.find((c) => c.id === r.check);
       // A result no check asked for is a runner bug: this throws.
       if (!r.aside) r.requirement = asker.requirement;
-      const old = asker && a.since && r.status !== 'error' ? fromOrg(asker, items) : [];
-      if (old.length) r.detail = [r.detail, `${old.join(', ')} changed, and this answer is from the org's copy, before the deploy`].filter(Boolean).join('; ');
       results.push(r);
       log(fmt(r));
       if (r.cascade) log(`  RAN ${r.cascade}`);
