@@ -11,6 +11,8 @@ const SKIPPED_ON_RECURSION = new Set(RULE['recursive-save-skip'].stages);
 const ONCE = RULE['static-once-per-transaction'].id;
 // ponytail: a save budget, not a memo; a repo whose objects all update each other stops here and says so.
 const MAX_SAVES = 500;
+// The `async` of a flow's scheduled path. When it runs is not known here, so its write is possible, never sure.
+const SCHEDULED = 'scheduled path';
 // ponytail: upsert cascades as an update, merge as a delete; a per-record insert/update split needs the data.
 const EVENT = { insert: 'insert', update: 'update', delete: 'delete', undelete: 'undelete', upsert: 'update', merge: 'delete' };
 const same = (a, b) => a?.toLowerCase() === b?.toLowerCase();
@@ -86,7 +88,7 @@ function chain(graph, { object, event, field, record }) {
       const g = e.writesField && (tw.guard ? tw : !held(tw) && own.length && own.every((d) => d.guard) ? own[0] : null);
       if (g) Object.assign(e, { guard: g.guard }, g.once ? { once: g.once } : {});
       if (tw?.afterCallout) e.afterCallout = true;
-      if (e.writesField && possible(tw)) Object.assign(e, { confidence: 'ambiguous', possible: true });
+      if (e.writesField && (extra.async === SCHEDULED || possible(tw))) Object.assign(e, { confidence: 'ambiguous', possible: true });
       // A change-only flow on an update may not run (criteria.js `changeOnly`).
       if (changeOnly(node.entry, save.event)) e.changeOnly = true;
       e.sort = [STEP[stage], pass, ...(extra.rerunOf ? [STEP[extra.rerunOf]] : []), ...rank];
@@ -152,7 +154,14 @@ function chain(graph, { object, event, field, record }) {
     const mine = (n, ev = save.event) => same(n.object, save.object) && (n.events || []).includes(ev);
     const items = [];
     const flows = graph.nodes.filter((n) => n.type === 'Flow' && mine(n) && !skip(n.stage));
-    for (const f of flows) items.push(entry(save, f, f.stage, flowRank(f), { writes: out(f.id, 'writes'), dml: out(f.id, 'dml') }));
+    for (const f of flows) {
+      const [writes, dml] = [out(f.id, 'writes'), out(f.id, 'dml')];
+      const it = entry(save, f, f.stage, flowRank(f), { writes: writes.filter((x) => x.scheduled !== 'only'), dml: dml.filter((x) => x.scheduled !== 'only') });
+      const [w, d] = [writes.filter((x) => x.scheduled), dml.filter((x) => x.scheduled)];
+      // The flow's limits stay on its entry in the save.
+      if (w.length || d.length) it.scheduled = entry(save, { ...f, limits: [] }, 'post-commit', flowRank(f), { writes: w, dml: d, split: false, extra: { async: SCHEDULED } });
+      items.push(it);
+    }
     items.push(...triggerEntries(save, 'before', save.event, 'before-triggers', 1), ...triggerEntries(save, 'after', save.event, 'after-triggers', 1));
     for (const v of graph.nodes.filter((n) => n.type === 'ValidationRule' && mine(n))) {
       items.push(entry(save, v, 'validation-rules', [0, v.id], { writes: [], dml: [], extra: { reads: out(v.id, 'reads').map((r) => r.to), globals: v.globals } }));
@@ -222,6 +231,7 @@ function chain(graph, { object, event, field, record }) {
       }
       if (e.changeOnly) e.criteria = UNKNOWN;
       entries.push(e);
+      if (item.scheduled) deferred.push(item.scheduled);
       // Only a root rule is true here: the DML fails, so nothing after it runs and nothing written before it sticks.
       if (e.type === 'ValidationRule' && e.criteria === true) { blockedBy = e.component; break; }
       for (const w of e.reaches) wrote(w, save);
@@ -281,7 +291,10 @@ function chain(graph, { object, event, field, record }) {
   // The last writer of the field; an unordered tie or an opaque component after it leaves the component unnamed.
   const index = new Map(entries.map((e, i) => [e, i]));
   const writers = blockedBy ? [] : entries.filter((e) => e.writesField);
-  const last = writers[writers.length - 1];
+  // A scheduled path hides the last writer of the rest when that is another component; it never unnames its own flow.
+  const later = writers.filter((e) => e.async === SCHEDULED);
+  const known = later.length < writers.length ? writers.filter((e) => e.async !== SCHEDULED) : later;
+  const last = known[known.length - 1];
   const opaque = (e) => e.limits.length > 0;
   const blindSpots = entries.filter((e) => (!resumedOf.has(e) || e.unread) && (opaque(e) || e.blindSpot)).map((e) => ({
     component: e.component, at: e.at, stage: e.stage, reasons: [...(e.blindSpot ? [e.blindSpot] : []), ...e.limits],
@@ -303,9 +316,9 @@ function chain(graph, { object, event, field, record }) {
   let lastWriter = null;
   if (last) {
     // A change-only flow that may not run leaves the writer before it as the other candidate.
-    const tied = [...new Set((last.ambiguous != null ? writers.filter((w) => w.ambiguous === last.ambiguous) : last.changeOnly ? writers.slice(-2) : [last]).map(head))];
+    const tied = [...new Set((last.ambiguous != null ? writers.filter((w) => w.ambiguous === last.ambiguous) : last.changeOnly ? known.slice(-2) : [last]).map(head))];
     // A writer with a callout on the write's path is itself unsure: if the callout fails it writes nothing. So is a possible one.
-    const hiddenBy = [...new Set([...(last.afterCallout || last.possible ? [last.component] : []), ...(unsure(last) ? [last.guard] : []), ...blindSpots.filter((b) => b.afterLastWriter).map((b) => b.component)])];
+    const hiddenBy = [...new Set([...(last.afterCallout || last.possible ? [last.component] : []), ...(unsure(last) ? [last.guard] : []), ...later.filter((e) => e.component !== last.component).map((e) => e.component), ...blindSpots.filter((b) => b.afterLastWriter).map((b) => b.component)])];
     const sure = tied.length === 1 && !last.changeOnly && !hiddenBy.length;
     lastWriter = {
       component: sure ? last.component : null, candidates: tied.map((w) => w.component), stage: last.stage, at: last.at, via: last.via,

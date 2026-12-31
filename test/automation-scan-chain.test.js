@@ -667,6 +667,67 @@ test('a filtered flow update in a cascaded insert of the root object leaves a la
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+// An after-save flow: its immediate path starts at `now`, its scheduled path at `later`; each [element, next] sets S__c on $Record.
+const pathFlow = (now, later, elements, order = 1) => {
+  const link = (to) => (to ? `<connector><targetReference>${to}</targetReference></connector>` : '');
+  const body = elements.map(([n, to]) => `<recordUpdates><name>${n}</name>${link(to)}<inputAssignments><field>S__c</field></inputAssignments><inputReference>$Record</inputReference></recordUpdates>`).join('');
+  return `<Flow xmlns="http://soap.sforce.com/2006/04/metadata"><processType>AutoLaunchedFlow</processType>${body}<start>${link(now)}<object>A__c</object><recordTriggerType>Create</recordTriggerType>${later ? `<scheduledPaths><name>Later</name>${link(later)}<pathType>AsyncAfterCommit</pathType></scheduledPaths>` : ''}<triggerType>RecordAfterSave</triggerType></start><status>Active</status><triggerOrder>${order}</triggerOrder></Flow>`;
+};
+const lastOf = (flows, files = {}, extra = {}) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-flow-paths-'));
+  try {
+    for (const [n, xml] of Object.entries(flows)) fs.writeFileSync(path.join(dir, `${n}.flow-meta.xml`), xml);
+    for (const [n, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, n), text);
+    return chain(read(dir), { object: 'A__c', event: 'insert', field: 'S__c', ...extra });
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+};
+const named = (r) => [r.lastWriter?.component ?? null, r.lastWriter?.candidates ?? null, r.lastWriter?.hiddenBy ?? null];
+
+test('a flow whose only write is on a scheduled path is a possible writer after the commit, never the sure one', () => {
+  const r = lastOf({ F: pathFlow(null, 'Set', [['Set']]) });
+  assert.deepEqual(named(r), [null, ['Flow:F'], ['Flow:F']]);
+  assert.deepEqual(r.chain.filter((e) => e.writesField).map((e) => [e.stage, e.confidence]), [['post-commit', 'ambiguous']]);
+  assert.deepEqual(named(lastOf({ F: pathFlow('Set', null, [['Set']]) })), ['Flow:F', ['Flow:F'], null], 'control: the immediate path');
+  assert.deepEqual(named(lastOf({ F: pathFlow(null, 'Next', [['Next', 'Set'], ['Set']]) })), [null, ['Flow:F'], ['Flow:F']], 'an element after the first one on the path');
+});
+
+test('a flow that also writes on its immediate path stays the sure writer', () => {
+  assert.equal(lastOf({ F: pathFlow('Now', 'Set', [['Now'], ['Set']]) }).lastWriter.component, 'Flow:F', 'one element on each path');
+  assert.equal(lastOf({ F: pathFlow('Set', 'Set', [['Set']]) }).lastWriter.component, 'Flow:F', 'both paths reach one element');
+  // A change-only flow keeps the writer before it as the other candidate, whatever its scheduled path writes.
+  const onUpdate = (later, order) => pathFlow('Set', later, [['Set']], order).replace('Create<', 'Update<');
+  const change = onUpdate('Set', 2).replace('<object>', '<doesRequireRecordChangedToMeetCriteria>true</doesRequireRecordChangedToMeetCriteria><filterFormula>{!$Record.B__c}</filterFormula><object>');
+  const r = lastOf({ E: onUpdate(null, 1), F: change }, {}, { event: 'update' });
+  assert.deepEqual([r.lastWriter.component, r.lastWriter.candidates], [null, ['Flow:E', 'Flow:F']]);
+});
+
+test('the elements of a path are read by their own name, with any order of tags and no namespace on the root', () => {
+  // The rule's name comes before the decision's own: read by it, the path would end at Fork and Set would run in the save.
+  const fork = '<decisions><rules><name>Rule</name><connector><targetReference>Set</targetReference></connector></rules><name>Fork</name></decisions>';
+  const xml = pathFlow(null, 'Fork', [['Set']]).replace('<recordUpdates>', `${fork}<recordUpdates>`);
+  for (const x of [xml, xml.replace(/<Flow [^>]*>/, '<Flow>')]) assert.deepEqual(named(lastOf({ F: x })), [null, ['Flow:F'], ['Flow:F']]);
+});
+
+test('a scheduled write hides the sure writer of another flow, before or after it, as it runs after both', () => {
+  const g = (order) => pathFlow('Set', null, [['Set']], order);
+  assert.deepEqual(named(lastOf({ F: pathFlow(null, 'Set', [['Set']], 5), G: g(9) })), [null, ['Flow:G'], ['Flow:F']], 'G runs after F');
+  assert.deepEqual(named(lastOf({ F: pathFlow('Set', 'Set', [['Set']], 5), G: g(9) })), [null, ['Flow:G'], ['Flow:F']], 'an element on both paths writes again after G');
+  assert.equal(lastOf({ F: pathFlow(null, 'Set', [['Set']], 5).replaceAll('S__c', 'T__c'), G: g(9) }).lastWriter.component, 'Flow:G', 'control: another field');
+});
+
+test('a DML on a scheduled path starts no save inside this one', () => {
+  const files = { 'T.trigger': "trigger T on A__c (before update) { for (A__c a : Trigger.new) a.S__c = 'x'; }" };
+  const steps = (now, later) => lastOf({ F: pathFlow(now, later, [['Set']]).replaceAll('S__c', 'T__c') }, files).chain.map((e) => e.component);
+  assert.deepEqual(steps(null, 'Set'), ['Flow:F', 'Flow:F'], 'the flow in the save and its path after the commit; no trigger');
+  assert.deepEqual(steps('Set', null), ['Flow:F', 'ApexTrigger:T'], 'control: the immediate path');
+});
+
+test('a scheduled path of a flow that the record state leaves out does not run', () => {
+  const flow = pathFlow(null, 'Set', [['Set']]).replace('<object>', '<filters><field>Amount__c</field><operator>GreaterThan</operator><value><numberValue>10</numberValue></value></filters><object>');
+  const at = (n) => lastOf({ F: flow }, {}, { record: { A__c: { Amount__c: n } } }).chain.map((e) => e.stage);
+  assert.deepEqual([at(5), at(20)], [[], ['after-save-flows', 'post-commit']]);
+});
+
 test('scan.js: an unsure static guard hides only a sync writer under the same flag', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-'));
   for (const s of ['triggers', 'classes']) fs.mkdirSync(path.join(dir, s));

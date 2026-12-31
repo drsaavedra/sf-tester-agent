@@ -25,6 +25,16 @@ function processGraph(name, xml, source) {
   const events = WF_EVENTS[meta('TriggerType')] ?? WF_EVENTS.onAllChanges;
   return { nodes: [{ id: `Flow:${name}`, type: 'Flow', object, timing: 'after', stage: 'process-builder', events, order: null, source, confidence: 'extracted', limits: ['process: not read'] }], edges: [] };
 }
+// The elements a scheduled path of the start reaches: 'only' that path, or 'also' the immediate one. Any other element, one
+// that no path reaches included, runs in the save.
+function scheduledElements(xml, start) {
+  const kids = (x) => [...x.matchAll(/<(\w+)>([\s\S]*?)<\/\1>/g)];
+  const refs = (x) => all(x, 'targetReference').map((r) => r.trim());
+  const next = new Map(kids(xml.replace(/^[\s\S]*?<Flow\b[^>]*>/, '')).map(([, , body]) => [kids(body).find(([, t]) => t === 'name')?.[2].trim(), refs(body)]));
+  const reach = (from) => { const seen = new Set(from); for (const n of seen) for (const r of next.get(n) ?? []) seen.add(r); return seen; };
+  const now = reach(refs(start.replace(/<scheduledPaths>[\s\S]*?<\/scheduledPaths>/g, '')));
+  return new Map([...reach(all(start, 'scheduledPaths').flatMap(refs))].map((n) => [n, now.has(n) ? 'also' : 'only']));
+}
 // A record-triggered flow's start, entry conditions (raw, for criteria.js) and field writes. Draft and obsolete flows never run.
 function flowGraph(name, xml, source) {
   if (one(xml, 'status') === 'Active' && one(xml, 'processType') === 'Workflow') return processGraph(name, xml, source);
@@ -49,7 +59,9 @@ function flowGraph(name, xml, source) {
     source, confidence: 'extracted', limits: [],
   };
   const edges = [];
-  const write = (obj, field, element, via, extra = {}) => edges.push({ from: id, to: `Field:${obj}.${field}`, kind: 'writes', confidence: 'extracted', element, via, ...extra });
+  const later = scheduledElements(xml, start);
+  const onPath = (element) => (later.has(element) ? { scheduled: later.get(element) } : {});
+  const write = (obj, field, element, via, extra = {}) => edges.push({ from: id, to: `Field:${obj}.${field}`, kind: 'writes', confidence: 'extracted', element, via, ...extra, ...onPath(element) });
   for (const a of all(xml, 'assignments')) {
     for (const item of all(a, 'assignmentItems')) {
       const m = (one(item, 'assignToReference') || '').match(/^\$Record\.(\w+)$/);
@@ -64,7 +76,7 @@ function flowGraph(name, xml, source) {
       if (!target) { node.limits.push(`${el}: ${op} on ${ref ?? 'a variable'} the reader cannot type`); continue; }
       // A before-save flow's update of $Record is the in-memory fast field update, not a DML.
       const inMemory = before && ref === '$Record';
-      if (!inMemory) edges.push({ from: id, to: `CustomObject:${target}`, kind: 'dml', op, confidence: 'extracted', element: el });
+      if (!inMemory) edges.push({ from: id, to: `CustomObject:${target}`, kind: 'dml', op, confidence: 'extracted', element: el, ...onPath(el) });
       // A DML on $Record saves the triggering rows; filters or another reference may reach other records.
       for (const ia of all(u, 'inputAssignments')) write(target, one(ia, 'field'), el, inMemory ? 'record' : 'dml', ref === '$Record' ? { triggerRows: true } : {});
     }
