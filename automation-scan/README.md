@@ -356,7 +356,9 @@ component in `hiddenBy`), never the sure last writer. This applies to:
 - a write in an inner class or in a property, when the code that runs does not reach it.
 
 The code reaches an inner class when it makes an object of the class or calls a method on one. It reaches a property when
-it reads the property. The scan reads an inner class as one block. Thus, when the code uses one method of an inner class,
+it reads the property, also a static one that the trigger reads (`H.ready`). When the trigger sets a property, each write
+in the property is a possible writer. A property that writes nothing in its own class is no call. Thus, when it calls a
+different class, the scan gives no blind spot, and it can name an earlier writer as sure. The scan reads an inner class as one block. Thus, when the code uses one method of an inner class,
 the scan can name the class as sure for a write in a different method of it.
 
 ### Scheduled paths of a flow

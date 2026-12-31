@@ -275,7 +275,8 @@ function usesOf(code, name, returns, self = null, start = () => 0) {
   function follow(at, end, o) {
     for (;;) {
       const m = look(/\s*\??\s*\.\s*(\w+)\s*(\()?/y, end);
-      if (m && !m[2]) { calls.push({ ...o, method: `.${m[1].toLowerCase()}`, at }); return; }
+      // An assignment runs the setter, which is one block with the getter: possible.
+      if (m && !m[2]) { calls.push({ ...o, method: `.${m[1].toLowerCase()}`, at, ...(look(/\s*[-+*/|&]?=(?!=)/y, end + m[0].length) && { over: [at] }) }); return; }
       if (m) {
         const method = m[1].toLowerCase();
         calls.push({ ...o, method, at });
@@ -316,6 +317,8 @@ function usesOf(code, name, returns, self = null, start = () => 0) {
     if (m[1]) track(m[1], { from: m.index, typed: true }, m.index + m[0].length - 1);
     else follow(m.index, endOf(m.index), { from: m.index, typed: true });
   }
+  // A static property of the class: H.ready.
+  for (const m of code.matchAll(new RegExp(`(?<![\\w.])${name}(?=\\s*\\.\\s*\\w+\\b(?!\\s*\\())`, 'gi'))) follow(m.index, m.index + m[0].length, { from: m.index });
   return { calls, open, jobs };
 }
 const HTTP = /\bnew\s+Http\s*\(|\bHttpRequest\b/i;
@@ -361,6 +364,7 @@ const topLevel = (s) => { const parts = []; let d = 0; let from = 0; for (let i 
 // Boolean or number this code also sets: { id, once: '<id>.<flag>' for a Boolean }. ponytail: no `else`, no return in braces.
 const SCALAR = '(?:Boolean|Integer|Long|Decimal|Double)';
 const codeOf = (c) => (c.code ??= stripCode(c.src));
+const partsOf = (c) => (c.parts ??= methodsOf(codeOf(c), c.name));
 // A class's static scalar declarations by lower-case name, the first of each: [, type, declared name].
 const declsOf = (c) => (c.decls ??= [...codeOf(c).matchAll(new RegExp(`\\bstatic\\s+(${SCALAR})\\s+(\\w+)`, 'gi'))].reduce((m, d) => (m.has(d[2].toLowerCase()) ? m : m.set(d[2].toLowerCase(), d)), new Map()));
 function guards(code, classes, own) {
@@ -563,7 +567,7 @@ const signature = (header) => header.match(/\(([^()]*)\)\s*$/)[1].replace(/\bfin
 function withBases(k, bases) {
   const levels = [k, ...bases].map((c) => {
     const code = codeOf(c);
-    const ranges = methodsOf(code, c.name).ranges.map((r) => { const h = code.slice(r.head, r.open); return { ...r, at: r.head + h.search(/\w+\s*\([^()]*\)\s*$/), sig: signature(h), override: /\boverride\b/i.test(h) }; });
+    const ranges = partsOf(c).ranges.map((r) => { const h = code.slice(r.head, r.open); return { ...r, at: r.head + h.search(/\w+\s*\([^()]*\)\s*$/), sig: signature(h), override: /\boverride\b/i.test(h) }; });
     return { name: c.name.toLowerCase(), code, ranges };
   });
   levels.forEach((l, j) => l.ranges.forEach((r) => {
@@ -909,20 +913,21 @@ function triggerGraph(name, src, meta, classes, source) {
   const call = (to, ops, c) => out.edges.push({ from: id, to, kind: c.async ? 'async_boundary' : 'calls', async: c.async ?? null, method: c.method ?? null, ...(c.made ? { made: true } : {}), ...(c.open ? { open: true } : {}), ...(c.possible ? { possible: true } : {}), confidence: 'inferred', ops });
   // A queued or a static call is its own; new H( runs the constructor, and usesOf says which methods run on the object.
   for (const c of f.calls) call(nodeOf(classes.get(c.cls.toLowerCase())).to, ctx(c.at), c.made && !c.async ? { made: true } : c);
-  const typed = [...body.matchAll(/(?<![\w.])(\w+)\s+\w+\s*[=;,):]|\(\s*\(\s*(\w+)\s*\)|(?<![\w.])(\w+)\s*\.\s*\w+\s*\??\s*\.\s*\w+\s*\(/g)].map((m) => classes.get((m[1] ?? m[2] ?? m[3]).toLowerCase())?.name).filter(Boolean);
+  const typed = [...body.matchAll(/(?<![\w.])(\w+)\s+\w+\s*[=;,):]|\(\s*\(\s*(\w+)\s*\)|(?<![\w.])(\w+)\s*\.\s*\w+\b(?!\s*\()/g)].map((m) => classes.get((m[1] ?? m[2] ?? m[3]).toLowerCase())?.name).filter(Boolean);
   for (const name of new Set([...f.calls.map((c) => c.cls), ...typed])) {
     const k = classes.get(name.toLowerCase());
     const header = codeOf(k).match(/^[^{]*/)[0];
     if (/\binterface\b/i.test(header)) continue;
-    const ms = built.get(name)?.ms ?? methodsOf(codeOf(k), name);
-    const uses = usesOf(body, name, ms.returns);
+    const uses = usesOf(body, name, (built.get(name)?.ms ?? partsOf(k)).returns);
+    const has = (n) => [k, ...basesOf(k, classes)].some((c) => n in partsOf(c).reach);
     // It runs where the object is there and is used. An object of a class that others extend may be one of those.
     const opsOf = (u) => { const from = ctx(u.from); return ctx(u.at).filter((o) => from.includes(o)); };
     const sub = /\b(?:virtual|abstract)\b/i.test(header);
     for (const u of uses.calls) {
-      const { ms: all, to } = nodeOf(k);
-      // equals( or toString( that the class does not have is Apex's own, and a field runs no code.
-      if (!(u.method in all.reach) && (DATA_METHODS.has(u.method) || u.method[0] === '.')) continue;
+      // equals( or toString( that the class does not have is Apex's own. A field, and a property that writes nothing, is no call.
+      if (!has(u.method) && (DATA_METHODS.has(u.method) || u.method[0] === '.')) continue;
+      const { ms, to } = nodeOf(k);
+      if (u.method[0] === '.' && !out.edges.some((e) => e.from === to && [...ms.reach[u.method], ...ms.may[u.method]].includes(e.in))) continue;
       const ops = opsOf(u);
       call(to, ops, { method: u.method, possible: (u.typed && sub) || u.over?.some((x) => ctx(x).some((o) => ops.includes(o))) });
     }

@@ -1995,3 +1995,17 @@ test('the candidates go back from the last writer, through those that may not ru
   const twice = { nodes: [change('B', 1), trig('U', 'B__c', ops)], edges: [writes('Flow:B', 'A__c.S__c'), dml('Flow:B', 'B__c', 'update'), dml('ApexTrigger:U', 'A__c', 'update', { ops })] };
   assert.deepEqual(chain(twice, { object: 'A__c', event: 'update', field: 'S__c' }).lastWriter.candidates, ['Flow:B'], 'each name once, though B writes in two saves');
 });
+
+test('a trigger that reads a static property runs its getter, and one that sets it may write', (t) => {
+  const run = afterFlow(t);
+  const get = `public static Boolean ready { get { ${SETS} return true; } set; }`;
+  const own = (code) => ({ H: `public class H { ${code} }` });
+  for (const body of ['if (H.ready) { }', 'if (h . READY == true) { }', 'Boolean b = H.ready;', 'System.debug(H.ready);', 'String s = H.ready.format();']) assert.equal(run(body, own(get)), H, body);
+  assert.equal(run('if (H.ready) { }', { H: 'public class H extends Base { }', Base: `public virtual class Base { ${get} }` }), H, 'in the base class');
+  for (const body of ['H.ready = true;', 'H h = new H(); h.ready = true;']) assert.equal(run(body, own(get.replace('static ', body[2] === 'h' ? '' : 'static '))), MAYBE, `the setter: ${body}`);
+  assert.equal(run('if (Trigger.isUpdate) { if (H.ready) { } }', own(get), 'before insert, before update'), F, 'on another event');
+  assert.equal(run('if (H.ready) { }', own(`public static Boolean ready { get { return true; } } static void idle() { ${SETS} }`)), F, 'the getter writes nothing');
+  assert.equal(run('if (H.ready) { }', own(`public static Boolean ready { get { set(); return true; } } static void set() { ${SETS} }`)), MAYBE, 'the getter calls a method that writes');
+  // A field, and a property that writes nothing, are no call, so what the scan cannot read of their class is no doubt.
+  for (const code of ['public static Boolean ready { get; private set; }', 'public static Boolean ready { get { return Setting.on(); } }', 'public static final Boolean ready = true;']) assert.equal(run('if (H.ready) { }', own(`${code} public static void go(String n) { Type.forName(n).newInstance(); ${SETS} }`)), F, code);
+});
