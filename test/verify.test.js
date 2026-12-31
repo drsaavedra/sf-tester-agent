@@ -825,9 +825,9 @@ function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size
     if (/FROM PermissionSetGroupComponent/.test(q) && /PermissionSet\.Name/.test(q)) return { records: members.flatMap(([g, n], i) => (!q.includes(`'${g}'`) ? [] : [{ PermissionSetGroup: { DeveloperName: g, NamespacePrefix: null }, PermissionSetId: n ? `0PSm${i}` : `0QMm${i}`, PermissionSet: n && { Name: n, NamespacePrefix: null } }])) };
     // allData: the profile's set holds 'view' (View All Data) or 'modify' (Modify All Data).
     if (/FROM PermissionSet WHERE Profile.Name/.test(q)) return { records: noProfile ? [] : [{ Id: '0PSprofile', PermissionsViewAllData: allData === 'view', PermissionsModifyAllData: allData === 'modify' }] };
-    // groupSet: the name is a group, found as its own set of Type Group; groupStatus is the group's recalculation Status.
-    // sessionSets: the set names that need session activation (a session group's own set is Type Session, measured).
-    if (/FROM PermissionSet WHERE Name/.test(q)) return { records: setFound ? [{ Id: '0PSnamed', Type: groupSet ? 'Group' : 'Regular', HasActivationRequired: sessionSets.some((n) => q.includes(`Name = '${n}'`)), PermissionSetGroup: groupSet ? { Status: groupStatus } : null }] : [] };
+    // groupSet: the name is a group, found as its own set, which holds its PermissionSetGroup; groupStatus is the group's recalculation Status.
+    // sessionSets: the set names that need session activation (Type Session for a set and for a group's own set, measured).
+    if (/FROM PermissionSet WHERE Name/.test(q)) return { records: setFound ? [{ Id: '0PSnamed', Type: sessionSets.some((n) => q.includes(`Name = '${n}'`)) ? 'Session' : groupSet ? 'Group' : 'Regular', HasActivationRequired: sessionSets.some((n) => q.includes(`Name = '${n}'`)), PermissionSetGroup: groupSet ? { Status: groupStatus } : null }] : [] };
     // The org has no Metadata column on Tooling CustomObject (400 at v60, sfui-pool-3); a page assignment is read by readMetadata (soap below).
     if (/SELECT Metadata FROM CustomObject/.test(q)) throw Object.assign(new Error("No such column 'Metadata' on entity 'CustomObject'"), { evidence: { status: 400 } });
     if (/FROM CustomObject/.test(q)) return { records: noObject ? [] : [{ Id: '01I9H000000abcd' }] };
@@ -2732,6 +2732,28 @@ test('grants on a permission: a yes only an org session-based set gives is NEEDS
   // An unexpected yes from a session set stays a FAIL: "must not hold" never goes to the page.
   const not = await gog(project(t, [pgrants('g', 'ViewSetup', false)]), porg({ sessionSets: ['SfUi_Probe'], std: ['0PSnamed'] }));
   assert.match(not.out[0], /^FAIL g held ViewSetup .* holds ViewSetup, the requirement says not/, not.out.join('\n'));
+});
+
+test('a session group only the org holds is read as a group: no answer until it is recalculated, a branch member decides, and a yes stays session-tagged', { timeout: 30_000 }, async (t) => {
+  // Its own set is Type Session, so its PermissionSetGroup says it is a group.
+  const go = (held, more) => gog(project(t, [pgrants('g', 'ViewSetup', held)]), porg({ sessionSets: ['SfUi_Probe'], groupSet: true, std: ['0PSnamed'], ...more }));
+  for (const held of [true, false]) {
+    const stale = await go(held, { groupStatus: 'Outdated' });
+    assert.match(stale.out[0], /^ERROR g .*group SfUi_Probe has Status Outdated, not Updated/, stale.out.join('\n'));
+  }
+  const yes = await go(true);
+  assert.match(yes.out[0], new RegExp(`^NEEDS BROWSER g held ViewSetup ${SESSION_FLAG}: .* only in a session that activates SfUi_Probe;`), yes.out.join('\n'));
+  assert.match((await go(false)).out[0], /^FAIL g held ViewSetup .* holds ViewSetup, the requirement says not/);
+  // A member on the branch decides over the group's org set, and its grant holds only in the session.
+  const member = (enabled, std) => {
+    const p = project(t, [pgrants('g', 'ViewSetup', true, { persona: { profile: 'Standard Platform User', permissionSets: ['Grp'] } })]);
+    put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', `<PermissionSet><userPermissions><enabled>${enabled}</enabled><name>ViewSetup</name></userPermissions></PermissionSet>`);
+    return gog(p, porg({ sessionSets: ['Grp'], groupSet: true, members: [['Grp', 'SfUi_Probe']], std }));
+  };
+  const filed = await member(true, []);
+  assert.match(filed.out[0], new RegExp(`^NEEDS BROWSER g held ViewSetup ${SESSION_FLAG}: .* only in a session that activates Grp;.*branch permission set SfUi_Probe in group Grp`), filed.out.join('\n'));
+  const dropped = await member(false, ['0PSnamed']);
+  assert.match(dropped.out[0], /^FAIL g held ViewSetup .* does not hold ViewSetup/, dropped.out.join('\n'));
 });
 
 test('grants on a permission asks who grants only for a FAIL where the persona lacks it, and a failed lookup leaves the FAIL a FAIL', { timeout: 30_000 }, async (t) => {
