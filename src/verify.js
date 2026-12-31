@@ -1679,16 +1679,14 @@ async function readAccess(c, rules, ctx, describe) {
     orgGrants: async (ids) => (await rest(`SELECT Id FROM ObjectPermissions WHERE SobjectType = '${sq(sobject)}' AND PermissionsRead = true AND ParentId IN (${inList(ids)}) LIMIT 1`)).length > 0,
   });
   const object = got.ok;
-  // session: the session-based sources the reads rest on; base: the same reads in a session that activates none of them.
-  const asleep = await restsOn(got, () => allData(c, ctx, 'read')) ?? [];
-  const session = new Set(asleep);
-  const base = { object: !asleep.length, fields: {} };
+  // rests: the session-based sources each read rests on, if any.
+  const rests = { object: await restsOn(got, () => allData(c, ctx, 'read')), fields: {} };
   if (!object) {
     // An object no set holds a row for (Task, Event, User) has no object permission to read: not decided, never hidden.
     // A branch-defined object's set row decides it, unless the profile reads every object (View or Modify All Data).
     const inBranch = inFile && [c.object, ownName(proj.namespace, c.object, { object: true })].some((n) => resolveCI(proj, objectFile(n)));
-    if (inBranch ? got.allData : !(await rest(`SELECT Id FROM ObjectPermissions WHERE SobjectType = '${sq(sobject)}' LIMIT 1`)).length) return { object: 'unknown', fields, none: [], session };
-    return { object, fields, none: [], session };
+    if (inBranch ? got.allData : !(await rest(`SELECT Id FROM ObjectPermissions WHERE SobjectType = '${sq(sobject)}' LIMIT 1`)).length) return { object: 'unknown', fields, none: [], rests };
+    return { object, fields, none: [], rests };
   }
   for (const name of [...new Set([c.field, ...read].filter(Boolean))]) {
     const key = name.toLowerCase();
@@ -1702,11 +1700,9 @@ async function readAccess(c, rules, ctx, describe) {
     const real = f?.name ?? describeField({ fields: defs.map((n) => ({ name: n })) }, name)?.name;
     const got = await canRead({ ...c, field: name }, { s, api, proj, names: { object: sobject, field: real ?? name, compound: f?.compoundFieldName } });
     fields[key] = got.ok ? 'read' : real ? 'none' : 'unknown';
-    const sets = await restsOn(got, () => viewAllFields(c, ctx)) ?? [];
-    if (sets.length) base.fields[key] = 'none';
-    sets.forEach((n) => session.add(n));
+    rests.fields[key] = await restsOn(got, () => viewAllFields(c, ctx));
   }
-  return { object, fields, none: Object.keys(fields).filter((k) => fields[k] === 'none'), session, base: { ...base, fields: { ...fields, ...base.fields } } };
+  return { object, fields, none: Object.keys(fields).filter((k) => fields[k] === 'none'), rests };
 }
 
 // What the persona sees of a component in each of the check's cases, by evaluating its rule and its containers' rules.
@@ -1741,34 +1737,38 @@ async function visibleVerdicts(c, ctx, arms = false) {
   const held = async (kind) => Promise.all(need(kind).map(async (n) => [n, await personaHold(c, kind, n, ctx)]));
   const perms = [await held('CustomPermission'), await held('StandardPermission')];
   const access = await readAccess(c, rules, ctx, got.describe);
-  // Every session-based source a permission or a read rests on; an answer that changes without them holds only in their session.
-  const session = [...new Set([...access.session, ...perms.flat().flatMap(([, h]) => h.session ?? [])])];
   const noRead = !access.object ? `cannot read ${c.object}` : access.none.length ? `cannot read ${access.none.join(', ')}` : '';
   // The bundle's gates hide blocks inside the component, not the component: they are listed here, and --matrix tells who holds each.
   const lwc = bundleGates(c, proj)?.gates.map((g) => `${g.permission} ${g.status === 'STATIC' ? 'static' : 'NOT_STATIC'}`).join(', ');
   // A field placed twice: each placement's own rules apart, joined by |, and a container rule every placement shares once.
   const shared = groups.length > 1 ? groups[0].filter((r) => groups.every((g) => g.some((x) => x.rule === r.rule))) : [];
   const placed = groups.length > 1 ? `placed ${groups.length} times, shown where any placement is: ${groups.map((g) => says(g.filter((r) => !shared.some((x) => x.rule === r.rule))) || 'no rule of its own').join(' | ')}${shared.length ? `; on every placement: ${says(shared)}` : ''}` : '';
-  // One case's answer for these reads and the permissions has() says are held.
-  const answer = (k, { object, fields }, has) => {
+  const app = await appAccess(c, ctx);
+  // One case's answer in a session that activates every session-based source but those in lost.
+  const answer = (k, lost = []) => {
+    const has = (session) => !session?.every((n) => lost.includes(n));
+    const fields = Object.fromEntries(Object.entries(access.fields).map(([f, a]) => [f, a === 'read' && !has(access.rests.fields[f]) ? 'none' : a]));
     const own = c.field ? fields[c.field.toLowerCase()] : 'read';
-    // No object access, or no FLS on the field itself: nothing of it shows. A field whose access is not decided is UNKNOWN.
-    if (object === 'unknown') return rule.UNKNOWN;
-    if (!object || own === 'none') return false;
+    // No object access, no app, or no FLS on the field itself: nothing of it shows. A field whose access is not decided is UNKNOWN.
+    if (access.object === 'unknown') return rule.UNKNOWN;
+    if (!access.object || own === 'none' || ![access.rests.object, ...(app.session ?? [])].every(has)) return false;
     if (own === 'unknown') return rule.UNKNOWN;
-    const [custom, standard] = perms.map((list) => Object.fromEntries(list.map(([n, h]) => [n, has(h)])));
+    const [custom, standard] = perms.map((list) => Object.fromEntries(list.map(([n, h]) => [n, h.ok && has(h.session)])));
     const state = { record: k.record ?? {}, user: k.user ?? {}, customPermissions: overlay(custom, k.customPermissions), standardPermissions: overlay(standard, k.standardPermissions), formFactor: k.formFactor, access: fields };
     return groups.map((g) => g.map((r) => rule.evaluate(r.rule, { ...state, unreadable: CALIBRATED.includes(ruleKind(c, r)) ? 'null' : 'unknown' })).reduce(rule.and, true)).reduce(rule.or);
   };
-  const from = `${landed}${xml ? 'branch file' : 'org'}; ${placed || (rules.length ? says(rules) : 'no rule')}${noRead ? `; persona ${noRead}` : ''}${lwc ? `; lwc gates: ${lwc}` : ''}`;
-  return {
-    from,
-    rows: c.cases.map((k) => {
-      const verdict = answer(k, access, (h) => h.ok);
-      const base = session.length ? answer(k, access.base ?? access, (h) => h.ok && !h.session) : verdict;
-      return { k, got: verdict, base, session: base === verdict ? [] : session };
-    }),
+  const sources = [...new Set([access.rests.object, ...Object.values(access.rests.fields), ...perms.flat().map(([, h]) => h.session), ...(app.session ?? [])].flatMap((x) => x ?? []))];
+  // The needs (sourcesOf) of a case's answer: each source it changes without, then as one need the rest that change it in some combination.
+  const needsOf = (k) => {
+    const must = sources.filter((n) => answer(k, [n]) !== answer(k));
+    const rest = sources.filter((n) => !must.includes(n));
+    // ponytail: 2^n answers for n sources; a persona names a few.
+    const combinations = rest.reduce((all, n) => all.flatMap((lost) => [lost, [...lost, n]]), [[]]);
+    const any = rest.filter((n) => combinations.some((lost) => answer(k, [...lost, n]) !== answer(k, lost)));
+    return [...must.map((n) => [n]), any].filter((n) => n.length);
   };
+  const from = `${landed}${xml ? 'branch file' : 'org'}; ${placed || (rules.length ? says(rules) : 'no rule')}${noRead ? `; persona ${noRead}` : ''}${lwc ? `; lwc gates: ${lwc}` : ''}`;
+  return { from, refused: app.refused, rows: c.cases.map((k) => ({ k, got: answer(k), needs: needsOf(k) })) };
 }
 
 // The words of a component-not-placed ERROR, which sf_preflight reports as a setup step.
@@ -1815,26 +1815,18 @@ async function readAppAccess(c, ctx) {
 // A componentVisible answer is the evaluator's, not the rendered page's: its measured match goes on every PASS and FAIL.
 const EVALUATED = 'its evaluator matched the rendered page at the tested release (checked 270, matched 270)';
 const shownAs = (c) => (c.action ? `${c.action} on ${c.component}` : target(c));
-// The session-based sources one verdict rests on, and the answer without them: an app only they open shows nothing without them.
-function sessionOnly({ got, base, session }, app) {
-  const without = app.session.length ? false : base;
-  return { without, sets: without === got ? [] : [...new Set([...session, ...app.session.flat()])].map((n) => [n]) };
-}
 async function visibleCheck(c, ctx) {
-  const { from, rows } = await visibleVerdicts(c, ctx, ctx.arms !== false); // sf_preflight sets arms false: one shown case
+  const { from, refused, rows } = await visibleVerdicts(c, ctx, ctx.arms !== false); // sf_preflight sets arms false: one shown case
   // A persona that cannot open the app gets no page: each case is an ERROR, never a verdict (Dave, 2026-12-03).
-  const app = await appAccess(c, ctx);
-  if (app.refused) return rows.map(({ k }) => ({ check: c.id, name: k.name, status: 'error', error: app.refused }));
-  return rows.map((row) => {
-    const { k, got } = row;
+  if (refused) return rows.map(({ k }) => ({ check: c.id, name: k.name, status: 'error', error: refused }));
+  return rows.map(({ k, got, needs }) => {
     const base = { check: c.id, name: k.name, detail: from };
-    const { sets, without } = sessionOnly(row, app);
-    // What a session that activates none of them shows; when that is not settled, the other answer.
-    const miss = (without === rule.UNKNOWN ? !got : without) ? 'shown' : 'hidden';
+    // What a session without these sources may show in place of the expected answer.
+    const miss = k.expect.visible ? 'hidden' : 'shown';
     // A rule it cannot settle is a hand-off to the browser layer, not a failure; it is never a pass.
-    if (got === rule.UNKNOWN) return { ...base, status: 'handoff', error: `UNKNOWN: the rule reads an input the case does not give, or a comparison not measured${k.handoff ?? c.handoff ? `; owner: ${k.handoff ?? c.handoff}` : ''}${sets.length ? `; ${noFlow(sourcesOf(sets), miss)}` : ''}` };
-    // As grantResult: a PASS that does not hold without the session-based sources is the page's; a FAIL stays.
-    if (got === k.expect.visible && sets.length) return { ...base, status: 'handoff', error: onlyInSession(c, `has ${shownAs(c)} ${got ? 'shown' : 'hidden'}`, sets, miss) };
+    if (got === rule.UNKNOWN) return { ...base, status: 'handoff', error: `UNKNOWN: the rule reads an input the case does not give, or a comparison not measured${k.handoff ?? c.handoff ? `; owner: ${k.handoff ?? c.handoff}` : ''}${needs.length ? `; ${noFlow(sourcesOf(needs), miss)}` : ''}` };
+    // As grantResult: a PASS that changes without the session-based sources is the page's; a FAIL stays.
+    if (got === k.expect.visible && needs.length) return { ...base, status: 'handoff', error: onlyInSession(c, `has ${shownAs(c)} ${got ? 'shown' : 'hidden'}`, needs, miss) };
     const answered = { ...base, detail: `${from}; ${EVALUATED}`, evidence: 'predicted' };
     if (got === k.expect.visible) return { ...answered, status: 'pass' };
     return { ...answered, status: 'fail', error: `${shownAs(c)} is ${got ? 'shown' : 'hidden'}, the requirement says ${k.expect.visible ? 'shown' : 'hidden'}` };
@@ -1870,12 +1862,11 @@ async function matrix(checks, ctx, log) {
     log(`matrix ${key}: ${cases.map((k) => k.name).join(' | ')}`);
     for (const persona of personas.values()) {
       if (ctx.signal?.aborted) { stopped = true; break; }
-      let rows, app;
+      let rows, refused;
       try {
         const c = { ...cs[0], persona, cases };
-        ({ rows } = await visibleVerdicts(c, ctx));
-        app = await appAccess(c, ctx);
-        if (app.refused) throw new Error(app.refused);
+        ({ rows, refused } = await visibleVerdicts(c, ctx));
+        if (refused) throw new Error(refused);
       } catch (e) {
         notUsage(e);
         errors.push({ name: `matrix/${key}/${who(persona)}`, message: e.message });
@@ -1883,7 +1874,7 @@ async function matrix(checks, ctx, log) {
         continue;
       }
       cells.push(...rows.map((r) => ({ id: `matrix/${key}/${who(persona)}/${r.k.name}`, got: r.got })));
-      log(`${who(persona)}: ${rows.map((r) => word(r.got) + (r.got === rule.UNKNOWN ? '' : only(sessionOnly(r, app).sets))).join(' | ')}`);
+      log(`${who(persona)}: ${rows.map((r) => word(r.got) + (r.got === rule.UNKNOWN ? '' : only(r.needs))).join(' | ')}`);
     }
     const scan = bundleGates(cs[0], ctx.proj);
     if (!cs[0].field && !cs[0].action && !cs[0].component.includes(':')) log(`lwc gate scan skipped: ${cs[0].component} is named by identifier, name its componentName to scan the bundle`);

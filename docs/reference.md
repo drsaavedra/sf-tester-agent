@@ -752,10 +752,10 @@ keep such a check in a check file.
   rows over-predict standard apps: on a scratch org they gave Standard User 4 standard Lightning apps that the user cannot
   open (measured 2026-12-02), so a check on a standard app can pass for a persona that cannot open it. Not read: a profile
   file on the branch, so a profile change to app visibility counts only after it is deployed.
-  A PASS is NEEDS BROWSER when the answer is different without the session-based sets and groups of the persona. This
-  applies to a component that shows and to a component that does not show. The check looks at the object read, the field
-  reads, the permissions that a rule names, the access to the app and Lightning Console User. The line names the set or
-  group, and says what a session without it shows. A FAIL stays a FAIL.
+  The check also evaluates each case without the session-based sets and groups of the persona, in each combination. A PASS
+  is NEEDS BROWSER when the answer changes. This applies to a component that shows and to a component that does not show.
+  The check looks at the object read, the field reads, the permissions that a rule names, the access to the app and
+  Lightning Console User. The line names only the sets and groups that change the answer. A FAIL stays a FAIL.
   Two record Ids are equal when they name one record, in the form of 15 or 18 characters. Two values of 15 characters that
   differ only in case are `UNKNOWN`, because they can be two records or one text code. A value is read as an Id when it has 15 or 18 letters and digits, with 4 digits
   or more. This is not measured against the rendered page.
