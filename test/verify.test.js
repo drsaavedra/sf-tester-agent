@@ -2577,6 +2577,14 @@ test('grants on a permission: a persona\'s profile is read once per run, whateve
   assert.equal(n, 2, 'the failed read is not kept: the next check asks again');
 });
 
+test('a grant inside an XML comment of a branch permission set is not held, and a comment beside a live grant changes nothing', { timeout: 30_000 }, async (t) => {
+  const p = project(t, [pgrants('g', 'ViewSetup', true)]);
+  put(p, SET_FILE, USER_SET('ViewSetup').replace(/<userPermissions>.*<\/userPermissions>/s, '<!-- removed: $& -->'));
+  assert.match((await gog(p, porg())).out[0], /^FAIL g held ViewSetup .* does not hold ViewSetup/);
+  put(p, SET_FILE, USER_SET('ViewSetup').replace('<userPermissions>', '<!-- kept -->$&'));
+  assert.match((await gog(p, porg())).out[0], /^PASS g held ViewSetup \(branch permission set SfUi_Probe/, 'control: a comment beside the live grant');
+});
+
 test('a grants check whose branch permission set file resolves into the bench key at read time is refused, not an ERROR line, no org', { timeout: 30_000 }, async (t) => {
   const key = benchKey(t);
   const p = project(t, [pgrants('g', 'ViewSetup', true)]);

@@ -9,6 +9,7 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { parseArgs } = require('node:util');
 const { replay, junit, isRed, unxml, tried } = require('./replay');
+const { uncomment } = require('../automation-scan/read');
 const combinations = require('./combinations');
 const { select, rootOf } = require('./select');
 const verify = require('./verify');
@@ -57,7 +58,7 @@ function tabLabels(files, base, git, top, dirs = []) {
   if (!labelled.length) return {};
   top ??= git(['rev-parse', '--show-toplevel']).trim();
   const label = (read) => {
-    try { return unxml(read().match(/<label>([^<]*)<\/label>/)?.[1] || '').trim(); } catch (e) {
+    try { return unxml(uncomment(read()).match(/<label>([^<]*)<\/label>/)?.[1] || '').trim(); } catch (e) {
       // Added on this branch (none at the base) or deleted (none now); any other git failure is reported.
       if (e.code === 'ENOENT' || /does not exist in|exists on disk, but not in/.test(String(e.stderr))) return '';
       throw e;

@@ -156,6 +156,24 @@ test('read walks a metadata dir into sorted nodes and edges, skipping node_modul
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('a commented-out element is not read: no write from it, no Active trigger status, and the live element beside it stays', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-comment-'));
+  const put = (p, s) => { fs.mkdirSync(path.dirname(path.join(dir, p)), { recursive: true }); fs.writeFileSync(path.join(dir, p), s); };
+  const upd = (field) => `<recordUpdates><name>U_${field}</name><inputAssignments><field>${field}</field></inputAssignments><inputReference>$Record</inputReference></recordUpdates>`;
+  const start = '<object>A__c</object><recordTriggerType>Create</recordTriggerType><triggerType>RecordAfterSave</triggerType>';
+  put('flows/F.flow-meta.xml', flow(start, `<!-- was:\n${upd('Old__c')} -->${upd('New__c')}<!-- ${upd('Older__c')} -->`));
+  put('triggers/Off.trigger', 'trigger Off on A__c (before insert) { }');
+  put('triggers/Off.trigger-meta.xml', '<ApexTrigger><!-- <status>Active</status> --><status>Inactive</status></ApexTrigger>');
+  try {
+    const g = r.read(dir);
+    assert.deepEqual(g.nodes.map((n) => n.id), ['Flow:F']);
+    assert.deepEqual(g.edges.filter((e) => e.kind === 'writes').map((e) => e.to), ['Field:A__c.New__c']);
+    // Apex is not XML: the code between two strings that hold the comment marks is read.
+    put('triggers/On.trigger', "trigger On on A__c (before insert) { String a = '<!--'; for (A__c r : Trigger.new) r.X__c = 2; String b = '-->'; }");
+    assert.ok(r.read(dir).edges.some((e) => e.kind === 'writes' && e.from === 'ApexTrigger:On' && e.to === 'Field:A__c.X__c'));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('read stays linear on a large handler: 1600 if-blocks, each with a write, under 1 s', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-read-'));
   let body = '';

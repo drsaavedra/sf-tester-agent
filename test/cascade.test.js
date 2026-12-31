@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const cli = require('../src/cli');
-const { scan, onSave } = require('../src/cascade');
+const { scan, onSave, readIn } = require('../src/cascade');
 const { resolveCI } = require('../src/verify');
 
 const FIXTURE = path.join(__dirname, 'fixture');
@@ -96,6 +96,18 @@ test('onSave lists active rules, triggers and record-triggered flows of that obj
   edit(dir, 'triggers/S4Map_ItemTrigger.trigger-meta.xml', '<status>Active', '<status>Inactive');
   edit(dir, 'flows/S4Map_Item_Flow.flow-meta.xml', '<status>Active', '<status>Draft');
   assert.deepEqual(onSave(proj, 'S4Map_Item__c', resolveCI), []);
+});
+
+test('a commented-out status or active element does not make a rule, trigger or flow active, and only an .xml file loses its comments', { timeout: 30_000 }, (t) => {
+  const dir = copy(t);
+  const proj = { root: dir, dirs: ['force-app'] };
+  edit(dir, 'objects/S4Map_Item__c/validationRules/S4Map_Qty_Not_Negative.validationRule-meta.xml', '<active>true</active>', '<!-- <active>true</active> --><active>false</active>');
+  edit(dir, 'triggers/S4Map_ItemTrigger.trigger-meta.xml', '<status>Active</status>', '<!-- <status>Active</status> --><status>Inactive</status>');
+  edit(dir, 'flows/S4Map_Item_Flow.flow-meta.xml', '<status>Active</status>', '<!--\n<status>Active</status>\n--><status>Draft</status>');
+  assert.deepEqual(onSave(proj, 'S4Map_Item__c', resolveCI), []);
+  const cls = path.join(dir, 'X.cls');
+  fs.writeFileSync(cls, "String a = '<!--'; insert x; String b = '-->';");
+  assert.equal(readIn(cls, 'utf8'), "String a = '<!--'; insert x; String b = '-->';");
 });
 
 test('onSave reads the rules of every layout a package directory has, main/default and plain, each in its own case', { timeout: 30_000 }, (t) => {

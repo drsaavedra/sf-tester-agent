@@ -1243,6 +1243,8 @@ test('--since reads a changed tab file\'s label at the merge base, at HEAD and o
   const mine = 'force-app/main/default/tabs/X.tab-meta.xml';
   assert.deepEqual(cli.tabLabels([mine], 'abc', git('Old Label'), top, ['force-app']), { [mine]: ['Old Label', "Bob's Hub"] });
   assert.deepEqual(cli.tabLabels([mine], 'abc', () => assert.fail('no git call')), {});
+  // A label inside an XML comment is not the tab's label.
+  assert.deepEqual(cli.tabLabels([mine], 'abc', () => '<CustomTab><!-- <label>Old</label> --><label>New</label></CustomTab>', top, ['force-app']), { [mine]: ['New'] });
   // A Tabs/ folder in another case is a tab folder too, as select.js reads it.
   const upper = 'test/fixture/force-app/main/default/Tabs/Z.tab-meta.xml'; // not on disk
   assert.deepEqual(cli.tabLabels([upper], 'abc', git(null)), { [upper]: ["Bob's Hub"] });

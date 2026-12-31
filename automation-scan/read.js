@@ -6,6 +6,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const decode = (s) => s && s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+// An XML comment is not live metadata: dropped as a file is read. src/ uses this one too.
+const uncomment = (xml) => xml.replace(/<!--[\s\S]*?-->/g, '');
 const all = (xml, t) => [...(xml || '').matchAll(new RegExp(`<${t}>([\\s\\S]*?)</${t}>`, 'g'))].map((m) => m[1]);
 const one = (xml, t) => decode(all(xml, t)[0]?.trim());
 // The first typed value inside an element: <value><stringValue>x</stringValue></value> gives { stringValue: 'x' }.
@@ -737,7 +739,7 @@ const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => { 
 // Every flow, validation rule, roll-up field, workflow and trigger under dir, as one sorted { nodes, edges }.
 function read(dir, files = walk(dir)) {
   const rel = (f) => path.relative(dir, f);
-  const text = (f) => fs.readFileSync(f, 'utf8');
+  const text = (f) => { const s = fs.readFileSync(f, 'utf8'); return f.endsWith('.xml') ? uncomment(s) : s; };
   const ends = (s) => files.filter((f) => f.endsWith(s));
   const parent = (f, n) => path.basename(path.dirname(f)) === n;
   const objOf = (f) => path.basename(path.dirname(path.dirname(f)));
@@ -770,4 +772,4 @@ function read(dir, files = walk(dir)) {
   };
 }
 
-module.exports = { read, walk, flowGraph, ruleGraph, fieldGraph, workflowGraph, triggerGraph, formulaReads, opsAt };
+module.exports = { read, walk, uncomment, flowGraph, ruleGraph, fieldGraph, workflowGraph, triggerGraph, formulaReads, opsAt };

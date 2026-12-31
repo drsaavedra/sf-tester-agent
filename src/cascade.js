@@ -5,6 +5,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { unxml } = require('./replay');
+const { uncomment } = require('../automation-scan/read');
 const { Usage } = require('./errors');
 const { inKey, keyList } = require('../bench/paths');
 
@@ -72,7 +73,8 @@ const linkedFile = (p) => { try { return fs.statSync(p).isFile(); } catch (e) { 
 // A file read at its real path; one in the bench key is bad usage, unnamed, as the guard refuses and names only the link.
 // ponytail: a swap between this realpath and the read is not seen; the guard's walk runs earlier, so this is the last check.
 // key: the list one scan of many files made once, since making it reads the home folder.
-const readIn = (f, enc, key) => { const r = fs.realpathSync.native(f); if (inKey(r, key)) throw new Usage(`${f} resolves into the bench key: verify does not read it`); return fs.readFileSync(r, enc); };
+// An .xml file read as text comes without its comments; read as bytes (no enc, for a payload) it is whole.
+const readIn = (f, enc, key) => { const r = fs.realpathSync.native(f); if (inKey(r, key)) throw new Usage(`${f} resolves into the bench key: verify does not read it`); const s = fs.readFileSync(r, enc); return enc && f.endsWith('.xml') ? uncomment(s) : s; };
 // .git and node_modules are not walked, as the guard's walk skips them.
 const NOT_WALKED = new Set(['.git', 'node_modules']);
 const under = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => { const p = path.join(d, e.name); return e.isDirectory() ? (NOT_WALKED.has(e.name) ? [] : under(p)) : e.isFile() || (e.isSymbolicLink() && linkedFile(p)) ? [p] : []; });
