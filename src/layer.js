@@ -87,6 +87,13 @@ const read = composed(function read(el, { centre = false, hit = true, styles = [
   const cutOff = (o) => ['hidden', 'clip'].includes(o); // only a script can, or nothing
   // The nearest box that scrolls under el; a layer outside it stays put while it scrolls.
   const scrollerOf = (n) => { for (n = up(n); n; n = up(n)) if (n.nodeType === 1 && scrolls(getComputedStyle(n).overflowY) && n.scrollHeight > n.clientHeight) return n; return null; };
+  // The viewport scrolls by html's overflow, or by body's when html has none: that element is no box of its own, nor is html.
+  const { documentElement: html, body } = document;
+  const viewportBy = () => {
+    const [h, d] = [html, body || html].map((n) => getComputedStyle(n));
+    return h.overflowX === 'visible' && h.overflowY === 'visible' && h.contain === 'none' && d.contain === 'none' ? body || html : html;
+  };
+  const isBox = (n) => n !== html && n !== viewportBy();
   const outside = (n, box) => { for (; n; n = up(n)) if (n === box) return false; return !!box; };
   // The children of e, then those of its open shadow root.
   const kids = (e) => [...e.childNodes, ...(e.shadowRoot ? e.shadowRoot.childNodes : [])].values();
@@ -178,7 +185,7 @@ const read = composed(function read(el, { centre = false, hit = true, styles = [
     if (held.some(([, c]) => c.contentVisibility === 'auto')) return false; // drawn once scrolled to, and out of the page's scroll size until then
     let { left, right, top, bottom } = b;
     for (const [n, c] of held) {
-      if (c.display === 'inline') continue;
+      if (c.display === 'inline' || !isBox(n)) continue;
       const [p, turned] = [n.getBoundingClientRect(), turnedOf(c)];
       if (scrolls(c.overflowX)) { if (out(left, right, p.left, p.right, n.scrollLeft, n.scrollWidth - n.clientWidth, turned)) return true; [left, right] = [p.left, p.right]; }
       if (scrolls(c.overflowY)) { if (out(top, bottom, p.top, p.bottom, n.scrollTop, n.scrollHeight - n.clientHeight, turned)) return true; [top, bottom] = [p.top, p.bottom]; }
@@ -243,11 +250,8 @@ const read = composed(function read(el, { centre = false, hit = true, styles = [
     for (let w = window; w.frameElement; w = w.parent) { keep(w.frameElement); windows.push([w.parent, w.parent.scrollX, w.parent.scrollY]); }
     el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); // a smooth-scrolling page would read mid-way
     // Only what a user can scroll stays scrolled: an overflow:hidden box (a carousel stage) goes back before the read, on
-    // the axis it cuts, and so does a locked page. The viewport scrolls by html's overflow, or by body's when html has none.
-    const { documentElement: html, body } = document;
-    const [h, d] = [html, body || html].map((n) => getComputedStyle(n));
-    const root = h.overflowX === 'visible' && h.overflowY === 'visible' && h.contain === 'none' && d.contain === 'none' ? d : h;
-    const isBox = (n) => n !== html && (n !== body || root === h);
+    // the axis it cuts, and so does a locked page.
+    const root = getComputedStyle(viewportBy());
     const mid = (b) => [(b.left + b.right) / 2, (b.top + b.bottom) / 2];
     const rect = (n) => { const { left, right, top, bottom } = n.getBoundingClientRect(); return { left, right, top, bottom }; };
     const was = new Map(own.map(([n]) => [n, rect(n)]));

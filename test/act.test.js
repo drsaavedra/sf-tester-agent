@@ -2952,8 +2952,8 @@ test('waitFor does not take text with nothing drawn as shown, and takes it as go
   const page = await localPage(t);
   const body = page.locator('body');
   const code = (p) => p.then(() => 'shown', (x) => x?.code ?? String(x));
-  const look = async (html, { slot, before } = {}) => {
-    await page.setContent(`<main>${html}</main>`);
+  const look = async (html, { slot, before, doctype = '' } = {}) => {
+    await page.setContent(`${doctype}<main>${html}</main>`);
     if (slot) await page.evaluate((s) => { document.querySelector('x-f').attachShadow({ mode: 'open' }).innerHTML = `<div style="${s}"><slot></slot></div>`; }, slot);
     if (before) await page.evaluate(before);
     return [await code(act.waitFor(body, { text: 'Saved words', timeout: 300 })), await code(act.waitFor(body, { text: 'Saved words', gone: true, timeout: 300 }))];
@@ -2991,6 +2991,8 @@ test('waitFor does not take text with nothing drawn as shown, and takes it as go
     ['right of the window', p('position:absolute;left:4000px')],
     ['below the fold of a page that a modal locks', `<style>body{overflow:hidden}</style>${far}${p('')}`],
     ['body has the overflow that scrolls the page', `<style>body{overflow:auto;height:100%}</style>${far}${p('')}`],
+    ...['html{height:100%;overflow-y:auto}', 'html{height:100%;overflow-y:scroll}', 'html,body{height:100%}body{overflow:auto}'].map((css) => [`below the fold of a page scrolled halfway, ${css}`,
+      `<style>${css}</style><div style="height:1924px"></div>${p('')}<div style="height:1000px"></div>`, { doctype: '<!DOCTYPE html>', before: () => window.scrollTo(0, 1050) }]), // without a doctype html scrolls nothing
     ['body scrolls, not html', `<style>html{overflow:hidden;height:100%}body{overflow:auto;height:100%}</style>${far}${p('')}`],
     ['scrolled out above its scroller', `<div id="s" style="height:40px;overflow:auto">${p('')}${far}</div>`, { before: () => { document.getElementById('s').scrollTop = 900; } }],
     ['in a scroller below the fold', `${far}<div style="height:40px;overflow:auto">${far}${p('')}</div>`],
