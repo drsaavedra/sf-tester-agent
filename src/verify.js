@@ -2645,6 +2645,9 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
       const asker = r.aside ? null : group.find((c) => c.id === r.check);
       // A result no check asked for is a runner bug: this throws.
       if (!r.aside) r.requirement = asker.requirement;
+      // No check reads which picklist values a record type offers.
+      const types = a.since && !r.aside && r.status !== 'error' ? (asker.keys ?? []).filter((k) => items.has(k) && keyType(k) === 'recordTypes') : [];
+      if (types.length) r.detail = [r.detail, `not checked: the picklist values of ${types.join(', ')}`].filter(Boolean).join('; ');
       results.push(r);
       log(fmt(r));
       if (r.cascade) log(`  RAN ${r.cascade}`);

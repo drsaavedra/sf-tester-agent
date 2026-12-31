@@ -4119,6 +4119,22 @@ test('a changed profile file that resolves into the bench key is bad usage, not 
   refused(await run(['verify', '--org', 'x', '--checks', p.file, '--since', 'main'], { api: org({ apexClass: CLS }).api, soap: copiesSoap({}), git: gitOf([accessPath('profiles/P')]) }), file);
 });
 
+test('a check that covers a changed record type says that its picklist values were not checked', { timeout: 30_000 }, async (t) => {
+  const TYPE = 'objects/SfUiTyped__c/recordTypes/Beta_Type';
+  const p = project(t, [page('c', [TYPE, LAYOUT])]);
+  put(p, `${TYPE}.recordType-meta.xml`, '<RecordType><active>true</active></RecordType>');
+  const go = async (files) => {
+    const r = await run(['verify', '--org', 'x', '--checks', p.file, '--since', 'main'], { api: org({ typed: true, md: ORG_MD('Required') }).api, git: gitOf(files) });
+    return r.out.find((l) => l.startsWith('PASS c ')) ?? r.out.join('\n');
+  };
+  const said = `not checked: the picklist values of ${TYPE}`;
+  assert.ok((await go([accessPath(TYPE, 'recordType')])).includes(`; ${said})`), await go([accessPath(TYPE, 'recordType')]));
+  // Control: only the layout changed.
+  put(p, `${LAYOUT}.layout-meta.xml`, '<Layout><layoutSections><layoutColumns><layoutItems><behavior>Required</behavior><field>Size__c</field></layoutItems></layoutColumns></layoutSections></Layout>');
+  const other = await go([`${D}${LAYOUT}.layout-meta.xml`]);
+  assert.ok(other.startsWith('PASS c ') && !other.includes('picklist'), other);
+});
+
 test('what counts as a difference between a branch file and the org\'s copy, by type', async (t) => {
   const dir = project(t, []).dir;
   const proj = verify.loadProject(path.join(dir, 'checks.json'));

@@ -761,7 +761,8 @@ keep such a check in a check file.
   - A `profiles` key is the persona's profile, by its file name. The file name of a standard profile is not its label
     (`Admin` for System Administrator), so the run asks the org for it.
   - A `recordTypes` key (`objects/<Object>/recordTypes/<Name>`) names the check's object and `recordType`. The check
-    does not read the picklist values of the record type.
+    does not read the picklist values of the record type, and with `--since`, when the record type changed, each line of
+    the check says so: `not checked: the picklist values of <item>`.
   - A `restrictionRules` key names a rule on the check's `object`.
   - A `flexipages` key names the check's `flexiPage`. A check with no `flexiPage` reads no `flexipages` key.
   - A `layouts` key on a `pageRequired` check counts only when the check has no `flexiPage`.
