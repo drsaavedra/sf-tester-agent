@@ -276,12 +276,32 @@ const req = (line, extra) => ({ object: 'Req__c', field: 'Amount__c', message: '
 test('a required-field block names where the persona\'s form requires it, or that the form does not show it', () => {
   const pass = 'PASS explain0 Amount__c (layout L from org: required; readable from granted by: S (org)) [predicted]';
   assert.deepEqual(requiredField({ required: [req(pass)] }).causes, ['Req__c.Amount__c is required for profile Standard User (layout L from org: required; readable from granted by: S (org)); observed: "Complete this field."']);
-  assert.deepEqual(requiredField({ required: [req('FAIL explain0 Amount__c not on layout L (layout L from branch file) [predicted]')] }).causes, ['Req__c.Amount__c is required but not on layout L, the form profile Standard User gets (layout L from branch file); observed: "Complete this field."']);
+  const byPage = { message: 'These required fields must be completed: Amount' };
+  assert.deepEqual(requiredField({ required: [req('FAIL explain0 Amount__c not on layout L (layout L from branch file) [predicted]', byPage)] }).causes, ['Req__c.Amount__c is required but not on layout L, the form profile Standard User gets (layout L from branch file); observed: "These required fields must be completed: Amount"']);
   // Any other FAIL (the form does not require it, the persona cannot read it) is no cause, and explain says what verify said.
   assert.deepEqual(requiredField({ required: [req('FAIL explain0 Amount__c required is false, the requirement says true (layout L from org: edit) [predicted]')] }), { causes: ['NOT SEARCHED: required field: Req__c.Amount__c: FAIL explain0 Amount__c required is false, the requirement says true (layout L from org: edit) [predicted]'], searched: 1 });
   assert.deepEqual(explain({ required: [req('FAIL explain0 Amount__c cannot read Amount__c (layout L from org: required) [predicted]')] }), ['NO CAUSE: searched 1', 'NOT SEARCHED: required field: Req__c.Amount__c: FAIL explain0 Amount__c cannot read Amount__c (layout L from org: required) [predicted]']);
   assert.deepEqual(explain({ required: [req('ERROR explain0 Amount__c name a recordType: Req__c has record types')] }), ['NO CAUSE: searched 1', 'NOT SEARCHED: required field: Req__c.Amount__c: ERROR explain0 Amount__c name a recordType: Req__c has record types']);
   assert.deepEqual(explain({ required: [{ object: 'Req__c', unread: 'no project (no sf_verify_checks ran with one)' }] }), ['NO CAUSE: searched 0', 'NOT SEARCHED: required field: Req__c: no project (no sf_verify_checks ran with one)']);
+});
+
+// A Dynamic Forms page can hold a field that the layout does not, so the form the save was on wins over the layout read.
+const NOT_ON = 'FAIL explain0 Amount__c not on layout L (layout L from org) [predicted]';
+const onForm = ['NO CAUSE: searched 1', `NOT SEARCHED: required field: Req__c.Amount__c: the form of the blocked save has this field, so the layout is not the cause: ${NOT_ON}`];
+const PAGE_SAYS = 'These required fields must be completed: Amount';
+const blockOf = (over) => ({ object: 'Req__c', fieldErrors: [], pageErrors: [PAGE_SAYS], form: { model: { fields: [{ apiName: 'Other__c' }] } }, ...over });
+
+test('a field with an error on the form is never "not on layout"', () => {
+  assert.deepEqual(explain({ required: [req(NOT_ON)], blocked: [{ object: 'Req__c', fieldErrors: [{ apiName: 'Amount__c', message: 'Complete this field.' }] }], rules: { Req__c: [] } }), onForm);
+});
+
+test('a field that only the page names is never "not on layout" when the form has it, and is when no form of that object does', () => {
+  const lines = (...blocked) => explain({ required: [req(NOT_ON, { message: PAGE_SAYS })], blocked, rules: { Req__c: [], Other__c: [] } });
+  const has = { model: { fields: [{ apiName: 'Amount__c' }] } };
+  assert.deepEqual(lines(blockOf({ form: has })), onForm);
+  const caused = [`CAUSE Req__c.Amount__c is required but not on layout L, the form profile Standard User gets (layout L from org); observed: "${PAGE_SAYS}" [predicted]`];
+  assert.deepEqual(lines(blockOf()), caused, 'the form does not have it');
+  assert.deepEqual(lines(blockOf(), { object: 'Other__c', fieldErrors: [{ apiName: 'Amount__c', message: 'Complete this field.' }], form: has }), caused, 'a field of the same name on another object');
 });
 
 test('a page\'s required message names a field by its label, and a label two fields share names none', async (t) => {
@@ -299,10 +319,10 @@ test('sf_scenario end traces a required-field block with a pageRequired check as
     return { isError: r.isError, body: JSON.parse(r.content[0].text) };
   };
   await call('sf_start', { org: 'stub' });
-  await call('sf_scenario', { plan: [{ title: 'R', kind: 'positive' }, { title: 'V', kind: 'positive' }] });
-  const red = async (title) => {
+  await call('sf_scenario', { plan: [{ title: 'R', kind: 'positive' }, { title: 'V', kind: 'positive' }, { title: 'P', kind: 'positive' }] });
+  const red = async (title, objectApiName = 'Req__c') => {
     await call('sf_scenario', { start: title });
-    await call('sf_create_record', { objectApiName: 'Req__c' });
+    await call('sf_create_record', { objectApiName });
     assert.equal((await call('sf_save', {})).body.outcome, 'blocked');
     return (await call('sf_scenario', { end: title, result: 'FAIL', reason: 'blocked' })).body;
   };
@@ -314,6 +334,10 @@ test('sf_scenario end traces a required-field block with a pageRequired check as
     'CAUSE Req__c.Amount__c is required for profile Standard User (layout Req Layout from org: required; as Standard User [Sales] in 01-flow-overwrites-trigger (org)); observed: "Complete this field." [predicted]',
     'CAUSE Req__c.Hidden__c is required but not on layout Req Layout, the form profile Standard User gets (layout Req Layout from org; as Standard User [Sales] in 01-flow-overwrites-trigger); observed: "These required fields must be completed: Hidden Field" [predicted]',
   ], JSON.stringify(after));
+  // ReqPage__c: its form has both fields, and the layout neither.
+  const shown = await red('P', 'ReqPage__c');
+  const none = (f, i) => `NOT SEARCHED: required field: ReqPage__c.${f}: the form of the blocked save has this field, so the layout is not the cause: FAIL explain${i} ${f} not on layout Req Layout (layout Req Layout from org; as Standard User [Sales] in 01-flow-overwrites-trigger) [predicted]`;
+  assert.deepEqual(shown.explain, ['NO CAUSE: searched 4', none('Amount__c', 0), none('Hidden__c', 1)], JSON.stringify(shown));
 });
 
 test('sf_start explain: false leaves a FAIL unexplained, a restart on the same org keeps it, and explain: true brings it back', { timeout: 30_000 }, async (t) => {
