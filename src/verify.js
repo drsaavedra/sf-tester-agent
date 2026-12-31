@@ -1444,8 +1444,8 @@ async function formCheck(c, ctx, rests) {
     rests.push(await restsOn(read, () => viewAllFields(c, ctx)));
     security = `; readable from ${read.from}`;
   }
-  // Only what the object read rests on: a persona that cannot read the object is a grants check's answer, not this one's.
-  rests.push(await restsOn(await objectVerb(c, ctx, objectName, 'read'), () => allData(c, ctx, 'read')));
+  // Only what the object read rests on, and a profile is never session-based: whether the persona reads the object is a grants check's answer.
+  if (c.persona.permissionSets.length) rests.push(await restsOn(await objectVerb(c, ctx, objectName, 'read'), () => allData(c, ctx, 'read')));
   let landed = '', unread = '', pages = [];
   // on(name): every copy of a field on the form, each { behavior, rules }: a page may place one field more than once.
   // API names are case-insensitive: a form may spell the field differently from the check.
