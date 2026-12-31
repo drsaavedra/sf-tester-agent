@@ -42,8 +42,8 @@ async function locate(s, recordId, lwcApiName, { flexiPageApiName, nth, timeout 
   return { host: own ? host : await copyOf(s, place.tag, lwcApiName, { page, nth, end, places: place.places }), foundBy: { via: 'flexiPage', page, tabs: place.tabs, ...(nth && { nth }) } };
 }
 
-// Each host's tag and the components it sits in; with text, the start of what it shows too.
-const whereabouts = composed((els, text) => els.map((el) => {
+// Each host's tag and the components it sits in; with text, the start of what it shows too. at: elements, or one.
+const whereabouts = composed((at, text) => [].concat(at).map((el) => {
   const inside = [];
   for (let r = el.getRootNode(); r.host && inside.length < 3; r = r.host.getRootNode()) inside.push(r.host.localName);
   return { tag: el.localName, inside, ...(text && { text: drawnOf(el).text.replace(/\s+/g, ' ').trim().slice(0, 80) }) };

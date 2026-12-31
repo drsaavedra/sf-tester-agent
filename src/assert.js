@@ -91,7 +91,8 @@ async function uiValue(s, recordId, label, objectApiName, apiName, itemLabel = l
   // show two for a moment, so they are read again a second later, once.
   for (let last = false; ; last = true) {
     // Not evaluateAll, which counts in the page's own world, where synthetic shadow gives another order than nth does.
-    const fields = await s.page.locator('html').evaluate(fieldsOf, [await shown.elementHandles(), named]);
+    const items = await shown.elementHandles();
+    const fields = await s.page.locator('html').evaluate(fieldsOf, [items, named]);
     const own = fields.filter((f) => f.own);
     // The page can hold the field twice (key fields, then the details): copies with one value are read as one.
     const read = [];
@@ -104,7 +105,7 @@ async function uiValue(s, recordId, label, objectApiName, apiName, itemLabel = l
     if (!other) for (const f of own.length || fields.length !== 1 ? own : fields) read.push(await valueOf(shown.nth(f.i), label, itemLabel, lookup));
     if (read.length && read.every((c) => c.value === read[0].value)) return seen(read);
     if (last && fields.length) {
-      const copies = (await shown.evaluateAll(whereabouts, true)).filter((_, i) => fields.some((f) => f.i === i)).slice(0, 10);
+      const copies = (await Promise.all(fields.slice(0, 10).map((f) => items[f.i].evaluate(whereabouts, true)))).flat();
       throw new SfUiError('AMBIGUOUS', `${fields.length} fields labelled ${label} show on the page, and ${own.length || 'none'} ${own.length ? 'are' : 'is'} named as ${objectApiName}.${apiName}, so the page value would be a guess: check the stored value with via api, and what the page shows with sf_wait`, { apiName, label, count: fields.length, copies });
     }
     if (last) throw await notShown();

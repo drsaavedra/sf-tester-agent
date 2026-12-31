@@ -137,6 +137,11 @@ test('assert, no org: a field is found and judged alike when the page hides elem
   assert.equal(await read(item('Account', 'Warm', 'font-size:0')), 'FIELD_NOT_SHOWN');
   assert.equal(await read(item('Account', 'Warm')), 'Warm', 'control');
   assert.equal(await read(`<section data-own>${item('Contact', 'Cold')}</section>${item('Account', 'Warm')}`), 'Warm', 'the panel of another record comes first');
+  assert.equal(await read(`<section data-own>${item('Contact', 'Cold')}</section>${item('Lead', 'Warm')}${item('Case', 'Hot')}`), 'AMBIGUOUS');
+  await assert.rejects(lib.assert.fieldValue({ page }, '001x', 'Rating', 'x', { via: 'ui' }), (e) => {
+    assert.deepEqual([e.evidence.count, e.evidence.copies.map((c) => c.text.match(/Cold|Warm|Hot/)[0])], [3, ['Cold', 'Warm', 'Hot']]);
+    return true;
+  });
 });
 
 // No org: a panel of another record can show a field with the same label, and the first one on the page was read.

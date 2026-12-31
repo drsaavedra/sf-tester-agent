@@ -226,7 +226,7 @@ function map(tool, args, out, err) {
     // A field the page does not show fails as ui null, with hidden saying whether a copy is in the page (2026-11-11).
     const actual = code === 'FIELD_NOT_SHOWN' ? { ui: null, notShown: true, hidden: !!got.hidden }
       : Object.fromEntries(['api', 'apiDisplay', 'ui'].filter((k) => k in got).map((k) => [k, got[k]]));
-    // The object, assert's api verdict and the other field shown ride outside the key, for explain: a pass has none to give.
+    // Outside the key: the object and assert's api verdict for explain, the other field shown for the reader. A pass has none to give.
     return make(args.via || 'both', args.expected, actual, pick(args, ['recordId', 'field']), pick(got, ['object', 'apiOk', 'shows']));
   }
   if (tool === 'sf_api') {
