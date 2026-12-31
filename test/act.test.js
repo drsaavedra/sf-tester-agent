@@ -3098,6 +3098,26 @@ test('a wait whose reads of the page all time out ends at its time limit, no org
   }
 });
 
+// A page's own script can hold its thread, and then no read of it answers, the count and the snapshot included.
+test('a wait on a blocked page ends at its time limit, no org', { timeout: 60_000 }, async (t) => {
+  const page = await localPage(t);
+  const wait = async (ms, opts) => {
+    await page.setContent('<main><p>Here</p></main>');
+    await page.evaluate((time) => { setTimeout(() => { for (const t0 = Date.now(); Date.now() - t0 < time;); }, 10); }, ms);
+    await new Promise((r) => { setTimeout(r, 50); });
+    const t0 = Date.now();
+    const e = await act.waitFor(page, { timeout: 1_000, ...opts }).then(() => assert.fail('passed'), (x) => x);
+    return [e.code, e.evidence.snapshot, Date.now() - t0];
+  };
+  for (const opts of [{ text: 'Gone' }, { text: 'Here', gone: true }, { any: ['a', 'b', 'c', 'd', 'e'].map((text) => ({ text })) }]) {
+    const [code, snapshot, took] = await wait(5_000, opts);
+    assert.deepEqual([code, snapshot], ['TIMEOUT', ''], JSON.stringify(opts));
+    assert.ok(took < 2_500, `${JSON.stringify(opts)} took ${took} ms`);
+  }
+  const [code, snapshot] = await wait(0, { text: 'Gone' });
+  assert.deepEqual([code, snapshot], ['TIMEOUT', '- main:\n - paragraph: Here'], 'control: one that answers');
+});
+
 // No org: the second poll's first copy answers after the time limit, so the other two are not read.
 test('a wait whose last poll is cut keeps what the polls before it saw, no org', { timeout: 30_000 }, async () => {
   const shut = { covered: [], checked: 0, drawn: true, clipped: true };
