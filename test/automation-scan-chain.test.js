@@ -259,14 +259,14 @@ test('a class write belongs to the entry of the method it is in: a sync call run
   const q = `public class H implements Queueable { Set<Id> ids; public static void run(Set<Id> ids) { ${ups('S__c', 'x')} } public void execute(QueueableContext c) { ${ups('T__c', 'y')} } }`;
   assert.equal(last('H.run(Trigger.newMap.keySet()); System.enqueueJob(new H());', q), 'ApexClass:H after-triggers');
   assert.equal(last('H.run(Trigger.newMap.keySet()); System.enqueueJob(new H());', q, 'T__c'), 'ApexClass:H post-commit');
-  // The closure: a write in a method the called one calls is the caller's; a method the scan cannot find carries the class.
+  // The closure: a write in a method the called one calls is the caller's; a method the scan cannot find may run any.
   const via = `public class H { public static void run(Set<Id> ids) { save(ids); Util.other(ids); } static void save(Set<Id> ids) { ${ups('S__c', 'x')} } static void other(Set<Id> ids) { ${ups('T__c', 'z')} } }`;
   assert.equal(last('H.run(Trigger.newMap.keySet());', via), 'ApexClass:H after-triggers', 'a write in a method run calls');
   assert.equal(last('H.run(Trigger.newMap.keySet());', via, 'T__c'), null, 'a write in a method nothing calls');
-  assert.equal(last('H.inherited(Trigger.newMap.keySet());', via, 'T__c'), 'ApexClass:H after-triggers', 'a method not in the class: the whole class');
+  assert.deepEqual(run('H.inherited(Trigger.newMap.keySet());', via, 'T__c').lastWriter.hiddenBy, ['ApexClass:H'], 'a method not in the class: each write is possible');
 });
 
-test('an own-class call the method closure cannot follow carries the whole class; a queued constructor runs now', () => {
+test('a method closure follows a call on an object of its own class; a queued constructor runs now', () => {
   const { triggerGraph } = require('../automation-scan/read');
   const run = (body, cls, timing = 'before update') => chain(triggerGraph('T', `trigger T on A__c (${timing}) { ${body} }`, null, new Map([['h', { name: 'H', src: cls, source: 'classes/H.cls' }]]), 'triggers/T.trigger'), { object: 'A__c', event: timing.split(' ')[1], field: 'S__c' });
   const last = (...a) => { const w = run(...a).lastWriter; return w && `${w.component} ${w.stage}`; };
@@ -297,21 +297,21 @@ test('an own-class call the method closure cannot follow carries the whole class
   // One reach: a sync method's @future callee runs after commit, and its callout is not before the sync write.
   const ups = "List<A__c> ups = new List<A__c>(); for (Id i : ids) { ups.add(new A__c(Id = i, S__c = 'x')); } update ups;";
   assert.equal(last('H.run(Trigger.newMap.keySet());', `public class H { public static void run(Set<Id> ids) { later(ids); } @future public static void later(Set<Id> ids) { ${ups} } }`, 'after update'), 'ApexClass:H post-commit', 'an @future callee of a sync method');
-  assert.equal(last('new H().run(Trigger.newMap.keySet());', `public class H { public void run(Set<Id> ids) { later(ids); } @future public static void later(Set<Id> ids) { ${ups} } }`, 'after update'), 'ApexClass:H post-commit', 'an @future callee of a chained (whole-class) call');
+  assert.equal(last('new H().run(Trigger.newMap.keySet());', `public class H { public void run(Set<Id> ids) { later(ids); } @future public static void later(Set<Id> ids) { ${ups} } }`, 'after update'), 'ApexClass:H post-commit', 'an @future callee of a chained call');
   assert.equal(last('H.run(Trigger.newMap.keySet());', `public class H { public static void run(Set<Id> ids) { notify(); ${ups} } @future(callout=true) static void notify() { new Http().send(new HttpRequest()); } }`, 'after update'), 'ApexClass:H after-triggers', 'an @future callee callout is not on the sync path');
   // An @future callee of a queued job's execute, start, finish or constructor runs after commit too.
   assert.equal(last('System.enqueueJob(new H(Trigger.newMap.keySet()));', `public class H implements Queueable { Set<Id> ids; public H(Set<Id> s) { ids = s; } public void execute(QueueableContext c) { stamp(ids); } @future static void stamp(Set<Id> ids) { ${ups} } }`, 'after update'), 'ApexClass:H post-commit', 'an @future callee of a queued execute');
   assert.equal(last('Database.executeBatch(new H());', `public class H implements Database.Batchable<SObject> { public Database.QueryLocator start(Database.BatchableContext c) { return null; } public void execute(Database.BatchableContext c, List<A__c> rows) {} public void finish(Database.BatchableContext c) { later(new Set<Id>()); } @future static void later(Set<Id> ids) { ${ups} } }`, 'after update'), 'ApexClass:H post-commit', 'an @future callee of a batch finish');
   assert.equal(last('System.enqueueJob(new H(Trigger.newMap.keySet()));', `public class H implements Queueable { public H(Set<Id> ids) { later(ids); } public void execute(QueueableContext c) {} @future static void later(Set<Id> ids) { ${ups} } }`, 'after update'), 'ApexClass:H post-commit', 'an @future callee of a queued constructor');
-  // A write outside every method goes to the call's main group only; a whole-class group leaves @future callees to post-commit.
+  // A write outside every method goes to the call's main group only; an @future callee is left to post-commit.
   const writing = (...a) => run(...a).chain.filter((e) => e.component === 'ApexClass:H' && e.writesField).map((e) => e.stage);
   const inner = `public class Inner { public void w(Set<Id> ids) { ${ups} } }`;
   assert.equal(last('H.run(Trigger.newMap.keySet());', `public class H { public static void run(Set<Id> ids) { new Inner().w(ids); later(ids); } @future static void later(Set<Id> ids) { } ${inner} }`, 'after update'), 'ApexClass:H after-triggers', 'an inner-class write is not copied into the future group');
-  assert.deepEqual(writing('new H().run(Trigger.newMap.keySet());', `public class H { public void run(Set<Id> ids) { later(ids); } @future static void later(Set<Id> ids) { ${ups} } }`, 'after update'), ['post-commit'], 'a whole-class group leaves an @future callee to the future group');
-  assert.equal(run('new H().run(Trigger.newMap.keySet());', `public class H { public void run(Set<Id> ids) { } void x(Set<Id> ids) { later(ids); } @future static void later(Set<Id> ids) { ${ups} } }`, 'after update').lastWriter?.component, 'ApexClass:H', 'an @future callee no future group holds stays in the whole-class group');
+  assert.deepEqual(writing('new H().run(Trigger.newMap.keySet());', `public class H { public void run(Set<Id> ids) { later(ids); } @future static void later(Set<Id> ids) { ${ups} } }`, 'after update'), ['post-commit'], 'a sync group leaves an @future callee to the future group');
+  assert.deepEqual(run('new H().run(Trigger.newMap.keySet());', `public class H { public void run(Set<Id> ids) { Log.add(this); } void x(Set<Id> ids) { later(ids); } @future static void later(Set<Id> ids) { ${ups} } }`, 'after update').lastWriter.hiddenBy, ['ApexClass:H'], 'an @future callee no future group holds may run when run() hands the object on');
   assert.deepEqual(writing('System.enqueueJob(new H(Trigger.newMap.keySet()));', `public class H implements Queueable { Set<Id> ids; H next; public H(Set<Id> s) { ids = s; this.next = new H(new Set<Id>()); } public void execute(QueueableContext c) { ${ups} } }`, 'after update'), ['post-commit'], 'an opaque queued constructor does not run execute before commit');
   assert.equal(last('System.enqueueJob(new H(Trigger.newMap.keySet()));', `public class H implements Queueable { Set<Id> ids; H next; public H(Set<Id> s) { ids = s; init(s); this.next = new H(new Set<Id>()); } void init(Set<Id> ids) { ${ups} } public void execute(QueueableContext c) {} }`, 'after update'), 'ApexClass:H after-triggers', 'an opaque queued constructor still carries the helper it calls');
-  assert.equal(last('H.run(Trigger.newMap.keySet());', `public class H { public static void run(Set<Id> ids) { later(ids); other(ids); } @future static void later(Set<Id> ids) { ${ups} } @future static void other(Set<Id> ids) { new H(); } }`, 'after update'), 'ApexClass:H post-commit', 'a whole-class future group keeps its own @future callees');
+  assert.equal(last('H.run(Trigger.newMap.keySet());', `public class H { public static void run(Set<Id> ids) { later(ids); other(ids); } @future static void later(Set<Id> ids) { ${ups} } @future static void other(Set<Id> ids) { new H(); } }`, 'after update'), 'ApexClass:H post-commit', 'a future group keeps its own @future callees');
   assert.deepEqual(writing('System.enqueueJob(new H(Trigger.newMap.keySet()));', `public class H implements Queueable { Set<Id> ids; public H(Set<Id> s) { ids = s; } public void execute(QueueableContext c) { new Inner().w(ids); } ${inner} }`, 'after update'), ['post-commit'], 'an inner-class write is not copied into a queued constructor group');
 });
 
@@ -1017,8 +1017,9 @@ test('a job passed to enqueueJob is queued whatever method builds it', () => {
   assert.equal(last('System.enqueueJob(new Q().withX(1));'), 'ApexClass:Q post-commit', 'a builder chained on the constructor');
   assert.equal(last('System.enqueueJob(Q.build());'), 'ApexClass:Q post-commit', 'a static factory');
   const stage = run('Q.build();').chain.find((e) => e.component === 'ApexTrigger:T').stage;
-  // A sync chained call carries the whole class (as f0743a3 did): Q is named in the trigger's stage.
-  assert.equal(last('new Q().withX(1);'), `ApexClass:Q ${stage}`, 'the same chain outside enqueueJob is a sync call');
+  // Outside enqueueJob nothing runs execute, unless the trigger calls it.
+  assert.equal(run('new Q().withX(1);').lastWriter, null, 'the same chain outside enqueueJob does not run the job');
+  assert.equal(last('new Q().withX(1).execute(null);'), `ApexClass:Q ${stage}`, 'a sync call of execute');
 });
 
 test('a job passed to System.schedule or System.scheduleBatch is queued, never a sync writer', () => {
@@ -1026,7 +1027,7 @@ test('a job passed to System.schedule or System.scheduleBatch is queued, never a
   const w = 'A__c r = new A__c(); r.S__c = 1;';
   const cs = new Map(Object.entries({
     S: `public class S implements Schedulable { public void execute(SchedulableContext c) { ${w} } }`,
-    B: `public class B implements Database.Batchable<SObject> { public void run() { ${w} } }`,
+    B: `public class B implements Database.Batchable<SObject> { public void run() { ${w} } public void execute(Database.BatchableContext c, List<SObject> rows) { ${w} } }`,
     N: `public class N { public static String name() { ${w} return 'n'; } }`,
     Q: `public class Q implements Queueable { public void execute(QueueableContext c) { ${w} } }`,
   }).map(([name, s]) => [name.toLowerCase(), { name, src: s, source: `classes/${name}.cls` }]));
@@ -1042,7 +1043,8 @@ test('a job passed to System.schedule or System.scheduleBatch is queued, never a
   assert.equal(last("S job = new S(); System.schedule('n', '0 0 0 * * ?', job);"), 'ApexClass:S post-commit scheduled', 'a Schedulable passed through a variable');
   assert.equal(last("B job; job = new B(); System.scheduleBatch(job, 'n', 5);"), 'ApexClass:B post-commit scheduled', 'a batch assigned to a variable, then scheduled');
   assert.equal(last('Q job = new Q(); System.enqueueJob(job);'), 'ApexClass:Q post-commit queueable', 'a Queueable passed through a variable');
-  assert.equal(last("S job = new S(); System.schedule('n', '0 0 0 * * ?', other);"), `ApexClass:S ${stage}`, 'a variable that is never the job argument stays sync');
+  assert.equal(run("S job = new S(); System.schedule('n', '0 0 0 * * ?', other);").lastWriter, null, 'a variable that is never the job argument queues nothing');
+  assert.equal(last("S job = new S(); job.execute(null); System.schedule('n', '0 0 0 * * ?', other);"), `ApexClass:S ${stage}`, 'and its calls stay sync');
   assert.equal(last("S Job = new S(); System.schedule('n', '0 0 0 * * ?', job);"), 'ApexClass:S post-commit scheduled', 'the variable matches without case, as Apex does');
   assert.equal(last("Schedulable job = N.name(); System.schedule('n', '0 0 0 * * ?', job);"), `ApexClass:N ${stage}`, 'a method whose result is the job runs now');
 });
@@ -1764,4 +1766,97 @@ test('a save that only a dispatcher can start gives possible writers', (t) => {
   const row = "A__c r = new A__c(Id = x); public void go() { r.S__c = 'x'; } public void save() { update r; }";
   assert.equal(run('H x = new H(); x.go(); x.save(); Disp.run(x);', row), H, 'control: the trigger saves the row');
   assert.equal(run('H x = new H(); x.go(); Disp.run(x);', row), MAYBE, 'only the dispatcher can save the row');
+});
+
+// H writes the field in idle(); go() writes nothing. Each row is a trigger body with the answer for an insert.
+const IDLE = `public H init() { return this; } public H copy() { return new H(); } public void go() { } public void idle() { ${SETS} }
+  public static H make() { return new H(); } static H inst = new H(); public static H prop { get; set; }`;
+const G = 'public class G { public void go() { } public void idle() { } }';
+const rows = (run, classes, table) => { for (const [body, want] of table) assert.equal(run(body, classes, 'before insert, before update'), want, body); };
+
+test('a call on a handler object runs only the methods it reaches', (t) => {
+  const run = afterFlow(t);
+  const h = (body) => ({ G, H: `public class H { ${body} }` });
+  rows(run, h(IDLE), [
+    ['new H().go();', F], ['new H().idle();', H], ['H h = new H(); h.go();', F], ['H h = new H(); h.idle();', H], ['h x = New h(); X.IDLE();', H],
+    ['H x = new H(); if (Trigger.isUpdate) { x.idle(); } if (Trigger.isInsert) { x.go(); }', F], ['H x = new H(); if (Trigger.isInsert) { x.idle(); }', H],
+    ['H x; if (Trigger.isUpdate) { x = new H(); } if (x != null) x.idle();', F], ['H x; if (Trigger.isInsert) { x = new H(); } if (x != null) x.idle();', H],
+    ['H x = new H(); System.debug(x); Boolean b = x == null || x instanceof H; x.go();', F], ["H x = new H(); String s = '' + x;", F], ['new H().toString();', F], ['if (y) new H();', F], ['G h = new G(); h.idle();', F],
+  ]);
+  const x = 'public void x() { }';
+  rows(run, h(`public H() { step(); } void step() { ${SETS} } ${x}`), [['new H();', H], ['new H().x();', H]]);
+  rows(run, h(`Integer i = step(); static Integer step() { ${SETS} return 1; } ${x}`), [['new H().x();', H]]);
+  rows(run, h(`{ step(); } static void step() { ${SETS} } ${x}`), [['new H().x();', H]]);
+  rows(run, h(`static Map<String, H> all = new Map<String, H>{ 'a' => step() }; static H step() { ${SETS} return null; } ${x}`), [['new H().x();', H]]);
+  const helper = `public void go() { step(); } void step() { ${SETS} } ${x}`;
+  rows(run, h(helper), [['new H().go();', H], ['new H().x();', F]]);
+});
+
+test('an object of a handler is followed through a variable, a cast, a fluent call, a factory and a static field', (t) => {
+  const run = afterFlow(t);
+  const classes = { G, H: `public class H { ${IDLE} }` };
+  // Each shape calls go(), and the same one with idle() names H.
+  for (const body of [
+    'H a = new H(); H b = a; b.go();', 'H a; a = (H) new H(); a.go();', 'new H().init().go();', 'H a = new H().init(); a.go();', 'new H().copy().go();', '((H) new H()).go();', '(new H()).go();',
+    'H.make().go();', 'H a = H.make(); a.go();', 'H.inst.go();', 'H.prop.go();', 'H a = H.inst; a.go();', '((H) all[0]).go();', 'H a = (H) all[0]; a.go();', 'for (H a : all) { a.go(); }', 'H a = new H(); a?.go();',
+  ]) rows(run, classes, [[body, F], [body.replace(/\bgo\(/, 'idle('), H]]);
+  // A name is an object of H only in the block that declares it.
+  rows(run, classes, [
+    ['if (x) { H a = new H(); a.go(); } if (y) { G a = new G(); a.idle(); }', F], ['for (H a : all) { a.go(); } for (G a : gs) { a.idle(); }', F], ['for (H a : all) a.go(); for (G a : gs) a.idle();', F],
+    ['if (x) { G a = new G(); a.go(); } if (y) { H a = new H(); a.idle(); }', H],
+  ]);
+});
+
+test('a method that may run on a handler object is a possible writer, never dropped', (t) => {
+  const run = afterFlow(t);
+  const h = { G, H: `public class H { ${IDLE} }` };
+  rows(run, h, [
+    ['List<H> l = new List<H>(); l.add(new H());', MAYBE], ['List<H> l = new List<H>{ new H() };', MAYBE], ['H a = x ? new H() : null; a.go();', MAYBE], ['new Wrap(new H());', `${MAYBE},ApexClass:Wrap`],
+    ['Object a = new H(); a = other; a.idle();', MAYBE], ['Object a = new H(); if (y) { a = null; } a.idle();', H], ['Object a = new H(); a.idle(); a = other;', H],
+    ['Object a = new H(); if (Trigger.isUpdate) { a = other; } if (Trigger.isInsert) { a.idle(); }', H],
+  ]);
+  const alien = { H: `public class H extends pkg.Base { public void go() { } public void idle() { ${SETS} } }` };
+  assert.equal(run('new H().run();', alien), MAYBE, 'a method the reader does not find');
+  const Base = `public virtual class Base { public void run() { ${SETS} } public void none() { } }`;
+  rows(run, { Base, G, H: 'public class H extends Base { }' }, [['Base b = (Base) x; b.run();', 'hidden by ApexClass:Base'], ['Base b = (Base) x; b.none();', F], ['Base b = new H(); b.run();', H], ['l = new List<Base>{ new H() };', MAYBE]]);
+  const Runner = 'public interface Runner { void run(); }';
+  rows(run, { Runner, H: `public class H implements Runner { public Runner me() { return null; } public static Runner any() { return null; } public Runner self() { return this; } public Runner pick() { if (x) { return other; } return this; } public void run() { ${SETS} } }` }, [['Runner r = new H(); r.run();', H], ['Runner r = new H(); r.me();', F], ['new H().me().toString();', MAYBE], ['H.any().toString();', MAYBE],
+    ['new H().self().run();', H], ['new H().self().me();', F], ['new H().pick().run();', MAYBE]]);
+  rows(run, { H: `public class H { public Integer two() { return 1; } public H two(Integer i) { return this; } public void idle() { ${SETS} } }` }, [['new H().two(1).idle();', MAYBE], ['new H().two();', F]]);
+});
+
+test('a class follows the objects of itself, and a call that it may make is possible', (t) => {
+  const run = afterFlow(t);
+  const h = (body) => ({ G, H: `public class H { ${body} public void step() { ${SETS} } public void none() { } H self() { return this; } static H inst = new H(); }` });
+  for (const [body, want] of [
+    ['new H().step();', H], ['new H().none();', F], ['H o = new H(); o.step();', H], ['H o = new H(); o.none();', F], ['H o = this; o.step();', H], ['self().step();', H], ['self().none();', F], ['this.self().step();', H],
+    ['H.inst.step();', H], ['inst.step();', H], ['inst.none();', F], ['String s = String.valueOf(this);', F], ['all.add(this);', MAYBE], ['Object o = new H(); o = other; o.step();', MAYBE],
+  ]) assert.equal(run('new H().x();', h(`public void x() { ${body} }`)), want, body);
+  assert.equal(run('new H().x();', h('Integer i { get { step(); return 1; } } public void x() { }')), MAYBE, 'a property that something may read');
+  assert.equal(run('new H().x();', h('public void x() { } class In { void run() { new H().step(); } }')), MAYBE, 'an inner class that something may use');
+  assert.equal(run('new H().x();', h('public void x() { } class In { void run() { step(); } void step() { } }')), F, 'an inner class calls its own method');
+  assert.equal(run('H.start();', h('static void other(H o) { o.none(); } public static void start() { other(null); K o = null; o.step(); } class K { void step() { } }')), F, 'a parameter ends with its method');
+  // A job that the class queues with its own object runs after the commit.
+  const job = (go) => ({ H: `public class H implements Queueable { ${go} public void execute(QueueableContext c) { for (A__c r : [SELECT Id FROM A__c]) r.S__c = 'q'; } }` });
+  assert.equal(run('H.go();', job('public static void go() { System.enqueueJob(new H()); }')), H, 'a new object');
+  assert.equal(run('new H().go();', job('public void go() { System.enqueueJob(this); }')), H, 'this');
+  assert.equal(run('new H().go();', job('public void go() { }')), F, 'control: not queued');
+  assert.equal(run('H a = new H(); a.prep(); System.enqueueJob(a);', { H: `public class H implements Queueable { public void prep() { ${SETS} } public void execute(QueueableContext c) { } }` }), H, 'a call before the trigger queues the object');
+});
+
+test('a base method that only one trigger calls does not write for another trigger', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-two-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const w = (n, s) => fs.writeFileSync(path.join(dir, n), s);
+  w('Base.cls', `public virtual class Base { public void go() { } public void idle() { ${SETS} } }`);
+  w('H.cls', 'public class H extends Base { }');
+  w('T.trigger', 'trigger T on A__c (before insert) { new H().go(); }');
+  w('U.trigger', 'trigger U on B__c (before insert) { new H().idle(); }');
+  assert.equal(chain(read(dir), { object: 'A__c', event: 'insert', field: 'S__c' }).lastWriter, null);
+  w('T.trigger', 'trigger T on A__c (before insert) { new H().idle(); }');
+  assert.equal(chain(read(dir), { object: 'A__c', event: 'insert', field: 'S__c' }).lastWriter.component, H);
+  // An interface has no code to run.
+  w('Runner.cls', 'public interface Runner { void run(); }');
+  w('T.trigger', 'trigger T on A__c (before insert) { Runner r = (Runner) x; r.run(); }');
+  assert.equal(read(dir).nodes.some((n) => n.id === 'ApexClass:Runner'), false);
 });

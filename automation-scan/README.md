@@ -158,8 +158,8 @@ These limits come from how the scan reads the metadata.
   extends, on all levels. It gives them to the handler.
   - It reads a base method only when the trigger, the handler or a base method calls it, or when the trigger gives the
     handler to a dispatcher.
-  - A trigger can give a handler to a dispatcher as an object (`Disp.run(new H())`), as a variable, or as a type
-    (`Disp.run(H.class)`). The scan then reads each public method of the base classes that the handler does not
+  - A trigger can give a handler to a dispatcher as an object (`Disp.run(new H())`), as a variable, in a list, or as a
+    type (`Disp.run(H.class)`). The scan then reads each public method of the base classes that the handler does not
     override.
   - The scan does not know which methods the dispatcher calls. Thus, a write that only the dispatcher can start is a
     possible writer (`ambiguous`, with the component in `hiddenBy`), never the sure last writer. This applies also to a
@@ -169,8 +169,7 @@ These limits come from how the scan reads the metadata.
   - When the handler overrides a base method, the scan reads the base method only if `super` calls it.
   - The scan does not read a class that a base class calls, and does not read the base class of an inner class. A DML
     in a base class on a variable that the scan cannot type is also not read.
-  - The scan does not see that a dispatcher gets a handler in a list (`new List<Base>{ new H() }`) or through a field.
-    It also does not read the type of an inner class (`Outer.Inner.class`).
+  - The scan does not read the type of an inner class that a dispatcher gets (`Outer.Inner.class`).
   - The limits in the last two items give no blind spot, so the scan can name an earlier writer as sure.
 - **XML comments.** The scan ignores a part of a metadata file that is in an XML comment.
 - **Record Ids.** A flow entry condition or a validation rule can compare the 15 character form and the 18 character
@@ -334,13 +333,25 @@ not the one in the question, the write hides nothing.
 - The scan reads the methods that one call reaches as one text. Thus, a write in one of them after a DML in another
   lands after that DML.
 
-These run with the whole class:
+An object of a class runs the methods that the code calls on it, on the events of those calls:
 
-- a call to a method that the scan cannot find
-- a chained call (`H.getInstance().run()`, `new H().run()`)
-- a call chained on the value that a static method returns (`H.getIds(x).isEmpty()`)
-- a method that calls its own class through an instance (`h.run()` on a variable typed `H`, `getInstance().run()`)
-- a write outside all methods (an inner class).
+- `new H()` runs the constructor and the initial values of the fields.
+- The scan follows the object through a variable, a second variable, a cast, a method that returns the object or a new
+  one (`new H().init().run()`), a factory (`H.getInstance().run()`) and a static field (`H.instance.run()`). It does
+  this in the trigger and in the class itself.
+- A call on a variable with the type `H` is a call on an object of `H`.
+
+When the scan cannot tell which methods run, each write that can run is a possible writer (`ambiguous`, with the
+component in `hiddenBy`), never the sure last writer. This applies to:
+
+- an object that the code gives to other code, for example a dispatcher, a list or a conditional expression
+- a method that the scan cannot find
+- a call on a variable that can also hold a different value
+- a call on a variable whose type is a virtual or abstract class, when the scan does not see which object it holds
+- a method that only a property or an inner class calls.
+
+A write in an inner class, or in a property, always runs with a call to the outer class. The scan can thus name the
+class as sure when the call does not use the inner class or the property.
 
 ### Scheduled paths of a flow
 

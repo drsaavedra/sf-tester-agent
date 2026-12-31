@@ -13,6 +13,8 @@ const ONCE = RULE['static-once-per-transaction'].id;
 const MAX_SAVES = 500;
 // The `async` of a flow's scheduled path. When it runs is not known here, so its write is possible, never sure.
 const SCHEDULED = 'scheduled path';
+// The methods of a queued, batch or scheduled class that Apex runs.
+const JOB = ['execute', 'start', 'finish'];
 // ponytail: upsert cascades as an update, merge as a delete; a per-record insert/update split needs the data.
 const EVENT = { insert: 'insert', update: 'update', delete: 'delete', undelete: 'undelete', upsert: 'update', merge: 'delete' };
 const same = (a, b) => a?.toLowerCase() === b?.toLowerCase();
@@ -115,34 +117,47 @@ function chain(graph, { object, event, field, record }) {
       items.push(entry(save, t, stage, [0], { writes: written(t.id).filter(on), dml: out(t.id, 'dml').filter(on), pass, extra: { ...extra, trigger: t.id } }));
       // Calls to one class in one trigger pass are one writer, not a tie: one entry per class and timing.
       const groups = new Map();
+      const lent = new Map();
       for (const c of [...out(t.id, 'calls'), ...out(t.id, 'async_boundary')].filter(on)) {
         const k = nodes.get(c.to);
         if (!k) continue;
         // A Queueable or Batchable constructor is work queued through a variable (X q = new X(); System.enqueueJob(q);).
-        const async = c.async || (!c.method && k.queueable ? 'async class' : null);
-        const grp = (a) => groups.get(`${k.id}|${a}`) ?? groups.set(`${k.id}|${a}`, { k, async: a, in: new Set(), runs: c.runs }).get(`${k.id}|${a}`);
-        // The writes of the called methods' in-class closure; none found, or an opaque one (null), carries the class.
-        const into = (g, names) => { const rs = names.map((n) => k.methods?.[n?.toLowerCase()]); if (rs.includes(null) || !rs.some((r) => r?.length)) g.all = true; for (const n of rs.flat()) if (n) g.in.add(n); };
+        const async = c.async || (!c.method && !c.made && !c.open && k.queueable ? 'async class' : null);
+        const grp = (a) => groups.get(`${k.id}|${a}`) ?? groups.set(`${k.id}|${a}`, { k, async: a, in: new Set(), may: new Set() }).get(`${k.id}|${a}`);
+        // What the called methods run in the class: surely, or possibly. One that is not found may run any method.
+        const into = (g, names, sure = true) => {
+          const found = names.filter((n) => k.methods?.[n]);
+          for (const n of found) { for (const x of k.methods[n]) g[sure ? 'in' : 'may'].add(x); for (const x of k.may?.[n] ?? []) g.may.add(x); }
+          if (!found.length || found.some((n) => k.loose?.includes(n))) for (const x of k.open ?? []) g.may.add(x);
+        };
         const queued = async && async !== 'future';
-        const g = grp(async);
-        g.main = true;
-        into(g, queued ? ['execute', 'start', 'finish'] : c.chained ? [] : [c.method]);
-        // A queued job's declared constructor runs now, in the caller's stage; a sync method's @future callees run later.
-        // An opaque constructor carries the class less the queued closure (only its own body when that is opaque too).
         const ctor = k.id.slice(10).toLowerCase();
-        if (queued && k.methods && ctor in k.methods) { const cg = grp(null); if (k.methods[ctor] !== null) into(cg, [ctor]); else if (g.all) cg.in.add(ctor); else Object.assign(cg, { all: true, skip: g.in }); }
-        const fs = (queued ? ['execute', 'start', 'finish', ctor] : [c.method?.toLowerCase()]).flatMap((n) => k.futures?.[n] ?? []);
-        if (fs.length) into(grp('future'), fs);
+        const made = ['', ctor].filter((n) => k.methods?.[n]?.length || k.may?.[n]?.length || (k.methods?.[n] && k.loose.includes(n)));
+        const method = c.method?.toLowerCase();
+        const g = grp(async);
+        // An item outside every method goes to the call's main group only; it is sure when the trigger makes the object or calls the class.
+        g.main = true;
+        g.sure ||= !c.open && !c.possible;
+        if (queued) into(g, JOB);
+        else if (c.open) { into(g, []); if (k.queueable) lent.set(k, () => into(grp('async class'), JOB, false)); }
+        else if (c.made) { if (made.length) into(g, made); }
+        else into(g, [method], !c.possible);
+        // A queued job's constructor runs now, in the caller's stage.
+        if (queued && made.length) into(grp(null), made);
+        // The @future callees of a sync method run later.
+        const fs = (queued ? [...JOB, ...made] : c.made ? made : [method]).flatMap((n) => k.futures?.[n] ?? []);
+        if (fs.length) into(grp('future'), fs, !c.possible);
       }
-      for (const { k, async, in: ms, all, main, skip, runs } of groups.values()) {
-        // An item outside every method goes to the call's main group only; a whole-class group leaves the @future
-        // callees its class's future group holds to that group.
+      // The code that has the object can queue it, when the trigger does not.
+      for (const [k, queue] of lent) if (![...groups.values()].some((g) => g.k === k && g.async && g.async !== 'future')) queue();
+      for (const { k, async, in: ms, may, main, sure: whole } of groups.values()) {
+        // A sync group leaves the @future callees its class's future group holds to that group.
         const later = async === 'future' ? null : groups.get(`${k.id}|future`)?.in;
         const fut = new Set(Object.values(k.futures ?? {}).flat().filter((n) => later?.has(n)));
-        const mine = (e) => (!e.in ? !!main : all ? !fut.has(e.in) && !skip?.has(e.in) : ms.has(e.in));
-        // The trigger gives the object to another class: a method that only that class can call may not run.
-        const sure = (e) => (!runs || runs.includes(e.in ?? '') ? e : { ...e, possible: true });
-        const it = entry(save, k, async ? 'post-commit' : stage, [0], { writes: written(k.id).filter(mine).map(sure), dml: out(k.id, 'dml').filter(mine).map(sure), via: [t.id], pass, split: !async, extra: { ...extra, trigger: t.id, ...(async ? { async } : {}) } });
+        const sure = (e) => (e.in ? ms.has(e.in) : whole);
+        const mine = (e) => (e.in ? ms.has(e.in) || (may.has(e.in) && !fut.has(e.in)) : !!main);
+        const own = (xs) => xs.filter(mine).map((e) => (sure(e) ? e : { ...e, possible: true }));
+        const it = entry(save, k, async ? 'post-commit' : stage, [0], { writes: own(written(k.id)), dml: own(out(k.id, 'dml')), via: [t.id], pass, split: !async, extra: { ...extra, trigger: t.id, ...(async ? { async } : {}) } });
         if (async) deferred.push({ ...it, save }); else items.push(it);
       }
     }
