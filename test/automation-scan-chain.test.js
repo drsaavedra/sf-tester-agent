@@ -1707,6 +1707,11 @@ test('a base class and the class that extends it keep their own names, guards an
   assert.equal(run('new H().run();', h("B__c r = null; r.S__c = 'x';")), F, 'a name of both');
   assert.equal(run('new H().run();', h("rows[0].S__c = 'x';")), H, 'a field of the base has its type');
   assert.equal(run('new H().run();', h("if (!done) { done = true; rows[0].S__c = 'x'; }")), 'hidden by ApexClass:Base', 'a static guard of the base');
+  // The class of an inherited field is the one that the base declares.
+  const field = (type, extra) => run('new H().run();', { ...h('service.doIt();'), Base: Base.replace('protected List', `protected ${type} service; protected List`), ...extra });
+  assert.equal(field('Svc', { Svc: 'public class Svc { public void doIt() { } }' }), F, 'a class of the project');
+  assert.equal(field('pkg.Svc'), `hidden by ${H}`, 'control: a class outside the project');
+  assert.equal(run('new H().run();', { ...h('Integer i = 1;'), Base: Base.replace('A__c r = null;', 'pkg.Log.write();') }), F, 'what the base calls is no limit of each handler');
   assert.equal(run('new H().run();', { ...h("rows[0].S__c = 'x';"), Base: Base.replace('go(); }', 'HttpRequest q = null; go(); }') }), `hidden by ${H}`, 'a callout of the base before the call');
   const st = 'public static void set(List<A__c> rs) { for (A__c r : rs) r.S__c = 1; }';
   assert.equal(run('H.start();', { H: 'public class H extends Base { public static void start() { again(); } static void again() { } }', Base: `public virtual class Base { ${st} }` }), F, 'a static of the base that nothing calls');

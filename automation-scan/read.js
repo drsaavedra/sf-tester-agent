@@ -852,7 +852,7 @@ function apexFacts(code, classes, own = null, object = null, part = null) {
   }
   // A class's write or DML belongs to the method, property or inner class it is in: a call carries only what it reaches.
   for (const x of [...writes, ...dml, ...unread]) { const n = ms?.partAt(x.at); if (n) x.in = n; }
-  if (part) for (const xs of [writes, dml, unread]) xs.splice(0, xs.length, ...xs.filter((x) => x.at >= part[0] && x.at < part[1]));
+  if (part) for (const xs of [writes, dml, unread, outside]) xs.splice(0, xs.length, ...xs.filter((x) => x.at >= part[0] && x.at < part[1]));
   return { writes, dml, unread, limits, calls, outside, callout: CALLOUT.test(code), ms };
 }
 
@@ -948,6 +948,7 @@ function triggerGraph(name, src, meta, classes, source) {
       const [low, ...up] = whole.parts.map((p) => apexFacts(whole.code, classes, k.name, object, p));
       for (const f of ['writes', 'dml', 'unread']) h[f] = [...low[f], ...up.flatMap((b) => b[f])];
       h.callout ||= h.writes.some((w) => w.afterCallout);
+      h.outside = low.outside;
       ({ ms } = low);
       // A helper of a base that no method runs writes nothing, also when another class has the object.
       open = [...open, ...whole.open, ...JOB].filter((n) => ms.reach[n]).flatMap((n) => [n, ...ms.reach[n], ...ms.may[n]]);
