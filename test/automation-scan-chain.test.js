@@ -1900,6 +1900,19 @@ test('a base method that only one trigger calls does not write for another trigg
   assert.equal(read(dir).nodes.some((n) => n.id === 'ApexClass:Runner'), false);
 });
 
+test('a write through a name that is a collection somewhere else in the class is a write that ties, not none', (t) => {
+  const run = afterFlow(t);
+  const first = "for (A__c r : Trigger.new) r.S__c = 'x'; H.run(Trigger.new);";
+  const rows = "public static void run(List<A__c> rows) { for (A__c rec : rows) rec.S__c = 'y'; }";
+  const TIE = 'hidden by a tie';
+  assert.equal(run(first, { H: `public class H { ${rows} }` }), TIE, 'control: the trigger and the handler both write');
+  assert.equal(run(first, { H: 'public class H { public static void run(List<A__c> rows) { } }' }), T, 'control: the handler writes nothing');
+  for (const other of ['public List<B__c> rec { get; set; }', 'void go() { List<B__c> Rec = null; }', 'void go() { Map<Id, B__c> rec; }', 'B__c[] rec;']) assert.equal(run(first, { H: `public class H { ${other} ${rows} }` }), TIE, other);
+  const classes = new Map([['h', { name: 'H', src: `public class H { List<B__c> REC; ${rows} }`, source: 'H.cls' }]]);
+  const { edges } = require('../automation-scan/read').triggerGraph('T', 'trigger T on A__c (before insert) { H.run(Trigger.new); }', null, classes, 'T.trigger');
+  assert.deepEqual(edges.filter((e) => e.kind === 'writes').map((e) => [e.to, e.confidence]), [['Field:A__c.S__c', 'ambiguous']], 'the record type stays');
+});
+
 test('a DML of a base class that the scan cannot type, and an inner class that a dispatcher gets, hide an earlier writer', (t) => {
   const run = afterFlow(t);
   const saves = 'public void save() { update records; } public void idle() { }';

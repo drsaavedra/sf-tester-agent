@@ -675,8 +675,9 @@ function apexFacts(code, classes, own = null, object = null, part = null) {
   // r.Field__c = x (and +=), never == or !=; the record's object comes from the name's declared type.
   for (const m of code.matchAll(/(?<![\w.])(\w+)\s*\.\s*(\w+)\s*(?:[-+*/|&]?=(?![=>])|\+\+|--)/g)) {
     const named = typesOfName(m[1]);
-    if (m[2].toLowerCase() === 'id' || named.some(isColl)) continue;
-    const ts = [...new Set(named.map(inner))].filter(sobject);
+    if (m[2].toLowerCase() === 'id') continue;
+    // A name that is also a collection elsewhere in the file keeps its record types.
+    const ts = [...new Set(named.filter((t) => !isColl(t)).map(inner))].filter(sobject);
     // u.F = x where u = new Obj(...): a row saved by its DML, a Trigger.new row when built with that row's Id.
     const r = methodAt(m.index);
     // A field counts only when the write's method does not declare the name itself (a parameter, loop variable or local).
@@ -685,7 +686,7 @@ function apexFacts(code, classes, own = null, object = null, part = null) {
     const by = first?.at < m.index ? [first] : newsIn(undefined, m[1]).filter((n) => n.at < m.index && n.c === innerOf(m.index) && !shadowed());
     const built = by.length > 0;
     const rows = built && by.every((n) => n.rows) && rowNews.has(lastSet(m[1], m.index));
-    for (const t of ts) writes.push({ obj: t, field: m[2], at: m.index, confidence: ts.length > 1 ? 'ambiguous' : 'inferred', ...(built ? { built } : {}), ...(rows ? { triggerRows: true } : {}), ...guard(m.index) });
+    for (const t of ts) writes.push({ obj: t, field: m[2], at: m.index, confidence: ts.length > 1 || named.some(isColl) ? 'ambiguous' : 'inferred', ...(built ? { built } : {}), ...(rows ? { triggerRows: true } : {}), ...guard(m.index) });
   }
   // The same write on a longer expression (m.get(id).F = x), and r.put(F, x). One with no field, record or object in the text is unread.
   const note = (rec, field, reason) => {
