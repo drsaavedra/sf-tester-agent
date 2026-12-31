@@ -2672,7 +2672,7 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
     if (!group.length) continue;
     const ctx = { s, api, proj, sf: sf || execSf, org: a.org, since: a.since, items, live, files, signal, unrun, time, sleep, now, soap, cascade: a.cascade ? { post: soap, sleep } : undefined };
     const held = [];
-    for (const c of a.since ? group : []) { const error = await notDeployed(c, ctx); if (error) held.push({ check: c.id, name: c.object ?? c.class ?? c.flow ?? c.permission ?? c.covers[0], status: 'error', error }); }
+    for (const c of items.size ? group : []) { const error = await notDeployed(c, ctx); if (error) held.push({ check: c.id, name: c.object ?? c.class ?? c.flow ?? c.permission ?? c.covers[0], status: 'error', error }); }
     if (signal?.aborted) break;
     const ready = group.filter((c) => !held.some((r) => r.check === c.id));
     for (const r of [...held, ...(ready.length ? await runner(ready, ctx) : [])]) {

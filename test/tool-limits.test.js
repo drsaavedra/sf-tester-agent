@@ -272,7 +272,7 @@ test('a pure access requirement goes to grants and a save to runAs', { timeout: 
   assert.match(said, /a grants PASS is no proof that a save succeeds/);
   assert.match(said, /After not checked: a PASS line lists what it does not show/);
   assert.match(said, /record, apex, flow and object or field grants checks run in a check-only validate, so nothing stays in the org\. A grants one uses the project's file of each permission set its persona names, not the org's/);
-  assert.match(said, /recordAccess reads the org, and only since compares a changed sharing rule or sharing model with it/);
+  assert.match(said, /recordAccess reads the org, and only since or items compares a sharing rule or sharing model that a check covers with it/);
   assert.match(said, /A PASS or FAIL ends \[verified\], the platform answered, or \[predicted\], worked out from a branch file or metadata: report that PASS as predicted, never as verified/);
   assert.match(said, /NEEDS BROWSER \(only the page decides; it says why, and for recordAccess which read to make first\)/);
   assert.doesNotMatch(said, /UserFieldAccess|declared and computed split/);

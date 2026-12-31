@@ -3667,6 +3667,20 @@ test('recordAccess with a changed sharing rule answers when the org holds the sa
   assert.ok(down.out.some((l) => l.startsWith('ERROR ra SfUiPrivate__c SOAP 500: down')), down.out.join('\n'));
 });
 
+test('recordAccess on a page map\'s sharing rule is an ERROR while the org holds other sharing, with no --since', { timeout: 30_000 }, async (t) => {
+  const go = async (rules, more = []) => {
+    const p = project(t, [ra('ra', { read: true }, { covers: [SHARE] })]);
+    put(p, RULE_FILE, rules);
+    const map = path.join(p.dir, 'map.json');
+    fs.writeFileSync(map, JSON.stringify([SHARE]));
+    return run(['verify', '--org', 'x', '--checks', p.file, '--items', map, ...more], { api: org({ access: [URA(true)] }).api, soap: soapRules(PRIVATE_RULES) });
+  };
+  const other = await go(PRIVATE_RULES.replace('<accessLevel>Read<', '<accessLevel>Edit<'));
+  assert.ok(other.out[0].startsWith(DIFFERS(SHARE)) && other.code === 1, other.out.join('\n'));
+  const same = await go(PRIVATE_RULES);
+  assert.ok(same.out[0].startsWith('PASS ra ') && same.code === 0, same.out.join('\n'));
+});
+
 test('recordAccess: a sharing rules file with only whitespace inside holds no rules, as an org with none does', { timeout: 30_000 }, async (t) => {
   const none = soapRules('<SharingRules></SharingRules>');
   const blank = await sharedRun(t, { [RULE_FILE]: '<SharingRules xmlns="http://soap.sforce.com/2006/04/metadata">\n    \n</SharingRules>' }, { soap: none });
@@ -4186,13 +4200,18 @@ test('a check that covers a changed profile, restriction rule or, under runAs, m
   const read = await go(klass('c', { ...grouped, covers: [MUTE] }), { [MUTE]: '<MutingPermissionSet/>' }, {}, asked);
   assert.match(line(read), /^PASS c /, read.out.join('\n'));
   assert.deepEqual(asked, []);
-  // Control: a page map's items are no change, so nothing is compared.
+  // A page map's items answer from the org's copy too, so they are compared with no --since.
   const ruled = project(t, [cases[1][0]]);
   put(ruled, 'restrictionRules/R.rule-meta.xml', `<RestrictionRule>${RULE_BODY()}</RestrictionRule>`);
   const map = path.join(ruled.dir, 'map.json');
   fs.writeFileSync(map, JSON.stringify(['restrictionRules/R']));
-  const mapped = await run(['verify', '--org', 'x', '--checks', ruled.file, '--items', map], { api: org({ access: [URA(true)] }).api, soap: copiesSoap({}, asked) });
-  assert.match(line(mapped), /^PASS c /, mapped.out.join('\n'));
+  const mapped = (copies) => run(['verify', '--org', 'x', '--checks', ruled.file, '--items', map], { api: org({ access: [URA(true)] }).api, soap: copiesSoap(copies, asked) });
+  const old = await mapped({});
+  assert.ok(line(old).includes(NOT_YET('restrictionRules/R')) && old.code === 1, old.out.join('\n'));
+  assert.match(line(await mapped({ 'RestrictionRule/R': RULE_BODY() })), /^PASS c /);
+  // Control: with neither, nothing is compared.
+  asked.length = 0;
+  assert.match(line(await run(['verify', '--org', 'x', '--checks', ruled.file], { api: org({ access: [URA(true)] }).api, soap: copiesSoap({}, asked) })), /^PASS c /);
   assert.deepEqual(asked, []);
 });
 
