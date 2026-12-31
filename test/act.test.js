@@ -2735,7 +2735,7 @@ test('waitFor matches a page text on word edges, any case, no org', { timeout: 3
   const look = (opts, at = body) => act.waitFor(at, { timeout: 0, ...opts }).then((r) => r, (x) => x?.code ?? String(x));
   const read = async (html, text, at) => { await page.setContent(html); const r = await look({ text }, at); return r.found ?? r; };
   await t.test('a longer word does not match, on either side', async () => {
-    for (const [html, text] of [['Inactive', 'Active'], ['Activewear', 'Active'], ['15 passengers', '5 passengers'], ['Row 12', 'Row 1'], ['Größe', 'Gr'], ['Größe', 'e'], ['Größe', 'öße'], ['Cafe\u0301', 'Cafe'], ['In\u00adactive', 'active'], ['active\u200bly', 'active']]) {
+    for (const [html, text] of [['Inactive', 'Active'], ['Activewear', 'Active'], ['15 passengers', '5 passengers'], ['Row 12', 'Row 1'], ['Größe', 'Gr'], ['Größe', 'e'], ['Größe', 'öße'], ['Cafe\u0301', 'Cafe'], ['Espan\u0303a', 'Espan'], ['In\u00adactive', 'active'], ['active\u200bly', 'active']]) {
       assert.equal(await read(`<main><p>${html}</p></main>`, text), 'TIMEOUT', `"${text}" in "${html}"`);
     }
   });
@@ -2757,6 +2757,23 @@ test('waitFor matches a page text on word edges, any case, no org', { timeout: 3
     await page.locator('p').evaluate((e) => new Promise((ok) => { setTimeout(() => { e.remove(); ok(); }, 100); }));
     assert.equal((await look({ text: 'Active', gone: true })).neverSeen, true);
     assert.equal((await look({ text: 'Inactive', gone: true })).neverSeen, undefined, 'control');
+  });
+  await t.test('a script with no space between words has no edge, on the side that ends in it', async () => {
+    for (const [html, text] of [['日本語テスト', '日本'], ['日本語テスト', '本語'], ['新しいひらがなです', 'ひらがな'], ['ユーザー名', 'ユーザー'], ['新ｻｰﾊﾞｰ名', 'ｻｰﾊﾞｰ'], ['ไม่อนุมัติแล้ว', 'อนุมัติ'], ['ບໍ່ອະນຸມັດແລ້ວ', 'ອະນຸມັດ'], ['មិនអនុម័តទេ', 'អនុម័ត'], ['မအတည်ပြုပါ', 'အတည်ပြု'],
+      ['テストサイト', 'テスト'], ['ユーザーID', 'ユーザー'], ['ｻｰﾊﾞｰID', 'ｻｰﾊﾞｰ'], ['ﾌﾗｸﾞID', 'ﾌﾗｸﾞ'], ['ｶｯﾌﾟID', 'ｶｯﾌﾟ'], ['フラク\u3099ID', 'フラク\u3099'], ['カッフ\u309aID', 'カッフ\u309a'],
+      ['商談Acmeの設定', 'Acme'], ['残り5件', '5'], ['第2四半期', '2四半'], ['𠮷野家', '𠮷野']]) {
+      assert.equal(await read(`<main><p>${html}</p></main>`, text), html, `"${text}" in "${html}"`);
+    }
+    for (const [html, text] of [['残り15件', '5件'], ['残り15件', '5'], ['商談Acmes', '談Acme']]) {
+      assert.equal(await read(`<main><p>${html}</p></main>`, text), 'TIMEOUT', `"${text}" in "${html}"`);
+    }
+    assert.equal(await read('<main><div><div>東京都</div><div>日本語</div></div></main>', '京都 日本'), '東京都 日本語', 'across elements');
+    await page.setContent('<main><p>日本語</p></main>');
+    assert.equal(await look({ text: '日本', gone: true }), 'TIMEOUT', 'gone waits for it');
+  });
+  await t.test('a Hangul text has an edge at its start, and none at its end, where a particle joins it', async () => {
+    for (const [html, text] of [['계정을 저장', '계정'], ['Acme를 저장', 'Acme'], ['5건', '5']]) assert.equal(await read(`<main><p>${html}</p></main>`, text), html, `"${text}" in "${html}"`);
+    for (const [html, text] of [['비활성', '활성'], ['미승인', '승인']]) assert.equal(await read(`<main><p>${html}</p></main>`, text), 'TIMEOUT', `"${text}" in "${html}"`);
   });
   await t.test('a text across elements has edges too, down to one word at a break', async () => {
     const two = (a, b) => `<main><div><div>${a}</div><div>${b}</div></div></main>`;
@@ -2798,6 +2815,9 @@ test('waitFor says the text of the element that matched, cut short, never a pass
   assert.match(await said(`<main><p>${token} is Approved</p></main>`, { text: 'Approved' }), /^…is Approved$/);
   assert.match(await said(`<main><p>${token}: Approved</p></main>`, { text: 'Approved' }), /^…Approved$/);
   assert.match(await said(`<main><p>${token}:Approved</p></main>`, { text: 'Approved' }), /^…Approved$/);
+  // With no space to cut at, the cut keeps what stands before the match: 未承認 is "not approved".
+  assert.match(await said(`<main><p>${'前'.repeat(100)}未承認${'後'.repeat(200)}</p></main>`, { text: '承認' }), /^…前{59}未承認後+…$/);
+  assert.match(await said(`<main><p>${'前'.repeat(100)}${token}承認</p></main>`, { text: '承認' }), /^…承認$/);
   assert.equal(await said('<main><input type="submit" value="Send for approval"></main>', { text: 'approval' }), 'Send for approval');
   assert.equal(await said('<main><label>Password is set <input type="password" value="hunter2"><input data-sf-ui-password value="hunter2"></label></main>', { text: 'is set' }), 'Password is set');
   const read = require('../src/layer').read;

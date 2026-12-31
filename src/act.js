@@ -953,22 +953,27 @@ const norm = (x) => (x || '').replace(/\s+/g, ' ').trim().toLowerCase(); // as g
 // digit, so "Active" is not in "Inactive". A soft hyphen or zero-width space is skipped, as getByText skips it with a string.
 const LETTER = '[\\p{L}\\p{N}\\p{M}]';
 const UNSEEN = '[\\u200b\\u00ad]*';
+// No space parts the words of these scripts, so their letters make no edge. The kana sound marks, as in ユーザー, belong to no script.
+// Korean writes spaces but joins a particle to the end of a word: its letters make an edge before a word (승인 is not in 미승인), none after.
+const UNSPACED = ['Han', 'Hiragana', 'Katakana', 'Thai', 'Lao', 'Khmer', 'Myanmar'].map((x) => `\\p{sc=${x}}`).join('') + '\\u3099\\u309a\\u30fc\\uff70\\uff9e\\uff9f';
+const BEFORE = `(?![${UNSPACED}])${LETTER}`;
+const AFTER = `(?![${UNSPACED}\\p{sc=Hangul}])${LETTER}`;
 function wordsOf(text, { edges = true } = {}) {
   const chars = [...`${text}`.replace(/[\u200b\u00ad]/g, '').replace(/\s+/g, ' ').trim()];
-  const isLetter = (ch) => new RegExp(LETTER, 'u').test(ch);
+  const is = (kind, ch) => new RegExp(kind, 'u').test(ch);
   // Any other character goes in by its code: Playwright puts the pattern in a selector, where a quote or >> has a meaning.
-  const body = chars.map((ch) => (ch === ' ' ? `(?:${UNSEEN}\\s)+` : isLetter(ch) ? ch : `\\u{${ch.codePointAt(0).toString(16)}}`)).join(UNSEEN);
-  return new RegExp(`${edges && isLetter(chars[0]) ? `(?<!${LETTER}${UNSEEN})` : ''}${body}${edges && isLetter(chars.at(-1)) ? `(?!${UNSEEN}${LETTER})` : ''}`, 'iu');
+  const body = chars.map((ch) => (ch === ' ' ? `(?:${UNSEEN}\\s)+` : is(LETTER, ch) ? ch : `\\u{${ch.codePointAt(0).toString(16)}}`)).join(UNSEEN);
+  return new RegExp(`${edges && is(BEFORE, chars[0]) ? `(?<!${BEFORE}${UNSEEN})` : ''}${body}${edges && is(AFTER, chars.at(-1)) ? `(?!${UNSEEN}${AFTER})` : ''}`, 'iu');
 }
-// The text of the element that matched, one line of FOUND_MAX characters at most round the match. A cut starts at a space, so
-// no token loses the start that redact knows it by.
+// The text of the element that matched, one line of FOUND_MAX characters at most round the match. A cut starts at a space
+// or a letter of an unspaced script, so no token loses the start that redact knows it by.
 const FOUND_MAX = 200;
 function foundIn(said, re) {
   const text = said.replace(/\s+/g, ' ').trim();
   if (text.length <= FOUND_MAX) return text;
   const at = text.search(re);
-  const space = at > 60 ? text.indexOf(' ', at - 60) + 1 : 0;
-  const from = at > 60 && (!space || space > at) ? at : space;
+  const start = at > 60 ? text.slice(at - 60, at).search(new RegExp(`(?<= )|[${UNSPACED}]`, 'u')) : -1;
+  const from = at <= 60 ? 0 : start < 0 ? at : at - 60 + start;
   return `${from ? '…' : ''}${text.slice(from, from + FOUND_MAX)}${from + FOUND_MAX < text.length ? '…' : ''}`;
 }
 // The conditions a wait names, checked; a route checks them before its first step too.
