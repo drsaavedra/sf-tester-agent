@@ -2601,7 +2601,8 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
     for (const r of await runner(group, { s, api, proj, sf: sf || execSf, org: a.org, since: a.since, items, live, files, signal, unrun, time, sleep, now, soap, cascade: a.cascade ? { post: soap, sleep } : undefined })) {
       r.id = `${r.check}/${r.name}`;
       const asker = r.aside ? null : group.find((c) => c.id === r.check);
-      if (asker) r.requirement = asker.requirement;
+      // A result no check asked for is a runner bug: this throws.
+      if (!r.aside) r.requirement = asker.requirement;
       const old = asker && a.since && r.status !== 'error' ? fromOrg(asker, items) : [];
       if (old.length) r.detail = [r.detail, `${old.join(', ')} changed, and this answer is from the org's copy, before the deploy`].filter(Boolean).join('; ');
       results.push(r);
