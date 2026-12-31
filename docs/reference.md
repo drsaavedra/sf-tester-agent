@@ -1468,6 +1468,8 @@ Some codes have cases that their message in the table does not show:
 - A `gone` for a text that was not there takes 3 s, also in a replay. With `any`, a different condition can win before that.
 - `neverSeen`, `neverSeenSince`, `coverUnchecked` and `inBox` of an `sf_wait` are in the result, and in its check in `sf_scenario`. They do not
   change the verdict, so read them before you trust a PASS.
+- `maybeUnsaved` comes with `inBox` when the session typed in the box that met the `sf_wait`, or when a user can still edit that box. The value is
+  possibly not saved, so the check is weak. Read the saved value with `sf_api` or `sf_assert_field`.
 - `neverSeen` knows only the page text just before each action, the text that a wait saw, and the toasts. Thus it can also show for a text that you
   saw only in `sf_page_snapshot`, `sf_lwc_read` or `sf_screenshot`. With `exact`, it can also show for a text that the session read only as a part of
   its line. The session keeps 2,000,000 characters. After it drops older text, `neverSeenSince` replaces `neverSeen`.
@@ -1531,6 +1533,7 @@ Some codes have cases that their message in the table does not show:
 - `NO_CHECK`: no check ran in the scenario, none ran after its page opened, or each one is weak. A check is weak when its `expect` copies
   a reading of the same run. An `sf_wait` with `any` is weak when only an error toast met it and the condition names no `type`. The
   types are `success`, `error`, `warning` and `info`. An `sf_wait` with `gone` is weak when it has `cutShort: true`: `timeoutMs` ended before the 3 s.
+  An `sf_wait` with `maybeUnsaved: true` is weak too.
 - `NO_ENTRY`: the route does not open its own page, so it cannot replay alone. With a `message`, `sf_go` with `to: "back"` went to a page, or closed a window, that no step of the scenario opened.
 - Any code from the table, when saving threw it, such as `NO_CATALOGUE` or `DUPLICATE_ID`.
 

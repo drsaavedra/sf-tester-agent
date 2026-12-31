@@ -30,10 +30,12 @@ const SHARED = `
   const shuts = (n, child) => n?.localName === 'details' && !n.open && child !== below(n).find((c) => c.localName === 'summary');
   const turned = (t, css) => !css.writingMode.startsWith('horizontal')
     || chain(t).some((n) => n.nodeType === 1 && (getComputedStyle(n).rotate !== 'none' || /^matrix\\([^,]+, (?!0,)/.test(getComputedStyle(n).transform)));
-  // The text a user reads in a box (an input or a textarea), null for any other element. Never a password's: it is marked here too, as
-  // act.js does at a press, so one that the page then switches to show is still one. Nor a text that CSS draws as dots, nor what a box
-  // that the session typed in holds while a user can still change it (typedIn): it shows there before a save, and after one that failed.
-  const typedIn = (n) => n.hasAttribute('data-sf-ui-typed') && !n.readOnly && !n.matches(':disabled');
+  // locked: no user can edit the box now; a read-only combobox still takes a pick. typedIn: it can be edited, and holds what the
+  // session typed, as it does before a save and after one that failed.
+  const locked = (n) => n.matches(':disabled') || (n.readOnly && n.getAttribute('role') !== 'combobox');
+  const typedIn = (n) => n.sfUiTyped === n.value && !locked(n);
+  // The text a user reads in a box (an input or a textarea), null for any other element, a typed one (typedIn), or text drawn as dots.
+  // Never a password's: marked here too, as act.js does at a press, so one that the page then switches to show is still one.
   const boxText = (n, css = getComputedStyle(n)) => {
     if (!n.matches('textarea, input')) return null;
     if (n.type === 'password') n.setAttribute('data-sf-ui-password', '');

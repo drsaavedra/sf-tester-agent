@@ -3082,7 +3082,7 @@ test('waitFor reads no box that the session typed in while it can be edited, no 
       const from = Date.now(); // before the press, so the page's second began after it
       await act.click(page, { name: 'Save' });
       const r = await look({ timeout: 5_000 });
-      assert.deepEqual([r.found, r.inBox], [inBox ? 'Acme Corp' : 'Acme Corp Ltd', inBox], JSON.stringify(r));
+      assert.deepEqual([r.found, r.inBox, r.maybeUnsaved], [inBox ? 'Acme Corp' : 'Acme Corp Ltd', inBox, inBox], JSON.stringify(r));
       assert.ok(Date.now() - from >= 1_000, `after ${Date.now() - from} ms`);
     });
   }
@@ -3098,8 +3098,59 @@ test('waitFor reads no box that the session typed in while it can be edited, no 
     await open('<div contenteditable role="textbox" aria-label="Name"></div>');
     await page.locator('[contenteditable]').fill('Acme Corp');
     const r = await look();
-    assert.deepEqual([r.found, r.inBox, await page.locator('[data-sf-ui-typed]').count()], ['Acme Corp', undefined, 0]);
+    assert.deepEqual([r.found, r.inBox, await page.locator('[contenteditable]').evaluate((e) => e.sfUiTyped)], ['Acme Corp', undefined, undefined]);
   });
+  const filled = (then, html = INPUT) => open(html, then).then(() => page.evaluate(() => { box.value = 'Acme Corp'; }));
+  await t.test('what the page filled is saved only as far as nobody can edit it', async () => {
+    for (const [what, then, html, unsaved] of [['editable', '', INPUT, true], ['disabled', 'box.disabled = true', INPUT], ['read only', 'box.readOnly = true', INPUT], ['a read-only textarea', 'box.readOnly = true', AREA],
+      ['a read-only combobox, which takes a pick', 'box.readOnly = true', '<label>Name <input role="combobox"></label>', true]]) {
+      await filled(then, html);
+      await act.click(page, { name: 'Save' });
+      const r = await look();
+      assert.deepEqual([r.found, r.inBox, r.maybeUnsaved], ['Acme Corp', true, unsaved], what);
+    }
+    await filled('', `${INPUT}<input disabled value="Acme Corp Ltd">`);
+    const r = await look();
+    assert.deepEqual([r.found, r.inBox, r.maybeUnsaved], ['Acme Corp Ltd', true, undefined], 'a locked box beside it proves more');
+  });
+  await t.test('a typed box in which the page puts another value is read, one that gets the typed value back is not', async () => {
+    await open(INPUT, "box.value = 'Acme Corporation'");
+    await act.fill(page, { name: 'Name', value: 'Acme' });
+    await act.click(page, { name: 'Save' });
+    const r = await look({ text: 'Acme Corporation' });
+    assert.deepEqual([r.found, r.inBox, r.maybeUnsaved], ['Acme Corporation', true, true]);
+    assert.equal(await look({ text: 'Acme Corporation', gone: true }), 'TIMEOUT', 'a user reads it');
+    await page.evaluate(() => { box.value = 'Acme'; });
+    assert.equal(await look({ text: 'Acme' }), 'TIMEOUT');
+  });
+  await t.test('a value that the page sets with an input event of its own is as one typed', async () => {
+    await open(INPUT);
+    await page.evaluate(() => { box.value = 'Acme Corp'; box.dispatchEvent(new Event('input', { bubbles: true })); });
+    assert.equal(await look(), 'TIMEOUT');
+  });
+  await t.test('what is typed in a password box is not kept, also when the page shows it with no press', async () => {
+    await open('<label>Name <input type="password"></label>');
+    await page.locator('input').fill('Acme Corp');
+    await page.evaluate(() => { box.type = 'text'; });
+    assert.deepEqual([await look(), await box().evaluate((e) => [e.value, e.sfUiTyped])], ['TIMEOUT', ['Acme Corp', undefined]]);
+  });
+  await t.test('a box that is typed in between the count and the read is hidden, not shown', async () => {
+    await open(INPUT);
+    await byFill();
+    const r = await box().evaluate(require('../src/layer').read, { covered: true, want: /Acme/ });
+    assert.deepEqual([r.hidden, r.said, r.box], [true, undefined, undefined]);
+  });
+});
+
+// No org, no browser: a page too busy for any cover read passes the text in its DOM; one that only boxes hold is possibly not saved.
+test('a text in boxes alone whose cover no read reached is possibly not saved, no org', { timeout: 30_000 }, async () => {
+  const wait = async (read) => {
+    const scope = { page: () => ({ context: () => ({}), evaluate: async () => 1 }), ariaSnapshot: async () => '', ...copiesOf({ count: async () => 1, nth: () => ({ evaluate: async () => null }) }), evaluate: async () => read };
+    const r = await act.waitFor(scope, { text: 'x', timeout: 0 });
+    return [r.coverUnchecked, r.inBox, r.maybeUnsaved];
+  };
+  assert.deepEqual(await wait({ copies: 1, held: 1 }), [true, true, true]);
+  assert.deepEqual(await wait({ copies: 2, held: 1 }), [true, undefined, undefined], 'control: the page draws it too');
 });
 
 // No org: what a box held is read before an action as the page's text is, so a gone of it knows that it was there. Not a password's.

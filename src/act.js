@@ -290,9 +290,10 @@ async function recordToasts(context) {
     // A press can switch a password box to show its text, so each one is marked first: fill still keeps its value to itself.
     const roots = (n) => [n, ...[...n.querySelectorAll('*')].flatMap((e) => (e.shadowRoot ? roots(e.shadowRoot) : []))];
     const mark = () => { for (const r of roots(document)) for (const e of r.querySelectorAll('input[type=password]')) e.setAttribute('data-sf-ui-password', ''); };
-    for (const type of ['pointerdown', 'keydown']) window.addEventListener(type, mark, true);
-    // A box typed in, by fill or by keys, is marked: what it holds proves no save (typedIn). A value that the page sets fires no input.
-    window.addEventListener('input', (e) => { const [box] = e.composedPath(); if (box?.matches?.('input, textarea')) box.setAttribute('data-sf-ui-typed', ''); }, true);
+    for (const type of ['pointerdown', 'keydown', 'input']) window.addEventListener(type, mark, true);
+    // What was typed in a box, by fill or by keys, is kept on it: it proves no save (typedIn). A value that the page sets counts as
+    // typed only when the page fires input for it too. Never what a password box holds.
+    window.addEventListener('input', (e) => { const [box] = e.composedPath(); if (box?.matches?.('input:not([type=password], [data-sf-ui-password]), textarea')) box.sfUiTyped = box.value; }, true);
     const pending = new Set(); // LWC toasts no force:showToast has answered yet
     window.addEventListener('force:showToast', (e) => {
       const d = (e.getParams && e.getParams()) || (e.detail && (e.detail.data || e.detail)) || {};
@@ -1086,7 +1087,7 @@ async function waitFor(scope, { text, gone = false, exact = false, stays = false
     const root = rootOf();
     const mark = composed((r, [re, all, k]) => {
       const { text, at, nodes, boxes } = drawnOf(r);
-      let copies = 0;
+      let [copies, held] = [0, 0]; // held: those in a box
       for (const { index: from, 0: { length } } of text.matchAll(re)) {
         const holds = (e) => e.nodeType === 1 && e.localName !== 'slot' && at.get(e)?.[0] <= from && at.get(e)[1] >= from + length;
         let [e] = nodes.findLast(([, start]) => start <= from);
@@ -1096,9 +1097,9 @@ async function waitFor(scope, { text, gone = false, exact = false, stays = false
       }
       for (const [e, holds] of boxes) {
         const n = all ? Number(all.test(holds)) : [...holds.matchAll(re)].length;
-        if (n) { e.setAttribute('data-sf-ui-text', k); copies += n; }
+        if (n) { e.setAttribute('data-sf-ui-text', k); held += n; }
       }
-      return { copies };
+      return { copies: copies + held, held };
     });
     // Not evaluateAll, which looks for the scope in the page's own world, where synthetic shadow hides some elements.
     let read = null;
@@ -1111,12 +1112,12 @@ async function waitFor(scope, { text, gone = false, exact = false, stays = false
     }
     // The mark can be on the scope itself, which locator() does not look at.
     const shown = root.locator(`[data-sf-ui-text="${m}"]`).or(root.locator(`xpath=self::*[@data-sf-ui-text="${m}"]`)).locator('visible=true');
-    return [shown, await answer(shown.count()), read.copies];
+    return [shown, await answer(shown.count()), read];
   };
   const began = scope; // a gone is asked of the dialog the wait began in
   const found = new Map(); // text condition's index -> the text of the element that met it
-  const inBox = new Set(); // text conditions that only a box met: one the page filled, or one typed in that is disabled or read only now
-  const unshown = new Map(); // text condition's index -> its copies in the part on the last poll; a gone that holds judged none to show
+  const inBox = new Map(); // text condition that only a box met -> whether what it holds is possibly not saved
+  const unshown = new Map(); // text condition's index -> its copies in the part on the last poll, and those of them in a box; a gone that holds judged none to show
   const saw = (c, r) => remember(page.context?.(), r?.said || c.text); // a later gone in this session is not of a text never seen
   let blocked = false; // a read used up the time: the texts after it are not read
   let staying = false; // the text showed, and stay looks on: in the same dialog, and at which document each count ran in
@@ -1127,7 +1128,7 @@ async function waitFor(scope, { text, gone = false, exact = false, stays = false
     if (blocked) return false;
     if (began.newer && !staying) scope = c.gone ? began : (await answer(began.newer())) || began;
     const doc = (c.gone || staying) && (await docOf());
-    const [shown, n, inPart = 0] = await copies(patterns[index]);
+    const [shown, n, inPart = {}] = await copies(patterns[index]);
     blocked = n === null;
     if (blocked) return false; // says neither shown nor gone, so what the polls before it saw stands
     unshown.set(index, inPart);
@@ -1146,14 +1147,14 @@ async function waitFor(scope, { text, gone = false, exact = false, stays = false
     let cut = false; // copies left unread (the deadline, or a read that timed out): the covers so far do not speak for them
     let clipped = false;
     let boxed = null; // the read of the first box that shows it, for when no other copy does
-    const met = (r) => { covers.delete(index); if (r.said) found.set(index, foundIn(r.said, words)); inBox[r.box ? 'add' : 'delete'](index); return true; };
+    const met = (r) => { covers.delete(index); if (r.said) found.set(index, foundIn(r.said, words)); if (r.box) inBox.set(index, !!r.maybeUnsaved); else inBox.delete(index); return true; };
     for (let i = 0; i < Math.min(n, 10); i++) {
       if (i && !boxed && Date.now() >= end) { cut = true; break; } // the first copy is always read; past the deadline a later one only to look past a box
       const r = await readCopy(shown, i, true, words);
       if (!r || r.detached) { cut = true; continue; } // lost, timed out or removed before the read: unread, as past the deadline
       if (unseen(r)) { clipped = true; continue; } // not shown
       saw(c, r); // covered or not
-      if (r.covered.length < r.checked || !r.checked) { if (!r.box) return met(r); boxed ??= r; continue; }
+      if (r.covered.length < r.checked || !r.checked) { if (!r.box) return met(r); if (!boxed || (boxed.maybeUnsaved && !r.maybeUnsaved)) boxed = r; continue; }
       list = list.concat(r.covered);
     }
     if (boxed) return met(boxed);
@@ -1171,7 +1172,7 @@ async function waitFor(scope, { text, gone = false, exact = false, stays = false
   const typeOf = (c) => { const types = c.toast == null ? [] : toastsFor(page, c).map((t) => norm(t.type)); return types.find((x) => x !== 'error') ?? types[0]; };
   const wents = new Map(); // gone condition's index -> whether the last action took its text away, read once
   const went = async (c, index) => { if (!wents.has(index)) wents.set(index, await inTime(wentSince(page, c, began), 2_500, false)); return wents.get(index); };
-  const done = async (h) => ({ ...(any ? { matched: { index: h.index, ...h.c, ...(typeOf(h.c) && { type: typeOf(h.c) }) }, toasts: raised(page) } : {}), ...(found.has(h.index) && { found: found.get(h.index) }), ...(inBox.has(h.index) && { inBox: true }), ...(h.c.gone && !seenOnce.has(h.index) && !(await went(h.c, h.index)) && await neverSeen(page, h.c, unshown.get(h.index))), [AT]: { seen: h.seen } });
+  const done = async (h) => ({ ...(any ? { matched: { index: h.index, ...h.c, ...(typeOf(h.c) && { type: typeOf(h.c) }) }, toasts: raised(page) } : {}), ...(found.has(h.index) && { found: found.get(h.index) }), ...(inBox.has(h.index) && { inBox: true, ...(inBox.get(h.index) && { maybeUnsaved: true }) }), ...(h.c.gone && !seenOnce.has(h.index) && !(await went(h.c, h.index)) && await neverSeen(page, h.c, unshown.get(h.index).copies ?? 0)), [AT]: { seen: h.seen } });
   // Looks on at a text that showed, past the time limit too, until a poll begun STAYS_MS later still shows it. One poll without it is
   // no leaving, two in a row are; one that the page did not answer, or that a document swap crossed, says neither.
   const stay = async ({ c, index, seen }) => {
@@ -1227,6 +1228,8 @@ async function waitFor(scope, { text, gone = false, exact = false, stays = false
   if (unread.size) saw(conds[blind]);
   if (unread.size) {
     const hit = { index: blind, c: conds[blind], seen: new Date().toISOString() };
+    const { copies: all, held } = unshown.get(blind);
+    if (held && held === all) inBox.set(blind, true); // no read of the box says that it is saved
     if (stays) await stay(hit);
     return { ...await done(hit), coverUnchecked: true };
   }

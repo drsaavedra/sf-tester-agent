@@ -316,6 +316,7 @@ const read = composed(function read(el, { centre = false, hit = true, styles = [
       const undrawn = new Set(); // texts with nothing drawn: hidden, no box at all (font-size 0), or off the page
       const held = want && boxText(el); // a box holds its text itself: no text node, but the whole box
       const isBoxed = typeof held === 'string';
+      if (held === null && el.matches('textarea, input:not([type=submit], [type=button])')) return { covered: [], checked: 0, hidden: true }; // typed in, or a password's, since it was found
       const [cutAway, past] = [new Set(), new Set()]; // texts that a collapsed box cut to nothing; past: by the end of a box that has a size
       for (const { c, v, start, parent } of isBoxed ? [{ c: el, v: held, start: 0, parent: el }] : drawnTexts(el, { skipAria: !field, unshown: (x) => undrawn.add(x) })) {
         const range = document.createRange();
@@ -361,7 +362,7 @@ const read = composed(function read(el, { centre = false, hit = true, styles = [
         return { covered: out, checked, drawn, hidden: !shows || (held ? !value.startsWith(shows) && !shows.includes(first) : less([], true).includes(value)) };
       }
       // A box that holds want no more, since it was found, is as good as hidden.
-      if (isBoxed) return { covered: out, checked, drawn, stopped, clipped, box: true, ...(want.test(held) && !undrawn.size ? { said: held } : { hidden: true }), ...(!el.isConnected && { detached: true }) };
+      if (isBoxed) return { covered: out, checked, drawn, stopped, clipped, box: true, ...((el.sfUiTyped !== undefined || !locked(el)) && { maybeUnsaved: true }), ...(want.test(held) && !undrawn.size ? { said: held } : { hidden: true }), ...(!el.isConnected && { detached: true }) };
       // said: what el draws, when that holds want. hidden: only with the texts that are not drawn does el hold it; cut: with those cut away.
       const holds = (...without) => { const text = drawnOf(el, new Set(without.flatMap((x) => [...x]))).text; return want.test(text) && text; };
       const said = want && holds(undrawn, cutAway);

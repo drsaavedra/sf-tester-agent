@@ -105,6 +105,15 @@ test('a gone wait whose look the time limit cut short is weak, also inside any',
   }
 });
 
+test('a wait that only a box met is weak when what it holds is possibly not saved, also inside any', () => {
+  for (const [args, out] of [[{ text: 'Acme' }, { found: 'Acme' }], [{ any: [{ text: 'Acme' }] }, { matched: { index: 0, text: 'Acme' }, found: 'Acme' }]]) {
+    assert.equal(checks.weak('PASS', [checks.map('sf_wait', args, { ...out, inBox: true })]), false, 'control: a box that the page filled and locked');
+    const held = checks.map('sf_wait', args, { ...out, inBox: true, maybeUnsaved: true });
+    assert.deepEqual([held.pass, held.inBox, held.maybeUnsaved, held.weak, held.reason], [true, true, true, true, 'only a box shows the text, and what it holds is possibly not saved: read it with sf_api or sf_assert_field']);
+    assert.equal(checks.weak('PASS', [held]), true);
+  }
+});
+
 test('a weak pass does not take away an earlier fail of the same check; a later pass that is not weak does', () => {
   const failed = Object.assign(new Error('x'), { code: 'TIMEOUT', evidence: {} });
   const gone = { text: 'Busy', gone: true };
@@ -112,6 +121,7 @@ test('a weak pass does not take away an earlier fail of the same check; a later 
   const px = { tool: 'sf_measure', oracle: 'layout', target: { selector: '.a', path: 'elements.0.width' }, expected: 48 };
   for (const [name, fail, weak, strong] of [
     ['a gone wait cut short', checks.map('sf_wait', gone, undefined, failed), checks.map('sf_wait', gone, { cutShort: true }), checks.map('sf_wait', gone, {})],
+    ['met by a box alone', checks.map('sf_wait', { text: 'Acme' }, undefined, failed), checks.map('sf_wait', { text: 'Acme' }, { found: 'Acme', inBox: true, maybeUnsaved: true }), checks.map('sf_wait', { text: 'Acme' }, { found: 'Acme' })],
     ['met by an untyped error toast', checks.map('sf_wait', toast, undefined, failed), checks.map('sf_wait', toast, { matched: { index: 0, toast: 'saved', type: 'error' } }), checks.map('sf_wait', toast, { matched: { index: 0, toast: 'saved', type: 'success' } })],
     ['an expect copied from a reading', { ...px, actual: 40, pass: false }, { ...px, actual: 48, pass: true, weak: true }, { ...px, actual: 48, pass: true }],
   ]) {
