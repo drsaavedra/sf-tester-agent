@@ -2226,6 +2226,23 @@ test('end save: under auto, a route whose wait matched an error toast, or one of
   }
 });
 
+// The page takes the text away for a second, as a redraw after a save does: the saved route holds only the wait that passed after it.
+test('end save: under auto, a stays wait that passed only after its text left keeps the route a candidate and says why', { timeout: 60_000 }, async (t) => {
+  const stays = ['sf_wait', { text: 'Done', stays: true, timeoutMs: 5_000 }];
+  for (const [env, calls, step] of [
+    [{ STUB_LEAVES: '500', STUB_BACK: '1500' }, [stays, stays], 1],
+    [{ STUB_LEAVES: '500', STUB_BACK: '1500' }, [stays, ['sf_press', { key: 'Late' }], stays]],
+    [{}, [stays, stays]],
+  ]) {
+    const { call, file } = await serve(t, { org: 'toasts', env: { ...env, SF_TESTER_PROMOTE: '' } });
+    const end = (await run(call, 'Waits', 'PASS', [open, ...calls])).body;
+    assert.equal(end.verdict, 'PASS', JSON.stringify(end));
+    const note = step && `kept a candidate, as a replay may fail or prove nothing: step ${step} sf_wait with stays passed only after its text left on an earlier try`;
+    assert.deepEqual([end.route.saved, end.route.promoted, end.route.note], [true, !step, note], JSON.stringify(end.route));
+    assert.deepEqual(lists(file)[step ? 1 : 0], [[idOf('Waits'), step ? 'candidate' : 'tested']]);
+  }
+});
+
 // Why a success toast that met one of several conditions is no doubt: the step is saved with that toast's type.
 test('end save: a promoted wait for either of two toasts fails a replay that shows the error toast', { timeout: 30_000 }, async (t) => {
   const wait = (...any) => [open, ['sf_press', { key: 'Late' }], ['sf_wait', { any, timeoutMs: 1_500 }], ['sf_api', check]];
