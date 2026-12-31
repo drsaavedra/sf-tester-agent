@@ -2275,7 +2275,7 @@ async function sharingDiffers(key, ctx) {
     return want.some(([col, v]) => row[col] !== v) ? differs(key) : null;
   }
   const org = await orgCopy('SharingRules', [name], ctx);
-  const branch = ranlog.xmlObj(branchFile(proj, `sharingRules/${name}.sharingRules-meta.xml`) ?? '').SharingRules;
+  const branch = ranlog.xmlObj(branchFile(proj, copyFile(key)) ?? '').SharingRules;
   const [have, want] = [rulesOf(org), rulesOf(branch)];
   // A deploy adds and changes rules but never removes one, so a rule only the org holds is named apart.
   const extra = [...have].filter(([n]) => !want.has(n)).map(([, r]) => r.fullName);
@@ -2285,11 +2285,17 @@ async function sharingDiffers(key, ctx) {
 // A key's compare, once per run for every check covering it; a failed read is not kept.
 const comparesSeen = new WeakMap();
 const compareOf = (key, ctx) => perRun(comparesSeen, ctx.proj, key, () => sharingDiffers(key, ctx));
+// The file of a key that fromOrg gives.
+const copyFile = (key) => { const [type, name] = [keyType(key), key.split('/')[1]]; return COPIES[type] ? COPIES[type][1](name) : type === 'objects' ? objectFile(name) : `sharingRules/${name}.sharingRules-meta.xml`; };
 // The ERROR of a check that would answer from an org copy the change is not in yet, else null (Dave 2026-12-02 for sharing).
+// An item given with no since is no change: one with no file is not compared, and the text does not say which side is behind.
 async function notDeployed(c, ctx) {
   try {
     const differ = [];
-    for (const k of fromOrg(c, ctx.items)) differ.push(await compareOf(k, ctx));
+    for (const k of fromOrg(c, ctx.items)) {
+      if (ctx.since) differ.push(await compareOf(k, ctx));
+      else if (branchFile(ctx.proj, copyFile(k)) != null && (await compareOf(k, ctx))) differ.push(`${k}: the project and the org differ: retrieve or deploy, then run again`);
+    }
     return differ.filter(Boolean).join('; ') || null;
   } catch (e) { notUsage(e); return e.message; }
 }
@@ -2618,7 +2624,7 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
     }
     time.diff = Math.round(performance.now() - tDiff);
   }
-  // A page map's items, with no ref: the checks all run, and what none covers is UNCOVERED, as a diff's would be.
+  // The items given, with no ref: the checks all run, and what none covers is UNCOVERED, as a diff's would be.
   if (mappedKeys) items = new Map(mappedKeys.map((k) => [k, []]));
   const uncovered = [...items.keys()].filter((k) => !covering(k).length);
   const wanted = (c) => (!a.since || [...items.keys()].some((k) => c.keys.includes(k) || c.selects.includes(k))) && (!only || only.test(c.id));

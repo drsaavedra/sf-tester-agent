@@ -3677,6 +3677,8 @@ async function sharedRun(t, branch, { orgRules = PRIVATE_RULES, models, soap = s
 }
 const RULE_FILE = `${SHARE}.sharingRules-meta.xml`;
 const OBJECT_FILE = 'objects/SfUiPrivate__c/SfUiPrivate__c.object-meta.xml';
+// An item given with no since is no change, so its text does not say which side is behind.
+const APART = (k) => `${k}: the project and the org differ: retrieve or deploy, then run again`;
 const DIFFERS = (k) => `ERROR ra SfUiPrivate__c ${k} on the branch differs from the org: deploy the sharing change, then run again`;
 
 test('recordAccess with a changed sharing rule answers when the org holds the same rules, and is an ERROR while it differs', { timeout: 30_000 }, async (t) => {
@@ -3702,16 +3704,22 @@ test('recordAccess with a changed sharing rule answers when the org holds the sa
   assert.ok(down.out.some((l) => l.startsWith('ERROR ra SfUiPrivate__c SOAP 500: down')), down.out.join('\n'));
 });
 
-test('recordAccess on a page map\'s sharing rule is an ERROR while the org holds other sharing, with no --since', { timeout: 30_000 }, async (t) => {
+test('recordAccess on a sharing rule given in items is an ERROR while the org holds other sharing, with no --since', { timeout: 30_000 }, async (t) => {
   const go = async (rules, more = []) => {
     const p = project(t, [ra('ra', { read: true }, { covers: [SHARE] })]);
-    put(p, RULE_FILE, rules);
+    if (rules) put(p, RULE_FILE, rules);
     const map = path.join(p.dir, 'map.json');
     fs.writeFileSync(map, JSON.stringify([SHARE]));
     return run(['verify', '--org', 'x', '--checks', p.file, '--items', map, ...more], { api: org({ access: [URA(true)] }).api, soap: soapRules(PRIVATE_RULES) });
   };
   const other = await go(PRIVATE_RULES.replace('<accessLevel>Read<', '<accessLevel>Edit<'));
-  assert.ok(other.out[0].startsWith(DIFFERS(SHARE)) && other.code === 1, other.out.join('\n'));
+  assert.ok(other.out[0].startsWith(`ERROR ra SfUiPrivate__c ${APART(SHARE)} (`) && other.code === 1, other.out.join('\n'));
+  // A rule that only the org holds may be one the project never retrieved: no advice to delete it.
+  const fewer = await go('<SharingRules></SharingRules>');
+  assert.ok(fewer.out[0].startsWith(`ERROR ra SfUiPrivate__c ${APART(SHARE)} (`), fewer.out.join('\n'));
+  // The project holds no file of it, so there is nothing to compare.
+  const none = await go(null);
+  assert.ok(none.out[0].startsWith('PASS ra ') && none.code === 0, none.out.join('\n'));
   const same = await go(PRIVATE_RULES);
   assert.ok(same.out[0].startsWith('PASS ra ') && same.code === 0, same.out.join('\n'));
 });
@@ -4235,14 +4243,14 @@ test('a check that covers a changed profile, restriction rule or, under runAs, m
   const read = await go(klass('c', { ...grouped, covers: [MUTE] }), { [MUTE]: '<MutingPermissionSet/>' }, {}, asked);
   assert.match(line(read), /^PASS c /, read.out.join('\n'));
   assert.deepEqual(asked, []);
-  // A page map's items answer from the org's copy too, so they are compared with no --since.
+  // Items given with no since answer from the org's copy too, so they are compared with no --since.
   const ruled = project(t, [cases[1][0]]);
   put(ruled, 'restrictionRules/R.rule-meta.xml', `<RestrictionRule>${RULE_BODY()}</RestrictionRule>`);
   const map = path.join(ruled.dir, 'map.json');
   fs.writeFileSync(map, JSON.stringify(['restrictionRules/R']));
   const mapped = (copies) => run(['verify', '--org', 'x', '--checks', ruled.file, '--items', map], { api: org({ access: [URA(true)] }).api, soap: copiesSoap(copies, asked) });
   const old = await mapped({});
-  assert.ok(line(old).includes(NOT_YET('restrictionRules/R')) && old.code === 1, old.out.join('\n'));
+  assert.ok(line(old).includes(APART('restrictionRules/R')) && old.code === 1, old.out.join('\n'));
   assert.match(line(await mapped({ 'RestrictionRule/R': RULE_BODY() })), /^PASS c /);
   // Control: with neither, nothing is compared.
   asked.length = 0;

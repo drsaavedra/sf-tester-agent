@@ -520,15 +520,16 @@ keep such a check in a check file.
   because a late share can still arrive. Thus the example below always takes 30 s, unless the read fails. The checks
   with `timeoutMs` wait at the same time, thus a run waits for the longest one, not for the sum. Without
   `timeoutMs`, the check reads one time. The check reads the org's sharing, not the branch's. With `--since`, when a covered sharing
-  rule or object file changed, the check compares the branch file with the org. With `--items`, it compares each covered
-  sharing rule or object file of the page map. For a sharing rule file, it compares
-  the names of the rules, read with `readMetadata`, and each value that a rule in the branch file sets. It does not
+  rule or object file changed, the check compares the branch file with the org. It also
+  compares each covered sharing rule or object file that is an item given in `items`, when the project has the file. For
+  a sharing rule file, it compares the names of the rules, read with `readMetadata`, and each value that a rule in the branch file sets. It does not
   compare a label or a description, or a value that only the org sets. For an object file, it compares only
   `sharingModel` and `externalSharingModel` with `InternalSharingModel` and `ExternalSharingModel` of
   `EntityDefinition`. While they are different, the check is an ERROR that names the item, for example
   `sharingRules/<Object>`: deploy the sharing change, then run the check again. A deploy does not remove a sharing
   rule, thus when the org has a rule that the branch file does not have, the ERROR names that rule: a destructive
-  deploy removes it. Without `--since` and `--items`, the check does not compare. A `recordAccess`
+  deploy removes it. An item given in `items` is no change, thus its ERROR says only that the project and the org
+  differ: retrieve or deploy, then run the check again. Without `--since` and `--items`, the check does not compare. A `recordAccess`
   check covers `sharingRules/<Object>`, the object's own file, `objects/<Object>/<Object>`, and
   `restrictionRules/<Rule>`, for its own object only.
   A changed sharing rule or object file is an item only where a `recordAccess` check reads it.
@@ -827,8 +828,10 @@ keep such a check in a check file.
 - **What the org answers for.** No check answers from the branch file of a profile or of a restriction rule, and no
   run deploys one. The answer is from the org's copy. A muting set is the same for an object or field `grants` check.
   With `--since`, when such an item changed, the run reads the org's copy one time with `readMetadata`, and compares it
-  with the branch file. With `--items`, the run does the same for each such item of the page map. While they are different, each check that covers the item is an ERROR, and the run exits 1:
-  `<item> on the branch differs from the org: deploy the change, then run again`. When they agree, the check gives its
+  with the branch file. While they are different, each check that covers the item is an ERROR, and the run exits 1:
+  `<item> on the branch differs from the org: deploy the change, then run again`. The run does the same for an item given
+  in `items`, when the project has its file. That ERROR is `<item>: the project and the org differ: retrieve or deploy,
+  then run again`. When they agree, the check gives its
   usual answer. The order of the entries, white space, the case of a name and the project's own namespace prefix are no
   difference.
   - A profile: only the entries that the branch file lists are compared, because a profile file can be partial. An entry
