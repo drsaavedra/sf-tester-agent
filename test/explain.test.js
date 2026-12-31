@@ -200,6 +200,39 @@ test('a create or an edit that sf_cancel closed is no save: the form before it i
   assert.deepEqual(run(create, cancel), [...none, 'NOT SEARCHED: field writer: no create or edit in the steps, so the save is not known'], 'nothing was saved');
 });
 
+// A cancel says that nothing was saved only when nothing tried: the record may hold what the failed save, or a click, wrote.
+test('a form cancelled after a try to save it is not ruled out, and the form before it names no cause', () => {
+  const [create, edit, save, cancel] = [['sf_create_record', { objectApiName: 'ScanCase01__c' }], ['sf_edit_record', { recordId: REC_A }], ['sf_save', {}], ['sf_cancel', {}]].map(([tool, args]) => ({ tool, args }));
+  const run = (...steps) => explain({ failed: [{ ...assertRed('ScanCase01__c', 'New', 'Done'), target: { recordId: REC_A, field: 'Status__c' } }], steps, verify: { project: ONE } });
+  const made = [create, { ...save, recordId: REC_A }];
+  const unsure = ['NO CAUSE: searched 0', 'NOT SEARCHED: field writer: a form was cancelled after a try to save it, so the last save is not known'];
+  assert.match(run(...made, edit, cancel)[0], /^CAUSE /, 'control: nothing tried to save the edit');
+  assert.deepEqual(run(...made, { ...edit, tried: true }, cancel), unsure, 'a save that threw leaves no step');
+  assert.deepEqual(run(...made, edit, { ...save, refused: 'was blocked' }, cancel), unsure, 'a blocked save');
+  assert.deepEqual(run(...made, edit, { tool: 'sf_click', args: { name: 'Save' } }, cancel), unsure, 'a click can save a form');
+  assert.deepEqual(run({ ...create, tried: true }, cancel), unsure, 'no other form');
+});
+
+test('sf_scenario end names no cause from an earlier form when the last one was cancelled after a save that failed', { timeout: 30_000 }, async (t) => {
+  const client = new Client({ name: 'sf-ui-explain-cancel', version: '0' });
+  await connectClient(t, client, new StdioClientTransport({ command: process.execPath, args: ['-r', path.join(__dirname, 'stub-server.js'), '-r', path.join(__dirname, 'explain-stub.js'), path.join(__dirname, '..', 'src', 'server.js')] }));
+  const call = async (name, args) => JSON.parse((await client.callTool({ name, arguments: args })).content[0].text);
+  await call('sf_start', { org: 'stub' });
+  await call('sf_verify_checks', { org: 'stub', checks: [{}], project: ONE });
+  await call('sf_scenario', { plan: [{ title: 'S', kind: 'positive' }, { title: 'C', kind: 'positive' }] });
+  const end = async (title, ...saves) => {
+    await call('sf_scenario', { start: title });
+    await call('sf_create_record', { objectApiName: 'ScanCase01__c' });
+    await call('sf_create_record', { objectApiName: 'ScanCase01__c' });
+    for (const code of saves) assert.equal((await call('sf_save', {})).code, code);
+    await call('sf_cancel', {});
+    await call('sf_assert_field', { recordId: 'a01x', field: 'Status__c', expected: 'Open' });
+    return (await call('sf_scenario', { end: title, result: 'FAIL', reason: 'x' })).explain.filter((l) => /expected "Open"|try to save/.test(l));
+  };
+  assert.deepEqual(await end('S', 'CREATE_UNCONFIRMED'), ['NOT SEARCHED: field writer: a form was cancelled after a try to save it, so the last save is not known']);
+  assert.match((await end('C'))[0], /^CAUSE /, 'control: no save');
+});
+
 test('a save that did not hold is read on its own object and event, whatever form came after it', () => {
   const after = [{ tool: 'sf_edit_record', args: { recordId: REC_B } }];
   assert.deepEqual(explain({ failed: [unheld('CREATE_UNCONFIRMED', 'ScanCase01__c')], steps: after, verify: { project: ONE } }), [`${FLOW}; observed: Status__c held "Done", expected "New" [predicted]`], 'the create that failed');

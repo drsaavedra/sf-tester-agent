@@ -14,7 +14,7 @@ const lib = require('.');
 const checks = require('./checks');
 const { keyed } = checks;
 const { explain } = require('./explain');
-const { UNHELD } = require('./explain/field');
+const { UNHELD, FORMS } = require('./explain/field');
 const { gather } = require('./explain/gather');
 const { CLASSES, NOT_CAPTURED, NO_PAGE, MOVES, opensPage, PAGE_OPENERS, LOOKS } = require('./tool-limits');
 
@@ -1217,6 +1217,9 @@ tool('sf_set_fields', 'Set fields on the open edit form by API name; sf_save the
 tool('sf_save', 'Save the open form. outcome is:\n- saved, with recordId (the new one after a create), toasts and, in pageErrors, an alert that showed over the new record, closed unless errorDialogLeft. With no values in the result, nothing was compared with the record: read the field back. values.notChecked lists, with why, what was not compared. unchanged names the fields set when the record already held every value: the save changed nothing\n- blocked, with the field and page errors, at least one; errorDialogLeft: an error dialog still covers the form\n- conflict: another save changed the record since the form opened, and nothing is written yet. snapshot is Salesforce\'s Choose values to keep dialog: choose with sf_click inModal (a radio, then Save)\n- duplicate: a duplicate rule that allows the save showed its alert (pageErrors), now closed unless errorDialogLeft, and nothing is written yet: sf_save again saves it\nSAVE_UNCONFIRMED, or CREATE_UNCONFIRMED on a create, means that nothing proves the save, not that it failed: read the record before you save again, and with a recordId never create it again. values.mismatched gives each field\'s value in the form (typed) and in the record (stored); by names another user who wrote last.\nFORM_COVERED: another dialog (Choose values to keep, a lookup\'s New) is over the form, so finish or close it first.', {},
   async () => {
     const f = openForm();
+    // A save that throws leaves no step, so the step that opened the form says for explain that one was tried.
+    const opened = ledgers.get(state.id)?.steps.findLast((x) => FORMS[x.tool]);
+    if (opened) opened.tried = true;
     const r = await lib.form.save(f);
     if (r.outcome === 'saved') state.form = null;
     // A block is kept for explain, which reads it only if its scenario ends FAIL: a negative scenario expects one.

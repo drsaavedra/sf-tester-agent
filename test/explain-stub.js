@@ -28,6 +28,7 @@ lib.form.save = async (f) => {
   if (['Blocked__c', 'Unread__c', 'Hang__c', 'Retry__c'].includes(f.model.objectApiName)) return { outcome: 'blocked', toasts: [], fieldErrors: [{ apiName: 'Amount__c', label: 'Amount', message: 'Amount must be positive' }], pageErrors: ['Amount must be positive'] };
   throw new SfUiError('CREATE_UNCONFIRMED', 'stub: it does not hold Status__c', { recordId: 'a01x', object: 'ScanCase01__c', values: { checked: [], mismatched: [{ apiName: 'Status__c', typed: 'New', stored: 'Done' }], notChecked: [] } });
 };
+lib.form.cancel = async () => {};
 // a0STALE and a0WRONG: the page shows Open while the record holds Won; a reload shows Won on a0STALE only.
 const shown = new Map();
 lib.assert.fieldValue = async (s, recordId, apiName, expected) => {

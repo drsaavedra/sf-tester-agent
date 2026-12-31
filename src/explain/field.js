@@ -27,10 +27,16 @@ function misses(failed) {
 // The save the red follows: the last form the steps opened, its event, and each name its record goes by.
 // A replay's steps hold no result: a check there names the saved record by a reference to its sf_save step.
 function saveOf(steps = []) {
-  // A form whose next step of a form is sf_cancel saved nothing.
-  const cancelled = (i) => steps.slice(i + 1).find((x) => FORMS[x.tool] || ['sf_save', 'sf_cancel'].includes(x.tool))?.tool === 'sf_cancel';
-  const at = steps.findLastIndex((x, i) => FORMS[x.tool] && !cancelled(i));
+  // The steps from a form to its sf_cancel, or undefined for a form that a save or another form followed.
+  const cancelled = (i) => {
+    const n = steps.slice(i + 1).findIndex((x) => FORMS[x.tool] || (x.tool === 'sf_save' && !x.refused) || x.tool === 'sf_cancel');
+    return steps[i + 1 + n]?.tool === 'sf_cancel' ? steps.slice(i + 1, i + 1 + n) : undefined;
+  };
+  // It saved nothing only when nothing tried: a save that threw (tried) or was refused, or a click, may have saved it.
+  const tried = (i) => steps[i].tried || cancelled(i).some((x) => ['sf_save', 'sf_click', 'sf_press'].includes(x.tool));
+  const at = steps.findLastIndex((x, i) => FORMS[x.tool] && (!cancelled(i) || tried(i)));
   if (at < 0) return undefined;
+  if (cancelled(at)) return { unsure: true };
   const { tool, args = {} } = steps[at];
   const saved = steps.flatMap((x, j) => (j > at && x.tool === 'sf_save' ? [x.recordId ?? `{{step${j}.recordId}}`] : []));
   return { event: FORMS[tool], object: args.objectApiName, ids: [args.recordId, ...saved].filter(Boolean) };
@@ -39,6 +45,7 @@ function saveOf(steps = []) {
 // Why a missed field is not one of the record that save was on, or undefined when it is.
 // ponytail: a create that threw leaves no sf_save step, so only its object is compared.
 function notSaved(save, { object, recordId }) {
+  if (save.unsure) return 'a form was cancelled after a try to save it, so the last save is not known';
   if (save.object && save.object.toLowerCase() !== object.toLowerCase()) return `the save was on ${save.object}, not ${object}`;
   const id = (v) => (nav.isId(v) ? String(v).slice(0, 15) : v);
   return save.ids.length && !save.ids.some((x) => id(x) === id(recordId)) ? `the save was not on ${object} ${recordId}` : undefined;
@@ -91,4 +98,4 @@ function fieldWriter({ failed = [], steps, verify }) {
   return { causes, searched };
 }
 
-module.exports = { fieldWriter, misses, rootOf, held, UNHELD };
+module.exports = { fieldWriter, misses, rootOf, held, UNHELD, FORMS };
