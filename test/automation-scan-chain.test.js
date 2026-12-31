@@ -728,6 +728,35 @@ test('a scheduled path of a flow that the record state leaves out does not run',
   assert.deepEqual([at(5), at(20)], [[], ['after-save-flows', 'post-commit']]);
 });
 
+test('what a scheduled path cannot be read for hides a writer before it and after it, and its entry has the criteria of the flow', () => {
+  const g = (order) => pathFlow('Set', null, [['Set']], order);
+  const f = (element, now = null) => pathFlow(now, 'Later', [], 5).replace('<start>', `${element}<start>`);
+  const kinds = {
+    subflow: '<subflows><name>Later</name><flowName>Sub</flowName></subflows>',
+    action: '<actionCalls><name>Later</name><actionName>A</actionName><actionType>apex</actionType></actionCalls>',
+    'an update of a variable': '<recordUpdates><name>Later</name><inputReference>rec</inputReference></recordUpdates>',
+  };
+  for (const [kind, x] of Object.entries(kinds)) {
+    assert.deepEqual(named(lastOf({ F: f(x), G: g(9) })), [null, ['Flow:G'], ['Flow:F']], `${kind}: G runs after F`);
+    assert.deepEqual(named(lastOf({ F: f(x), E: g(1) })), [null, ['Flow:E'], ['Flow:F']], `${kind}: E runs before F`);
+    assert.equal(lastOf({ F: f(x).replace(/<scheduledPaths>.*<\/scheduledPaths>/, '<connector><targetReference>Later</targetReference></connector>'), G: g(9) }).lastWriter.component, 'Flow:G', `control: ${kind} in the save`);
+  }
+  const alert = kinds.action.replace('>apex<', '>emailAlert<');
+  assert.deepEqual(['G', 'E'].map((n) => named(lastOf({ F: f(alert), [n]: g(n === 'G' ? 9 : 1) }))[0]), ['Flow:G', null], 'an email alert writes no field after G');
+  // In the save it can change the record, so the state no longer decides a later flow.
+  const gated = g(9).replace('<object>', '<filters><field>Amount__c</field><operator>GreaterThan</operator><value><numberValue>10</numberValue></value></filters><object>');
+  const dropped = (now, later) => lastOf({ F: pathFlow(now, later, []).replace('<start>', `${kinds.action}<start>`), G: gated }, {}, { record: { A__c: { Amount__c: 5 } } }).dropped.map((d) => d.component);
+  assert.deepEqual([dropped('Later', null), dropped(null, 'Later')], [[], ['Flow:G']]);
+  // As a scheduled write, it never unnames its own flow.
+  const own = pathFlow('Set', 'Later', [['Set']], 5).replace('<start>', `${kinds.subflow}<start>`);
+  assert.equal(lastOf({ F: own }).lastWriter.component, 'Flow:F');
+  const job = { 'T.trigger': 'trigger T on A__c (after insert) { System.enqueueJob(new J()); }', 'J.cls': "public class J implements Queueable { public void execute(QueueableContext c) { for (A__c r : [SELECT Id FROM A__c]) r.S__c = 'j'; } }" };
+  assert.deepEqual(named(lastOf({ F: f(kinds.subflow) }, job)), [null, ['ApexClass:J'], ['Flow:F']], 'a queued job: the order is not known');
+  const when = pathFlow('Set', 'Set', [['Set']]).replace('<object>', '<filters><field>Amount__c</field><operator>GreaterThan</operator><value><numberValue>10</numberValue></value></filters><object>');
+  const criteria = (state) => lastOf({ F: when }, {}, { record: { A__c: state } }).chain.map((e) => [e.stage, e.criteria]);
+  assert.deepEqual([criteria({ Amount__c: 20 }), criteria({})], [true, UNKNOWN].map((c) => [['after-save-flows', c], ['post-commit', c]]));
+});
+
 // A flow whose elements run in the order given: `set` assigns $Record.S__c, `save` updates $Record, `other` updates a record of
 // B__c, `held` updates a record variable. [name, kind, next], where next is one element or a list of them.
 const assignFlow = (elements, when = 'After') => {

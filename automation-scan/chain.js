@@ -177,10 +177,10 @@ function chain(graph, { object, event, field, record }) {
     const items = [];
     const flows = graph.nodes.filter((n) => n.type === 'Flow' && mine(n) && !skip(n.stage));
     for (const f of flows) {
-      const [writes, dml] = [out(f.id, 'writes'), out(f.id, 'dml')];
+      const [writes, dml] = [written(f.id), out(f.id, 'dml')];
       const it = entry(save, f, f.stage, flowRank(f), { writes: writes.filter((x) => x.scheduled !== 'only'), dml: dml.filter((x) => x.scheduled !== 'only') });
       const [w, d] = [writes.filter((x) => x.scheduled), dml.filter((x) => x.scheduled)];
-      // The flow's limits stay on its entry in the save.
+      // The node's own limits stay on its entry in the save.
       if (w.length || d.length) it.scheduled = entry(save, { ...f, limits: [] }, 'post-commit', flowRank(f), { writes: w, dml: d, split: false, extra: { async: SCHEDULED } });
       items.push(it);
     }
@@ -255,7 +255,10 @@ function chain(graph, { object, event, field, record }) {
       }
       if (e.changeOnly) e.criteria = UNKNOWN;
       entries.push(e);
-      if (item.scheduled) deferred.push(item.scheduled);
+      if (item.scheduled) {
+        if ('criteria' in e) item.scheduled.e.criteria = e.criteria;
+        deferred.push(item.scheduled);
+      }
       // Only a root rule is true here: the DML fails, so nothing after it runs and nothing written before it sticks.
       if (e.type === 'ValidationRule' && e.criteria === true) { blockedBy = e.component; break; }
       for (const w of e.reaches) wrote(w, save);
@@ -322,7 +325,7 @@ function chain(graph, { object, event, field, record }) {
   const opaque = (e) => e.limits.length > 0;
   const blindSpots = entries.filter((e) => (!resumedOf.has(e) || e.unread) && (opaque(e) || e.blindSpot)).map((e) => ({
     component: e.component, at: e.at, stage: e.stage, reasons: [...(e.blindSpot ? [e.blindSpot] : []), ...e.limits],
-    afterLastWriter: !!last && opaque(e) && (index.get(e) > index.get(last) || (e.ambiguous != null && e.ambiguous === last.ambiguous)),
+    afterLastWriter: !!last && opaque(e) && (e.async === SCHEDULED ? e.component !== last.component : index.get(e) > index.get(last) || (e.ambiguous != null && e.ambiguous === last.ambiguous)),
   }));
   // A static once-guard writes in the first trigger run only. Which records that run holds is not in the docs, so a guard
   // that runs in the root save leaves its writes unsure unless the state says one record (`count` or `rows`).

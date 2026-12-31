@@ -180,15 +180,16 @@ These limits come from how the scan reads the metadata.
 - **Record state (`--record`).**
   - The scan does not use the state after a Process Builder process. Later criteria in that save are `UNKNOWN`.
   - After an Apex write that the scan cannot read, later criteria on the field that it can change are `UNKNOWN`. When the
-    name of the field is not known, this applies to all fields.
+    name of the field is not known, this applies to all fields. It also applies to all fields after a subflow, an action
+    or an update of a record variable in a flow. An action that only sends a message is an exception.
   - A flow whose criteria are false in the given state can thus stay in the chain. The scan does not name such a flow as
     sure, because it does not know if the flow runs.
   - A nested save that starts before the root record is saved does not change the before-save criteria of the root
     record.
   - When a trigger itself inserts a new record of the same object, a rule that reads the same field is `UNKNOWN`, not
     a sure block.
-  - After a flow with a subflow or an action, or Apex that selects its handler at run time, the scan still uses the
-    state. Thus, it can drop a later flow that does run. Then it can name an earlier writer as sure.
+  - After Apex that selects its handler at run time, or that calls a class that the scan does not read, the scan still
+    uses the state. Thus, it can drop a later flow that does run. Then it can name an earlier writer as sure.
 
 ### Callouts
 
@@ -365,8 +366,10 @@ the scan can name the class as sure for a write in a different method of it.
 - Such a write also hides the sure writer of a different component. A flow that also writes the field in the save keeps
   its name.
 - The scan does not follow the saves that a scheduled path starts.
-- An action, a subflow or an update of a record variable on a scheduled path is a limit on the flow in the save. It
-  hides an earlier writer. It does not hide a later flow that the scheduled path can overwrite.
+- An action, a subflow or an update of a record variable on a scheduled path also hides the sure writer of a different
+  component, before the flow or after it. The scan does not know what it writes. An action that only sends an email, a
+  notification or a Chatter post writes no field, so on a scheduled path it does not hide a later flow.
+- With `--record`, the entry of the scheduled path has the `criteria` of its flow.
 
 ### Assignments to `$Record`
 

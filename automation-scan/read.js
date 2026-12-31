@@ -68,6 +68,8 @@ function flowGraph(name, xml, source) {
   const later = scheduledElements(reach, start);
   const onPath = (element) => (later.has(element) ? { scheduled: later.get(element) } : {});
   const write = (obj, field, element, via, extra = {}) => edges.push({ from: id, to: `Field:${obj}.${field}`, kind: 'writes', confidence: 'extracted', element, via, ...extra, ...onPath(element) });
+  // An element that is not read may write any field.
+  const unread = (element, reason) => edges.push({ from: id, to: 'Field:?.?', kind: 'unread', obj: null, field: null, reason, confidence: 'extracted', element, ...onPath(element) });
   // After the save an assignment to $Record is in memory only, until a later element on its path updates $Record. The docs do
   // not say if an update that sets its own fields saves the assigned ones too, so with no other kind the write is possible.
   const updates = new Map(all(xml, 'recordUpdates').filter((u) => one(u, 'inputReference') === '$Record').map((u) => [one(u, 'name'), !/<inputAssignments>/.test(u)]));
@@ -84,7 +86,7 @@ function flowGraph(name, xml, source) {
       const el = one(u, 'name');
       const ref = one(u, 'inputReference');
       const target = ref === '$Record' ? object : one(u, 'object');
-      if (!target) { node.limits.push(`${el}: ${op} on ${ref ?? 'a variable'} the reader cannot type`); continue; }
+      if (!target) { unread(el, `${el}: ${op} on ${ref ?? 'a variable'} the reader cannot type`); continue; }
       // A before-save flow's update of $Record is the in-memory fast field update, not a DML.
       const inMemory = before && ref === '$Record';
       if (!inMemory) edges.push({ from: id, to: `CustomObject:${target}`, kind: 'dml', op, confidence: 'extracted', element: el, ...onPath(el) });
@@ -93,8 +95,13 @@ function flowGraph(name, xml, source) {
     }
   }
   if (/<scheduledPaths>/.test(start)) node.limits.push('scheduled path: runs later, in its own transaction');
-  for (const c of all(xml, 'actionCalls')) node.limits.push(`action ${one(c, 'actionType')} ${one(c, 'actionName')}: not read`);
-  for (const s of all(xml, 'subflows')) node.limits.push(`subflow ${one(s, 'flowName')}: not read`);
+  for (const c of all(xml, 'actionCalls')) {
+    const reason = `action ${one(c, 'actionType')} ${one(c, 'actionName')}: not read`;
+    // A message writes no field of the record, on a scheduled path either.
+    if (/^(?:email(?:Alert|Simple)|customNotificationAction|chatterPost)$/.test(one(c, 'actionType'))) node.limits.push(reason);
+    else unread(one(c, 'name'), reason);
+  }
+  for (const s of all(xml, 'subflows')) unread(one(s, 'name'), `subflow ${one(s, 'flowName')}: not read`);
   return { nodes: [node], edges };
 }
 
