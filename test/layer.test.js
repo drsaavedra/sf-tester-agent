@@ -467,7 +467,7 @@ test('a component\'s own text is cut and hidden by the boxes around its slot, no
     await pg.setContent('<x-f>Slotted words that run past the box</x-f>');
     await pg.evaluate((html) => { document.querySelector('x-f').attachShadow({ mode: 'open' }).innerHTML = html; }, inside);
     if (textBox) return (await layer.measure(pg.locator('body'), { selector: 'x-f', textBox: true })).elements[0].textLines.map((l) => [l.width, l.clipped]);
-    const r = await pg.locator('x-f').evaluate(layer.read, { covered: true, want: 'slotted  Words' });
+    const r = await pg.locator('x-f').evaluate(layer.read, { covered: true, want: /slotted\s+words/i });
     return [r.drawn, r.checked, r.clipped, r.covered.length, r.hidden];
   };
   const box = (style, slot = '') => `<div style="white-space:nowrap;${style}"><slot style="${slot}"></slot></div>`;
@@ -480,7 +480,7 @@ test('a component\'s own text is cut and hidden by the boxes around its slot, no
   assert.deepEqual(await read(box('opacity:0')), [false, 0, false, 0, undefined], 'a transparent box: sf_wait does not read opacity');
   assert.deepEqual(await read(box('visibility:hidden', 'visibility:visible')), shown, 'a slot that shows its text in a hidden box');
   assert.deepEqual(await read(`<p style="margin-top:3000px">Shown</p>${box('visibility:hidden')}`), [true, 0, false, 0, true], 'a hidden box beside another text');
-  assert.equal((await pg.locator('x-f').evaluate(layer.read, { covered: true, want: 'more' })).hidden, undefined, 'another text is asked for');
+  assert.equal((await pg.locator('x-f').evaluate(layer.read, { covered: true, want: /more/ })).hidden, undefined, 'another text is asked for');
   assert.deepEqual(await read(`<p>Slotted words</p>${box('visibility:hidden')}`), shown, 'a hidden box beside the same text');
   assert.deepEqual(await read('<div style="position:relative"><span><slot></slot></span><input style="position:absolute;inset:0;background:transparent"></div>'), shown, 'a label under its own transparent input');
 });

@@ -7,7 +7,8 @@ const nav = require('./nav');
 const discover = require('./discover');
 const A = require('./anchors');
 const { instantOf } = require('./iso');
-const { plainNumber } = require('./act');
+const { plainNumber, collapsed } = require('./act');
+const layer = require('./layer');
 
 // View mode shows "<label>\n<value>\nEdit <label>" inside the layout item that carries field-label, or on a
 // Dynamic Forms page inside the field element App Builder names sfdc:RecordField.<object>.<field>.
@@ -24,6 +25,15 @@ async function uiValue(s, recordId, label, objectApiName, apiName, itemLabel = l
     return new SfUiError('FIELD_NOT_SHOWN', hidden ? `${label} is in the page but hidden (a collapsed section, a tab other than Details, or another console tab)`
       : `${label} is on this user's layout but the record page shows it on neither the landing tab nor Details`, { apiName, label, tabs, hidden });
   };
+  // innerText holds a text with nothing drawn (font-size 0, off the page, a collapsed box): the value read, or the whole item when it is blank.
+  const seen = async (value) => {
+    const want = (value || (await item.innerText())).trim();
+    const words = new RegExp(want.split(/\s+/).map(discover.escRe).join('\\s*'), 'iu'); // innerText alone applies a text-transform
+    if (want && collapsed(await item.evaluate(layer.read, { covered: true, want: words }))) {
+      throw new SfUiError('FIELD_NOT_SHOWN', `${label} is in the page but its text ${JSON.stringify(want)} is not drawn`, { apiName, label, hidden: true });
+    }
+    return value;
+  };
   if (!(await item.waitFor({ state: 'visible', timeout: 3_000 }).then(() => true, () => false))) {
     const details = s.page.getByRole('tab', { name: 'Details', exact: true });
     if ((await details.count()) === 1) await details.click(); // a click that fails is its own error, not a missing field
@@ -37,7 +47,7 @@ async function uiValue(s, recordId, label, objectApiName, apiName, itemLabel = l
   // link carries a visually hidden "Preview" control that innerText still reads.
   const link = item.locator(`${A.lookup}, ${A.hoverableLink}`).first();
   const linked = (await link.count()) ? (await link.innerText()).split('\n').map((l) => l.trim()).filter((l) => l && l !== 'Preview') : [];
-  if (linked.length && lookup) return linked.join('\n');
+  if (linked.length && lookup) return seen(linked.join('\n'));
   // CreatedDate shares the "Created By" item with the user's link: its value is the text after it (", 11/26/2026, 12:32 AM").
   let lines = (await item.innerText()).split('\n').map((l) => l.trim());
   if (linked.length) lines = lines.filter((l) => l !== 'Preview' && !linked.includes(l)).map((l) => l.replace(/^,\s*/, ''));
@@ -45,8 +55,8 @@ async function uiValue(s, recordId, label, objectApiName, apiName, itemLabel = l
   const help = (await item.locator(A.helptext).allInnerTexts()).map((t) => t.trim());
   const labels = [label, itemLabel, `Edit ${label}`, `Edit ${itemLabel}`];
   // A blank line inside a Text Area's value is kept; blank lines around it are not.
-  return lines.filter((l) => !labels.includes(l) && !(l && help.includes(l)))
-    .join('\n').replace(/^\n+|\n+$/g, '');
+  return seen(lines.filter((l) => !labels.includes(l) && !(l && help.includes(l)))
+    .join('\n').replace(/^\n+|\n+$/g, ''));
 }
 
 // The stored value is the wanted one: equal, the same record by a 15-char id (id), or a display name (name).

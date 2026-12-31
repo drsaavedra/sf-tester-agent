@@ -104,7 +104,8 @@ const read = composed(function read(el, { centre = false, hit = true, styles = [
   const unhidden = (t) => {
     let n = up(t);
     if (n?.nodeType === 11) n = n.host;
-    return !!n && getComputedStyle(n).visibility === 'visible' && !!boxAt(t)?.checkVisibility();
+    const box = boxAt(t);
+    return !!n && getComputedStyle(n).visibility === 'visible' && !!box?.checkVisibility() && getComputedStyle(box).contentVisibility !== 'hidden';
   };
   // The hit and every ancestor up to the target are weighed: an overlay wrapping the hit covers the target too. An
   // ancestor with drawn text anywhere inside (shadow roots too, hidden text not) is a styled control (a badge in a wrapper), not an overlay.
@@ -162,6 +163,28 @@ const read = composed(function read(el, { centre = false, hit = true, styles = [
       b = next;
     }
     return { box: b, by, shut };
+  };
+  // A text in a 1x1 box is there for a screen reader (slds-assistive-text), wherever the box sits.
+  const assistive = (t) => holders(t)[0].some(([n, c]) => c.overflowX !== 'visible' && n.clientWidth === 1 && n.clientHeight === 1);
+  // Whether no scroll brings b, a rect of text t, into view: left of or above the page or its scroller, or fixed past the window.
+  // ponytail: a locked page (overflow: hidden) counts as one that scrolls, since a modal locks it only while it is open.
+  const offPage = (t, b) => {
+    // Content moves on by what is scrolled so far, back by the rest; a right-to-left or reversed box by all of it, either way.
+    const out = (from, to, lo, hi, at, max, turned) => to + (turned ? max : at) <= lo + 1 || from - (turned ? max : max - at) >= hi - 1;
+    const turnedOf = (c) => c.direction === 'rtl' || /reverse/.test(c.flexDirection);
+    const [held, loose] = holders(t);
+    if (held.some(([, c]) => c.contentVisibility === 'auto')) return false; // drawn once scrolled to, and out of the page's scroll size until then
+    let { left, right, top, bottom } = b;
+    for (const [n, c] of held) {
+      if (c.display === 'inline') continue;
+      const [p, turned] = [n.getBoundingClientRect(), turnedOf(c)];
+      if (scrolls(c.overflowX)) { if (out(left, right, p.left, p.right, n.scrollLeft, n.scrollWidth - n.clientWidth, turned)) return true; [left, right] = [p.left, p.right]; }
+      if (scrolls(c.overflowY)) { if (out(top, bottom, p.top, p.bottom, n.scrollTop, n.scrollHeight - n.clientHeight, turned)) return true; [top, bottom] = [p.top, p.bottom]; }
+    }
+    const page = document.scrollingElement || document.documentElement;
+    const [x, y] = loose === 'fixed' ? [0, 0] : [page.scrollWidth - page.clientWidth, page.scrollHeight - page.clientHeight];
+    const turned = [document.documentElement, document.body || page].some((n) => turnedOf(getComputedStyle(n)));
+    return out(left, right, 0, innerWidth, x && scrollX, x, turned) || out(top, bottom, 0, innerHeight, y && scrollY, y, turned);
   };
   // Each drawn text node under n, with its box parent and start offset; hidden text is skipped, and aria-hidden
   // subtrees with skipAria. Light children are walked as well as the shadow root: they hold its slotted text.
@@ -284,29 +307,40 @@ const read = composed(function read(el, { centre = false, hit = true, styles = [
       const out = [];
       let [checked, drawn, stopped, clipped] = [0, false, false, false]; // clipped: drawn text a collapsed box cut to nothing
       const hiddenTexts = [];
+      const undrawn = new Set(); // texts with nothing drawn: no box at all (font-size 0), or off the page
+      const away = (c, v) => { undrawn.add(c); hiddenTexts.push(v); };
       for (const { c, v, start, parent } of drawnTexts(el, { skipAria: true, unshown: (x) => hiddenTexts.push(x) })) {
         const range = document.createRange();
         range.setStart(c, start);
         range.setEnd(c, v.trimEnd().length);
         const rects = [...range.getClientRects()].filter((q) => q.width > 1 && q.height > 1);
-        if (rects.length) drawn = true;
+        // A text box and a list show their text from a copy of their own, so its node has no box.
+        if (!rects.length) { if (!c.parentElement?.closest('textarea, select') && !assistive(c)) away(c, v); continue; }
+        const isOff = () => rects.every((q) => offPage(c, q)) && !assistive(c);
         const cuts = rects.map((q) => clipFrom(c, { left: q.left, right: q.right, top: q.top, bottom: q.bottom }));
         const b = cuts.map((k) => k.box).find((k) => k.right - k.left > 1 && k.bottom - k.top > 1);
         // A 1x1 assistive box (slds-assistive-text) or a scroller's hidden part is not collapsed, so not clipped.
-        if (!b) { clipped ||= cuts.some((k) => k.shut); continue; }
+        if (!b) {
+          const shut = cuts.some((k) => k.shut);
+          if (!shut && isOff()) { away(c, v); continue; }
+          [drawn, clipped] = [true, clipped || shut];
+          continue;
+        }
         if (checked >= 100) { stopped = true; break; }
         const [x, y] = [(b.left + b.right) / 2, (b.top + b.bottom) / 2];
         const top = hitAt(x, y);
+        if (!top && isOff()) { away(c, v); continue; }
+        drawn = true;
         if (!top) { unseen = true; continue; }
         checked++;
         const cover = covering(top, parent, x, y);
         if (cover) pinned ||= pinnedOf(cover.by) || outside(cover.by, scroller);
         if (cover) out.push({ text: v.trim().replace(/\s+/g, ' ').slice(0, 60), top: describe(cover.by) });
       }
-      // hidden: the text asked for is one that a box around its slot hides, and no other text of el holds it.
+      // hidden: the text asked for is one that a box around its slot hides, or has nothing drawn, and no other text of el holds it.
       // The pieces are read run together, as in "Act<b>ive</b>", and apart, as in two blocks.
       const inAny = (all) => ['', ' '].map((by) => all.join(by)).find((x) => want.test(x));
-      const drawnNow = () => inAny([...drawnTexts(el)].map((x) => x.v));
+      const drawnNow = () => inAny([...drawnTexts(el)].filter((x) => !undrawn.has(x.c)).map((x) => x.v));
       const hidden = want && hiddenTexts.length > 0 && inAny(hiddenTexts) != null && drawnNow() == null;
       // said: the element's text that holds want, as the page shows it, else (a shadow root's) as it is drawn; a button box's is its value, and no other box's.
       const own = want && (el.localName === 'input' ? (/^(submit|button)$/.test(el.type) ? el.value : '') : el.innerText || '');

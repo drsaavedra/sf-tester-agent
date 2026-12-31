@@ -2910,6 +2910,53 @@ test('waitFor does not take a component\'s own text in a hidden slot box as show
   }
 });
 
+// No org: a text with nothing drawn (no size, or where no scroll reaches) has a box Playwright calls visible, but a user sees none.
+test('waitFor does not take text with nothing drawn as shown, and takes it as gone, no org', { timeout: 90_000 }, async (t) => {
+  const page = await localPage(t);
+  const body = page.locator('body');
+  const code = (p) => p.then(() => 'shown', (x) => x?.code ?? String(x));
+  const look = async (html, { slot, before } = {}) => {
+    await page.setContent(`<main>${html}</main>`);
+    if (slot) await page.evaluate((s) => { document.querySelector('x-f').attachShadow({ mode: 'open' }).innerHTML = `<div style="${s}"><slot></slot></div>`; }, slot);
+    if (before) await page.evaluate(before);
+    return [await code(act.waitFor(body, { text: 'Saved words', timeout: 300 })), await code(act.waitFor(body, { text: 'Saved words', gone: true, timeout: 300 }))];
+  };
+  const p = (style) => `<p style="${style}">Saved words</p>`;
+  for (const [what, html, opts] of [
+    ['font size 0', p('font-size:0;line-height:20px')],
+    ['font size 0 beside a drawn text', '<div style="font-size:0">Saved words <b style="font-size:12px">Other</b></div>'],
+    ['font size 0 across elements', '<div style="font-size:0"><div style="line-height:9px">Saved</div><div style="line-height:9px">words</div></div>'],
+    ['font size 0 in the box around a slot', '<x-f style="display:block;height:20px">Saved words</x-f>', { slot: 'font-size:0' }],
+    ['the fallback of a canvas', '<canvas width="100" height="50">Saved words</canvas>'],
+    ['content-visibility: hidden', p('content-visibility:hidden;height:20px')],
+    ['left of the page', p('position:absolute;left:-9999px')],
+    ['above the page', p('position:absolute;top:-9999px')],
+    ['left of its scroller', `<div style="position:relative;overflow:auto;width:200px;height:50px">${p('position:absolute;left:-9999px')}</div>`],
+    ['a closed drawer, fixed past the window', '<div style="position:fixed;right:0;top:0;width:200px;transform:translateX(100%)">Saved words</div><div style="width:4000px">wide</div>'],
+  ]) await t.test(what, async () => assert.deepEqual(await look(html, opts), ['TIMEOUT', 'shown']));
+  // Controls: what a scroll reaches, a text box's or a list's own copy, and a 1x1 assistive box wherever it sits.
+  const far = '<div style="height:4000px"></div>';
+  for (const [what, html, opts] of [
+    ['below the fold', far + p('')],
+    ['at the end of an element taller than the window', `<div>x${far}Saved words</div>`],
+    ['above a page scrolled down', p('') + far, { before: () => window.scrollTo(0, 2000) }],
+    ['right of the window', p('position:absolute;left:4000px')],
+    ['below the fold of a page that a modal locks', `<style>body{overflow:hidden}</style>${far}${p('')}`],
+    ['body has the overflow that scrolls the page', `<style>body{overflow:auto;height:100%}</style>${far}${p('')}`],
+    ['body scrolls, not html', `<style>html{overflow:hidden;height:100%}body{overflow:auto;height:100%}</style>${far}${p('')}`],
+    ['scrolled out above its scroller', `<div id="s" style="height:40px;overflow:auto">${p('')}${far}</div>`, { before: () => { document.getElementById('s').scrollTop = 900; } }],
+    ['in a scroller below the fold', `${far}<div style="height:40px;overflow:auto">${far}${p('')}</div>`],
+    ['left in a right-to-left scroller', '<div dir="rtl" style="width:300px;height:60px;overflow:auto"><div style="width:3000px"><span style="float:left">Saved words</span></div></div>'],
+    ['left on a right-to-left page', `<script>document.documentElement.dir = 'rtl'</script>${p('position:absolute;left:-3000px')}`],
+    ['above in a reversed scroller', `<div style="height:60px;overflow:auto;display:flex;flex-direction:column-reverse"><p>a</p><div style="height:900px;flex:none"></div>${p('')}</div>`],
+    ['content-visibility: auto below the fold', `${far}<div style="content-visibility:auto">${p('')}</div>`],
+    ['a text box', '<textarea>Saved words</textarea>'],
+    ['an option of an open list', '<select size="3"><option>A<option>Saved words</select>'],
+    ['a 1x1 assistive box off the page', '<span style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden">Saved words</span>'],
+    ['a 1x1 assistive box at font size 0', '<span style="position:absolute;width:1px;height:1px;overflow:hidden;font-size:0">Saved words</span>'],
+  ]) await t.test(what, async () => assert.deepEqual(await look(html, opts), ['shown', 'TIMEOUT']));
+});
+
 // No org: opacity is not read, in a slot or out of it, and hidden text beside a shown one does not hide it.
 test('waitFor takes text at opacity 0, or beside hidden text, as shown, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);

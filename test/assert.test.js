@@ -42,6 +42,31 @@ test('assert, no org: a field the page does not show is FIELD_NOT_SHOWN, and one
   await assert.rejects(lib.assert.fieldValue({ page }, '001x', 'Rating', 'Warm', { via: 'ui' }), (e) => e.code === 'FIELD_NOT_SHOWN' && e.evidence.tabs.join() === 'Details');
 });
 
+// No org: innerText reads a value with nothing drawn, where a user sees a blank or no field at all.
+test('assert, no org: a value with nothing drawn is FIELD_NOT_SHOWN, and a blank or assistive one still reads', { timeout: 90_000 }, async (t) => {
+  const page = await localPage(t);
+  const nav = require('../src/nav');
+  const discover = require('../src/discover');
+  t.mock.method(nav, 'openRecord', async () => {});
+  t.mock.method(discover, 'formModel', async () => ({ objectApiName: 'Account', fields: [{ apiName: 'Rating', label: 'Rating', dataType: 'Picklist' }] }));
+  const read = async (value, { around = '', style = '' } = {}) => {
+    await page.setContent(`<div style="${around}"><${A.layoutItem} field-label="Rating" style="display:block"><div>Rating</div><div style="${style}">${value}</div></${A.layoutItem}></div>`);
+    return lib.assert.fieldValue({ page }, '001x', 'Rating', value.replace(/<[^>]*>/g, ''), { via: 'ui' }).then((r) => r.ui, (e) => [e.code, e.evidence?.hidden]);
+  };
+  const none = ['FIELD_NOT_SHOWN', true];
+  assert.deepEqual(await read('Warm', { style: 'font-size:0' }), none, 'the value alone');
+  assert.deepEqual(await read('<a href="#">Warm</a>', { style: 'position:absolute;left:-9999px' }), none, 'off the page');
+  assert.deepEqual(await read('warm deal', { style: 'text-transform:uppercase;font-size:0' }), none, 'read in upper case');
+  assert.deepEqual(await read('Warm', { around: 'height:0;overflow:hidden' }), none, 'in a collapsed box');
+  assert.deepEqual(await read('', { around: 'position:absolute;left:-9999px' }), none, 'a blank field off the page');
+  assert.equal(await read('Warm'), 'Warm', 'control');
+  assert.equal(await read('warm deal', { style: 'text-transform:uppercase' }).then(String), 'FIELD_VALUE_MISMATCH,', 'control: the page text is upper case, and drawn');
+  assert.equal(await read(''), '', 'control: a blank field');
+  assert.equal(await read('Warm', { around: 'margin-top:4000px' }), 'Warm', 'control: below the fold');
+  assert.equal(await read('Warm', { style: 'position:absolute;width:1px;height:1px;overflow:hidden' }), 'Warm', 'control: an assistive value');
+  assert.equal(await read('Warm', { style: 'opacity:0' }), 'Warm', 'control: opacity is not read');
+});
+
 // No org: on a page with no Details tab, a field that renders at 4 s is still read, not FIELD_NOT_SHOWN at 3 s.
 test('assert, no org: a slow field on a page with no Details tab is read', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);

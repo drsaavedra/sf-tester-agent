@@ -994,6 +994,8 @@ function conditions({ text, gone = false, exact = false, any }) {
 }
 // The toasts raised since the last action or page open that hold a condition.
 const toastsFor = (page, c) => raised(page).filter((t) => (!c.type || norm(t.type) === c.type) && [t.title, t.message].some((x) => norm(x).includes(norm(c.toast))));
+// A covered read of a text that no user sees: hidden by the box around its slot, with nothing drawn, or cut to nothing by a collapsed box.
+const collapsed = (r) => !!r && (!!r.hidden || (!r.checked && r.clipped));
 // stop ends it early with nothing: another page met the condition first.
 async function waitFor(scope, { text, gone = false, exact = false, any, timeout = WAIT_MS, stop = () => false } = {}) {
   const conds = conditions({ text, gone, exact, any });
@@ -1015,7 +1017,6 @@ async function waitFor(scope, { text, gone = false, exact = false, any, timeout 
     return Promise.race([reading, new Promise((ok) => { timer = setTimeout(ok, left, null); })])
       .catch((e) => { if (e?.name !== 'TimeoutError' && !lost(e)) throw e; return null; }).finally(() => clearTimeout(timer));
   };
-  const collapsed = (r) => !!r && (!!r.hidden || (!r.checked && r.clipped)); // hidden by the box around its slot, or cut to nothing by a collapsed one
   // The document a count ran in, read before and after it: a 0 read while a navigation swapped it is not a 0.
   const docOf = () => page.evaluate(() => (window.__sfUiDoc ??= Math.random())).catch(() => null);
   // A text across block elements (a label and its value) is missed by getByText, which reads them run together, but
@@ -1125,4 +1126,4 @@ async function waitFor(scope, { text, gone = false, exact = false, any, timeout 
   throw new SfUiError('TIMEOUT', `none of ${what.join(', ')} within ${timeout} ms`, { conditions: conds, timeout, toasts: raised(page), snapshot: await snapshot(scope) });
 }
 
-module.exports = { SECRET, lost, near, coverOver, click, hover, oneAim, knowCustomHome, press, refuseTabKey, fill, within, openRich, richGroup, replaceText, boxValue, readBack, NUMBER, hostNumber, plainNumber, typeNumber, WAIT_MS, TOAST_TYPES, conditions, waitFor, toasts, armToasts, forgetTexts, recordToasts, raised, mainOf, ariaOf, snapshot, marked, cut, DIALOG_MAX, resolve, rowsOf, newContext };
+module.exports = { SECRET, lost, near, coverOver, click, hover, oneAim, knowCustomHome, press, refuseTabKey, fill, within, openRich, richGroup, replaceText, boxValue, readBack, NUMBER, hostNumber, plainNumber, typeNumber, WAIT_MS, TOAST_TYPES, conditions, collapsed, waitFor, toasts, armToasts, forgetTexts, recordToasts, raised, mainOf, ariaOf, snapshot, marked, cut, DIALOG_MAX, resolve, rowsOf, newContext };
