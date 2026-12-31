@@ -179,6 +179,12 @@ test('the agent asks a PASS for one typed check', () => {
   assert.doesNotMatch(agent, /report that pass as weak/);
 });
 
+// verify's user lookup leaves out an assignment that expired, so a persona with that set matches no user.
+test('the agent reads a persona from active assignments only', () => {
+  const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
+  assert.match(agent, /of `PermissionSetAssignment` for `PermissionSet\.Name`, `PermissionSetGroupId` where `IsActive = true AND PermissionSet\.IsOwnedByProfile = false`/);
+});
+
 // sf_start and sf_login_as empty the session's steps (src/server.js), so a scenario open across one saves no route.
 test('the agent ends a scenario before sf_start or sf_login_as', () => {
   const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
