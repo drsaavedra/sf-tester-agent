@@ -492,8 +492,8 @@ test('a permission set name is a set first, else a group, else a named failure; 
   assert.ok(apex.includes("String projNs = null;"));
   assert.ok(apex.includes("String nsFilter = ns != null ? ' AND NamespacePrefix = :ns' : projNs == null ? ' AND NamespacePrefix = null' : ' AND (NamespacePrefix = null OR NamespacePrefix = :projNs)';"));
   assert.ok(verify.generate([rec('g', [F_K])], "o'ns").apex.includes("String projNs = 'o\\'ns';"), 'the project namespace is passed in, escaped');
-  // A group's own set has the group's name and Type Group: the set lookup skips it, so the group assigns by PermissionSetGroupId.
-  assert.ok(apex.includes("'SELECT Id FROM PermissionSet WHERE Name = :nm' + nsFilter + ' AND IsOwnedByProfile = false AND Type != \\'Group\\' ORDER BY NamespacePrefix NULLS FIRST LIMIT 1'"));
+  // A group's own set has the group's name, and Type Group or, session-based, Session: the set lookup skips both by PermissionSetGroupId.
+  assert.ok(apex.includes("'SELECT Id FROM PermissionSet WHERE Name = :nm' + nsFilter + ' AND IsOwnedByProfile = false AND PermissionSetGroupId = null ORDER BY NamespacePrefix NULLS FIRST LIMIT 1'"));
   assert.ok(apex.includes("'SELECT Id FROM PermissionSetGroup WHERE DeveloperName = :nm' + nsFilter + ' ORDER BY NamespacePrefix NULLS FIRST LIMIT 1'"));
   assert.doesNotMatch(apex, /NamespacePrefix = :ns AND/);
   assert.match(apex, /PermissionSetGroupId = groups\[0\]\.Id/);
@@ -787,7 +787,7 @@ function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size
     // holders: the persona's own sets (Parent rows) an unexpected grant's lookup finds, whatever it asks.
     if (/^SELECT Parent\.Name, Parent\.NamespacePrefix, Parent\.IsOwnedByProfile/.test(q)) { if (holders === 'fail') throw new Error('lookup down'); return { records: holders.map((Parent) => ({ Parent })) }; }
     // grantors: the set names a fail's granted-by lookup finds, whatever it asks.
-    if (/IsOwnedByProfile = false AND (Parent\.)?Type != 'Group'/.test(q)) { if (grantors === 'fail') throw new Error('lookup down'); return { records: grantors.map((Name) => (/^SELECT Parent\./.test(q) ? { Parent: { Name, NamespacePrefix: null } } : { Name, NamespacePrefix: null })) }; }
+    if (/IsOwnedByProfile = false AND (Parent\.)?PermissionSetGroupId = null/.test(q)) { if (grantors === 'fail') throw new Error('lookup down'); return { records: grantors.map((Name) => (/^SELECT Parent\./.test(q) ? { Parent: { Name, NamespacePrefix: null } } : { Name, NamespacePrefix: null })) }; }
     // flowAccess: flowDef the flow's DurableId (null for none); runFlow and manageFlow the set ids that hold Run Flows and Manage Flow.
     // activeVersion the flow's ActiveVersionId; flowMeta that version's Tooling Metadata (null for no row).
     if (/FROM FlowDefinitionView/.test(q)) return { records: flowDef ? [{ DurableId: flowDef, ActiveVersionId: activeVersion }] : [] };
@@ -1292,7 +1292,7 @@ test('a persona that names a muting set is an ERROR that says so, from the gener
   assert.ok(r.out.some((l) => /^ERROR probe-count-rule .*not found: SfUi_Probe_Mute; it is a muting set, name its group/.test(l)), r.out.join('\n'));
 });
 
-// A group's own set (Type Group) carries the group's name; the setup assigns the group itself, by PermissionSetGroupId.
+// A group's own set carries the group's name; the setup assigns the group itself, by PermissionSetGroupId.
 // Not a red proof: assigning the group's own set also passed here (sfui-pool-1, 2026-12-01); the generated-text test is.
 test('a persona that names a group runs a record check as a member of the group', live, async (t) => {
   const dir = fixtureCopy(t, 'verify-group-persona-');
@@ -2652,7 +2652,7 @@ test('grants on a user permission: the branch set file decides, else the set col
 });
 
 // ---- a grants FAIL names the sets that would grant what the persona lacks ----
-const BY_ASK = /IsOwnedByProfile = false AND (Parent\.)?Type != 'Group'/;
+const BY_ASK = /IsOwnedByProfile = false AND (Parent\.)?PermissionSetGroupId = null/;
 test('grants on a permission FAIL names the sets that hold it: a branch set for a custom one, org sets by SetupEntityAccess or the set column', { timeout: 30_000 }, async (t) => {
   const p = project(t, [pgrants('g', 'SfUi_Gate_Perm', true)]);
   put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_CP('SfUi_Gate_Perm', false));
@@ -2660,10 +2660,10 @@ test('grants on a permission FAIL names the sets that hold it: a branch set for 
   assert.match((await gog(p, porg())).out[0], /does not hold SfUi_Gate_Perm; granted by: SfUi_Gate_Full \(branch\) \(org; /);
   const c = porg({ grantors: ['Org_Gate'] });
   assert.match((await gog(project(t, [pgrants('g', 'SfUi_Gate_Perm', true)]), c)).out[0], /does not hold SfUi_Gate_Perm; granted by: Org_Gate \(org\) /);
-  assert.ok(c.asked.includes("SELECT Parent.Name, Parent.NamespacePrefix FROM SetupEntityAccess WHERE SetupEntityId IN (SELECT Id FROM CustomPermission WHERE DeveloperName = 'SfUi_Gate_Perm' AND NamespacePrefix = null) AND Parent.IsOwnedByProfile = false AND Parent.Type != 'Group' ORDER BY Parent.IsCustom DESC, Parent.Name LIMIT 5"), c.asked.join('\n'));
+  assert.ok(c.asked.includes("SELECT Parent.Name, Parent.NamespacePrefix FROM SetupEntityAccess WHERE SetupEntityId IN (SELECT Id FROM CustomPermission WHERE DeveloperName = 'SfUi_Gate_Perm' AND NamespacePrefix = null) AND Parent.IsOwnedByProfile = false AND Parent.PermissionSetGroupId = null ORDER BY Parent.IsCustom DESC, Parent.Name LIMIT 5"), c.asked.join('\n'));
   const u = porg({ grantors: ['Org_Setup'] });
   assert.match((await gog(project(t, [pgrants('g', 'ViewSetup', true)]), u)).out[0], /does not hold ViewSetup; granted by: Org_Setup \(org\) /);
-  assert.ok(u.asked.includes("SELECT Name, NamespacePrefix FROM PermissionSet WHERE PermissionsViewSetup = true AND IsOwnedByProfile = false AND Type != 'Group' ORDER BY IsCustom DESC, Name LIMIT 5"), u.asked.join('\n'));
+  assert.ok(u.asked.includes("SELECT Name, NamespacePrefix FROM PermissionSet WHERE PermissionsViewSetup = true AND IsOwnedByProfile = false AND PermissionSetGroupId = null ORDER BY IsCustom DESC, Name LIMIT 5"), u.asked.join('\n'));
 });
 
 test('grants on a permission neither the org nor the branch knows is an ERROR, even when it asks held false', { timeout: 30_000 }, async (t) => {
