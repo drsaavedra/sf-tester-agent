@@ -1307,7 +1307,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `EDITOR_UNSUPPORTED` | 1 | `list.js` | the {column} cell editor has no one text, number or picklist box |
 | `FIELD_NOT_EDITABLE` | 3 | `act.js`, `form.js` | {apiName} is read-only for this user |
 | `FIELD_NOT_ON_FORM` | 3 | `assert.js`, `form.js` | {apiName} is not a field of {model.objectApiName} this user can see |
-| `FIELD_NOT_SHOWN` | 3 | `assert.js`, `form.js` | {apiName} is on this user's form model but the form does not show it |
+| `FIELD_NOT_SHOWN` | 4 | `assert.js`, `form.js` | {apiName} is on this user's form model but the form does not show it |
 | `FIELD_VALUE_MISMATCH` | 1 | `assert.js` | {apiName} expected {...} |
 | `FILTER_NOT_FOUND` | 1 | `list.js` | the list view holds no filter "{field} {operator} {value}" |
 | `FILTER_NOT_SAVED` | 1 | `list.js` | the list view holds {...} filters "{field} {operator} {value}", not {n} |
@@ -1462,6 +1462,8 @@ Some codes have cases that their message in the table does not show:
   With `exact`, `neverSeen` can also show when the last action removed a text that was only a part of its line.
 - Text with nothing drawn is not shown: a font size of 0, a place off the page that no scroll gets to, or `content-visibility: hidden`.
   `sf_wait` takes it as gone, also when only a part of the text is not drawn. `sf_assert_field` answers `FIELD_NOT_SHOWN` with `hidden: true`. An opacity of 0 and `slds-assistive-text` still count as shown.
+- `FIELD_NOT_SHOWN` from `sf_assert_field` with `shows`: the one field on the page with the label is a different field, for example `Contact.Rating` in a panel of
+  a related record. `shows` gives its object and its name. Open the tab that holds the correct field first. A field without a name on the page is read.
 - `visible` of `sf_measure` and `sf_on_top` is 0 for an element that CSS hides with `visibility` or `content-visibility`. `inView` of `sf_measure` does not count it.
 - `AMBIGUOUS` for a component (`lwcApiName`): more than one copy shows. `copies` gives the text of each copy and the components that it is in. When the page
   has the component in two places, `places` gives them. Give `lwcNth`, the number of the copy in page order, from 1. `nth` counts the elements in the component, not

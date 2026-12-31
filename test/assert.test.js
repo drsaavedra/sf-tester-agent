@@ -118,6 +118,15 @@ test('assert, no org: a label that more than one item shows is AMBIGUOUS, unless
   assert.equal(await read(item('Warm', name('Account'))), 'Warm', 'control: an item that holds its own name is one field');
   assert.equal(await read(item('Warm') + `<div style="display:none">${item('Cold')}</div>`), 'Warm', 'control: a hidden copy is not counted');
 
+  // The one item that shows can be named as another field: its value is no answer. One with no name is read.
+  assert.deepEqual(await read(item('Warm', name('Contact'))), ['FIELD_NOT_SHOWN', undefined], 'the field of another record, alone');
+  await assert.rejects(check(), (e) => e.evidence.shows === 'Contact.Rating' && e.evidence.hidden === false && /the one field with this label on the page is Contact\.Rating/.test(e.message));
+  await page.setContent(`<div ${name('Contact')}>${item('Warm')}</div><div style="display:none">${own('Warm')}</div>`);
+  await assert.rejects(check(), (e) => e.code === 'FIELD_NOT_SHOWN' && e.evidence.shows === 'Contact.Rating' && e.evidence.hidden === true, 'its name is round the item, and the field is on a closed tab');
+  await page.setContent(`${item('Warm', name('Contact'))}<main></main>`);
+  await page.evaluate((html) => setTimeout(() => { document.querySelector('main').innerHTML = html; }, 1_500), own('Warm'));
+  assert.equal((await check()).ui, 'Warm', 'control: its own item paints before the second look');
+
   // The field's own item can paint after the panel's, and a redraw can show two for a moment.
   await page.setContent(`${item('Cold')}<main></main>`);
   await page.evaluate((html) => setTimeout(() => { document.querySelector('main').innerHTML = html; }, 500), own('Warm'));
@@ -439,6 +448,9 @@ test('assert, no org: CreatedDate in the Created By item is read as the date, no
     // Control: another instant is still red.
     await assert.rejects(lib.assert.fieldValue({ page }, 'a0x', 'CreatedDate', '2026-11-25T13:07:00.000Z', { via }), { code: 'FIELD_VALUE_MISMATCH' });
   }
+  // The page can name the shared item as its other field; it is still where the date shows.
+  await page.locator(A.layoutItem).evaluate((el) => el.setAttribute('data-target-selection-name', 'sfdc:RecordField.Account.CreatedById'));
+  assert.equal((await lib.assert.fieldValue({ page }, 'a0x', 'CreatedDate', ISO, { via: 'ui' })).ui, '11/25/2026, 8:07 PM');
 });
 
 test('assert, no org: a field off the layout is read from the Dynamic Forms page by its object-info label', { timeout: 30_000 }, async (t) => {

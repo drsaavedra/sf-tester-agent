@@ -24,6 +24,14 @@ const fieldsOf = composed((els, name) => {
   return out.map(({ i, own }) => ({ i, own }));
 });
 
+// The field App Builder names on an item, or on what it is in: Contact.Rating; null for none.
+const NAMED = 'sfdc:RecordField.';
+const nameOf = composed((el, pre) => chain(el).map((n) => n.getAttribute?.('data-target-selection-name')).find((v) => v?.startsWith(pre)) ?? null);
+async function fieldOn(item) {
+  const [inside] = await item.locator(`[data-target-selection-name^="${NAMED}"]`).evaluateAll((els) => els.map((el) => el.getAttribute('data-target-selection-name')));
+  return (inside ?? await item.evaluate(nameOf, NAMED))?.slice(NAMED.length);
+}
+
 // Where a value itself is among the elements of its item: the innermost ones that hold words, less the label, help and Edit texts.
 const valueIn = composed((els, { words, labels }) => {
   let out = [];
@@ -59,7 +67,7 @@ async function valueOf(item, label, itemLabel, lookup) {
 // The page can label an item otherwise than object-info does ("Created By" for "Created By ID"): both are looked for.
 async function uiValue(s, recordId, label, objectApiName, apiName, itemLabel = label, lookup = true, timeout = undefined) {
   await nav.openRecord(s, recordId, { timeout });
-  const named = `sfdc:RecordField.${objectApiName}.${apiName}`;
+  const named = `${NAMED}${objectApiName}.${apiName}`;
   const any = s.page.locator(`${A.layoutItem}[field-label="${label}"], ${A.layoutItem}[field-label="${itemLabel}"], [data-target-selection-name="${named}"]`);
   const shown = any.locator('visible=true');
   const item = shown.first();
@@ -102,7 +110,13 @@ async function uiValue(s, recordId, label, objectApiName, apiName, itemLabel = l
     const own = fields.filter((f) => f.own);
     // The page can hold the field twice (key fields, then the details): copies with one value are read as one.
     const read = [];
-    for (const f of own.length || fields.length !== 1 ? own : fields) read.push(await valueOf(shown.nth(f.i), label, itemLabel, lookup));
+    const lone = !own.length && fields.length === 1 && await fieldOn(shown.nth(fields[0].i));
+    // Fields of one record can share an item under another label (Created Date in "Created By"); no other name is this field.
+    const other = lone && !(itemLabel && itemLabel !== label && lone.startsWith(`${objectApiName}.`)) && lone;
+    if (last && other) {
+      throw new SfUiError('FIELD_NOT_SHOWN', `${label} of ${objectApiName}.${apiName} does not show: the one field with this label on the page is ${other}. Open the tab that holds the field first`, { apiName, label, shows: other, hidden: (await s.page.locator(`[data-target-selection-name="${named}"]`).count()) > 0 });
+    }
+    if (!other) for (const f of own.length || fields.length !== 1 ? own : fields) read.push(await valueOf(shown.nth(f.i), label, itemLabel, lookup));
     if (read.length && read.every((c) => c.value === read[0].value)) return seen(read);
     if (last && fields.length) {
       const copies = (await shown.evaluateAll(whereabouts, true)).filter((_, i) => fields.some((f) => f.i === i)).slice(0, 10);
