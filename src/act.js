@@ -361,24 +361,29 @@ async function neverSeen(page, c, unshown) {
   return own?.since ? { neverSeenSince: new Date(own.since).toISOString() } : { neverSeen: true };
 }
 const texts = new WeakMap(); // page -> what each of its frames said just before the last action (saidIn); a page open drops it
-const forgetTexts = (page) => texts.delete(page);
+const showed = new WeakMap(); // page -> what its waits saw since the last action or page open: { text, scope, at: the part of the page }
+const forgetTexts = (page) => { texts.delete(page); showed.delete(page); };
 const armToasts = async (page) => {
   lists.get(page.context())?.splice(0);
   const said = saidIn(page); // not waited for: the page answers it before the press sent after it
   texts.set(page, said);
+  showed.delete(page);
   const own = seen.get(page.context());
   const before = own?.reading;
   if (own) own.reading = said.then((frames) => { remember(page.context(), ...frames.map((x) => x.body)); return before; });
 };
 // In the page: the text it draws, as a wait reads it, and what each box holds (boxText) on a line of its own; of the whole of it (body)
-// and of each part a call can read alone: the components by their tag, and the dialogs.
+// and of each part a call can read alone: the components by their tag, and the dialogs. typed: what the boxes that no wait reads hold.
 const shownText = composed((platform) => {
   const { text, at, boxes } = document.body ? drawnOf(document.body) : { text: '', at: [], boxes: [] };
-  const lines = (from, to, a, b) => [text.slice(from, to), ...boxes.slice(a, b).map(([, holds]) => holds.replace(/\s+/g, ' '))].join('\n');
-  const said = { body: lines(0) };
+  const held = (a, b, typed) => boxes.slice(a, b).filter((x) => x[2] === typed).map(([, holds]) => holds.replace(/\s+/g, ' '));
+  const lines = (from, to, a, b) => [text.slice(from, to), ...held(a, b, false)].join('\n');
+  const said = { body: lines(0), typed: { body: held(0, undefined, true).join('\n') } };
   for (const [n, own] of at) {
     const part = n.matches('dialog, [role=dialog], [role=alertdialog]') ? 'dialog' : n.localName.includes('-') && !new RegExp(platform).test(n.localName) && n.localName;
-    if (part) said[part] = `${said[part] ?? ''}\n${lines(...own)}`;
+    if (!part) continue;
+    said[part] = `${said[part] ?? ''}\n${lines(...own)}`;
+    said.typed[part] = [said.typed[part], ...held(own[2], own[3], true)].join('\n');
   }
   return said;
 });
@@ -386,18 +391,23 @@ const standard = () => `^${require('./lwc').PLATFORM}-`; // the tags of the comp
 // One entry a frame: { frame, body, dialog, and each component's tag }.
 const saidIn = (page) => Promise.all((page.frames?.() ?? []).map(async (frame) => ({ frame, ...await inTime(frame.evaluate(shownText, standard()).catch(() => ({})), 2_000, {}) })));
 const saidAs = ({ text, exact }) => wordsOf(text, { whole: exact && 'line' }); // a wait's text, as it is found in the text of a page
-// Whether the last action, or what came since, took a copy of the text off the part that the wait reads.
-async function wentSince(page, c, scope) {
-  // A part drawn anew is still that part, so it is known by its kind. One that left took its text along: the whole page tells.
-  if (!texts.has(page)) return false;
+// The part of the page that a wait reads: by its kind, since one drawn anew is still that part. None is the whole page, which also
+// tells for a part that left with its text.
+async function partOf(page, scope) {
   const el = scope === page || scope.mark ? null : await scope.elementHandle({ timeout: 250 }).catch(() => null);
   const kind = scope.mark ? 'dialog' : await el?.evaluate((n) => (n.matches('dialog, [role=dialog], [role=alertdialog]') ? 'dialog' : /^body$|-/.test(n.localName) && n.localName)).catch(() => null);
   const part = kind && !new RegExp(standard()).test(kind) && kind; // a standard component has no entry: the whole page tells
-  const frame = part === 'body' && await el.ownerFrame();
-  const say = (said) => said.filter((x) => !frame || x.frame === frame).map((x) => x[part || 'body'] ?? '').join('\n');
-  const copies = (said) => say(said).split(saidAs(c)).length;
+  return { part, frame: part === 'body' && await el.ownerFrame() };
+}
+// Whether the last action, or what came since, took a copy of the text off the part that the wait reads.
+async function wentSince(page, c, scope) {
+  if (!texts.has(page) && !showed.has(page)) return false;
+  const [words, { part, frame }] = [saidAs(c), await partOf(page, scope)];
+  const seenThere = (await Promise.all((showed.get(page) ?? []).filter((x) => words.test(x.text)).map((x) => x.at))).some((at) => !part || (at.part === part && at.frame === frame));
+  const copies = (said, typed) => said.filter((x) => !frame || x.frame === frame).map((x) => (typed ? x.typed : x)?.[part || 'body'] ?? '').join('\n').split(words).length - 1;
   const [before, now] = await Promise.all([texts.get(page) ?? [], saidIn(page)]);
-  return copies(before) > copies(now);
+  // A copy in a box typed in since is still there, though no longer read.
+  return Math.max(copies(before), Number(seenThere)) > copies(now) + Math.max(0, copies(now, true) - copies(before, true));
 }
 const raised = (page) => [...(lists.get(page.context()) || [])];
 
@@ -1095,7 +1105,8 @@ async function waitFor(scope, { text, gone = false, exact = false, stays = false
         e ||= r;
         if (!all || all.test(text.slice(...at.get(e)))) { e.setAttribute('data-sf-ui-text', k); copies += 1; }
       }
-      for (const [e, holds] of boxes) {
+      for (const [e, holds, typed] of boxes) {
+        if (typed) continue;
         const n = all ? Number(all.test(holds)) : [...holds.matchAll(re)].length;
         if (n) { e.setAttribute('data-sf-ui-text', k); held += n; }
       }
@@ -1118,7 +1129,12 @@ async function waitFor(scope, { text, gone = false, exact = false, stays = false
   const found = new Map(); // text condition's index -> the text of the element that met it
   const inBox = new Map(); // text condition that only a box met -> whether what it holds is possibly not saved
   const unshown = new Map(); // text condition's index -> its copies in the part on the last poll, and those of them in a box; a gone that holds judged none to show
-  const saw = (c, r) => remember(page.context?.(), r?.said || c.text); // a later gone in this session is not of a text never seen
+  const saw = (c, r) => { // a later gone in this session is not of a text never seen, and before the next action it is of one that was there
+    const text = r?.said || c.text;
+    remember(page.context?.(), text);
+    if (!showed.has(page)) showed.set(page, []);
+    if (!showed.get(page).some((x) => x.text === text && x.scope === began)) showed.get(page).push({ text, scope: began, at: partOf(page, began).catch(() => ({})) });
+  };
   let blocked = false; // a read used up the time: the texts after it are not read
   let staying = false; // the text showed, and stay looks on: in the same dialog, and at which document each count ran in
   let swapped = false; // the last 0 of a gone or a stay was counted while the document was replaced
@@ -1198,15 +1214,16 @@ async function waitFor(scope, { text, gone = false, exact = false, stays = false
   };
   let held = null; // the winner of the last poll, kept one poll while a lower-index gone on that poll confirms
   let late = false;
-  let looking; // the gones of the last poll whose text never came, with the look for it not over
+  let looking = []; // the gones of the last poll that read them whose text never came, with the look for it not over
   for (let poll = 0; ; poll++) {
     if (stop()) return undefined;
+    const before = looking;
     looking = [];
     const hits = held ? [held] : [];
     let pendingBelow = Infinity; // lowest index of a gone whose first zero is this poll
     for (const [index, c] of conds.entries()) {
       const asked = Date.now();
-      if (!(await holds(c, index))) { first.delete(index); continue; }
+      if (!(await holds(c, index))) { first.delete(index); if (blocked) looking.push(...before.filter((h) => h.index === index)); continue; }
       const now = new Date().toISOString();
       if (c.gone && !first.has(index)) { first.set(index, { seen: now, poll }); pendingBelow = Math.min(pendingBelow, index); continue; }
       const hit = { index, c, ...(first.get(index) || { seen: now, poll }) };

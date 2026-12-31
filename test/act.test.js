@@ -11,6 +11,13 @@ const { session, act, modal, api, lwc, nav, AT } = require('..');
 const { auth, env, skip, record, probe, account, stamp, localPage, startSession } = require('./helpers');
 // A scope as a wait asks it: one read that marks the copies of a text, then their count and the cover of each.
 const copiesOf = ({ count, nth }) => { let find; const shown = { or: () => shown, locator: () => shown, count: () => count(find), nth }; return { count: async () => 1, evaluate: async (_, a) => { [find] = a; }, locator: () => shown }; };
+// A page whose every setContent is a page of its own, on which no wait saw a text yet.
+const freshPage = async (t) => {
+  const page = await localPage(t);
+  const draw = page.setContent.bind(page);
+  page.setContent = async (html) => { await draw(html); act.forgetTexts(page); };
+  return page;
+};
 const windows = require('../src/window');
 
 test('act', { skip, timeout: 300_000 }, async (t) => {
@@ -1538,7 +1545,7 @@ test('waitFor any returns the first condition that holds, and toasts', { timeout
   // Per-text count scripts, one count per condition per poll. The first condition to hold wins, the lower index on the
   // same poll; a lower gone whose first zero is that poll gets one poll to confirm, and seen is never later than first held.
   await t.test('the first condition to hold wins, a gone confirmed a poll late keeps its tie, and waits stop one poll late', { timeout: 10_000 }, async () => {
-    const per = (scripts, calls = {}) => { const n = {}; return { page: () => ({ context: () => ({}), evaluate: async () => 1 }), ariaSnapshot: async () => '',
+    const per = (scripts, calls = {}) => { const n = {}; return { page: () => ({ context: () => ({}), evaluate: async () => 1 }), ariaSnapshot: async () => '', elementHandle: async () => null,
       ...copiesOf({ nth: () => ({ evaluate: async () => ({ covered: [], checked: 0 }) }), count: async (find) => { const x = Object.keys(scripts).find((k) => k.search(find) >= 0); n[x] = (n[x] || 0) + 1; (calls[x] ||= []).push(Date.now()); const c = scripts[x]; return c[n[x] - 1] ?? c.at(-1); } }) }; };
     const pick = async (scripts, any, calls) => (await act.waitFor(per(scripts, calls), { any, timeout: 2_000 }));
     const [A, B, C, D, E] = [{ text: 'A', gone: true }, { text: 'B', gone: true }, { text: 'C' }, { text: 'D', gone: true }, { text: 'E' }];
@@ -2725,7 +2732,7 @@ test('waitFor does not take text on an off-stage carousel slide as shown, no org
 
 // No org: a label and its value in two block elements (F-fixtures-16), which the snapshot prints as one text line.
 test('waitFor sees a text that spans two block elements, as the snapshot prints it, no org', { timeout: 30_000 }, async (t) => {
-  const page = await localPage(t);
+  const page = await freshPage(t);
   const code = (p) => p.then(() => null, (x) => x?.code ?? String(x));
   const body = page.locator('body');
   await page.setContent('<main><div><div>Stage</div><div>Working</div></div><p>Other text</p></main>');
@@ -2745,7 +2752,7 @@ test('waitFor sees a text that spans two block elements, as the snapshot prints 
 
 // No org: a page text matches whole words, so a value is not proved by a longer word that holds it.
 test('waitFor matches a page text on word edges, any case, no org', { timeout: 30_000 }, async (t) => {
-  const page = await localPage(t);
+  const page = await freshPage(t);
   const body = page.locator('body');
   const look = (opts, at = body) => act.waitFor(at, { timeout: 0, ...opts }).then((r) => r, (x) => x?.code ?? String(x));
   const read = async (html, text, at) => { await page.setContent(html); const r = await look({ text }, at); return r.found ?? r; };
@@ -2940,7 +2947,8 @@ test('waitFor reads what an input or a textarea holds, never a password, no org'
   const page = await localPage(t);
   const body = page.locator('body');
   const look = (opts, at = body) => act.waitFor(at, { timeout: 0, ...opts }).then((r) => r, (x) => x?.code ?? String(x));
-  const open = async (html, before) => { await page.setContent(`<main>${html}</main>`); if (before) await page.evaluate(before); };
+  // Each page is one of its own, on which no wait saw the text yet.
+  const open = async (html, before) => { await page.setContent(`<main>${html}</main>`); act.forgetTexts(page); if (before) await page.evaluate(before); };
   const both = async (html, before, text = 'Acme Corp') => { await open(html, before); const r = await look({ text }); return [r.found ?? r, r.inBox, await look({ text, gone: true })]; };
   const type = (value) => `document.querySelector('input, textarea').value = ${JSON.stringify(value)}`;
   for (const [what, html, before] of [
@@ -3181,6 +3189,75 @@ test('waitFor gone knows a text that a box held before the action, never a passw
   }
 });
 
+// No org: typing in a box takes its text out of what a wait reads, but the user still sees it there, so it did not leave.
+test('waitFor gone does not take a text for one that left when its box was only typed in, no org', { timeout: 90_000 }, async (t) => {
+  const page = await localPage(t);
+  const open = async (form, onSave = '') => { await page.goto(`data:text/html,${encodeURIComponent(`<main><c-form>${form}</c-form><button onclick="${onSave}">Save</button></main>`)}`); act.forgetTexts(page); };
+  const gone = async (text, more, scope = page) => (await act.waitFor(scope, { text, gone: true, timeout: 1_000, ...more })).cutShort;
+  const fill = async (name, value) => { await act.armToasts(page); await act.fill(page, { name, value }); }; // as the tool does
+  const NAME = '<label>Name <input value="Acme Corp"></label>';
+  for (const [value, cut] of [['Acme Corp Ltd', true], ['Acme Corp', true], ['Beta', undefined]]) {
+    for (const scope of [page, page.locator('c-form')]) {
+      await open(NAME);
+      await fill('Name', value);
+      assert.equal(await gone('Acme Corp', {}, scope), cut, `the box holds ${value}`);
+    }
+  }
+  await open(NAME);
+  await fill('Name', 'Acme Corp Ltd');
+  const from = Date.now();
+  assert.equal(await gone('Acme Corp', { timeout: undefined }), undefined);
+  assert.ok(Date.now() - from >= 3_000, `the whole look, not ${Date.now() - from} ms`);
+  await open('<label>Search <input></label><p>Acme Corp</p>', "document.querySelector('p').remove()");
+  await fill('Search', 'Acme Corp');
+  await act.click(page, { name: 'Save' });
+  assert.equal(await gone('Acme Corp'), undefined, 'the row left, beside a search box that holds its name');
+  await open('<label>Name <input></label>', "document.querySelector('label').remove()");
+  await fill('Name', 'Acme Corp');
+  await act.click(page, { name: 'Save' });
+  assert.equal(await gone('Acme Corp'), true, 'a typed box that left showed no text of the page');
+});
+
+// No org: a spinner that comes after the action is in no text read before it, but the wait that saw it knows that it was there.
+test('waitFor gone passes at once for a text that a wait saw since the last action, no org', { timeout: 60_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.setContent(`<main><c-one></c-one><c-two></c-two><button onclick="document.querySelector('c-one').textContent = 'Saving'">Save</button><button>Next</button></main>`);
+  const gone = async (scope = page) => (await act.waitFor(scope, { text: 'Saving', gone: true, timeout: 1_000 })).cutShort;
+  const [one, two] = ['c-one', 'c-two'].map((x) => page.locator(x));
+  const save = async (scope) => {
+    await act.click(page, { name: 'Save' });
+    if (scope) await act.waitFor(scope, { text: 'Saving', timeout: 1_000 });
+    await page.evaluate(() => { document.querySelector('c-one').textContent = ''; });
+  };
+  await save();
+  assert.equal(await gone(), true, 'control: no wait saw it');
+  await save(page);
+  assert.deepEqual([await gone(), await gone(two)], [undefined, true], 'seen on the page, not in that component');
+  await save(one);
+  assert.deepEqual([await gone(), await gone(one), await gone(two)], [undefined, undefined, true]);
+  await act.click(page, { name: 'Next' });
+  assert.equal(await gone(), true, 'seen before the last action');
+  await save(page);
+  act.forgetTexts(page);
+  assert.equal(await gone(), true, 'seen on the page before');
+});
+
+// No org, no browser: count gives the copies of a text at each poll; a promise that never answers is a page that is busy.
+test('a gone whose last poll the page blocked keeps the look of the poll before, no org', { timeout: 30_000 }, async () => {
+  const wait = (count, opts) => {
+    const from = Date.now();
+    const scope = { page: () => ({ context: () => ({}), evaluate: async () => 1 }), ariaSnapshot: async () => '', ...copiesOf({ count: (find) => count(Date.now() - from, find), nth: () => ({ evaluate: async () => ({ covered: [], checked: 1 }) }) }) };
+    return act.waitFor(scope, { timeout: 800, ...opts }).then((r) => [r.cutShort, r.matched?.index], (e) => e.code);
+  };
+  const busy = new Promise(() => {});
+  const gone = { text: 'x', gone: true };
+  assert.deepEqual(await wait(async (ms) => (ms < 500 ? 0 : busy), gone), [true, undefined]);
+  assert.equal(await wait(async (ms) => (ms < 500 ? 1 : busy), gone), 'TIMEOUT', 'control: it was there on the poll before');
+  const any = [gone, { text: 'y' }];
+  assert.deepEqual(await wait(async (ms, find) => (ms < 500 ? 0 : 'y'.search(find) < 0 ? 0 : busy), { any }), [true, 0]);
+  assert.equal(await wait(async (ms, find) => (ms < 500 ? 0 : 'y'.search(find) < 0 ? 1 : busy), { any }), 'TIMEOUT', 'the last poll read it, and it showed');
+});
+
 // No org: found tells "Not Approved" from "Approved"; it is short, and never what a password box holds.
 test('waitFor says the text of the element that matched, cut short, never a password, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
@@ -3226,7 +3303,7 @@ test('waitFor still takes an assistive label at the edge of an overflow:hidden b
 
 // No org: the host is visible and the box around its slot is not, so its own text is not shown, covered or not.
 test('waitFor does not take a component\'s own text in a hidden slot box as shown, no org', { timeout: 30_000 }, async (t) => {
-  const page = await localPage(t);
+  const page = await freshPage(t);
   const body = page.locator('body');
   const show = async (style, over = '', other = '', top = 0) => {
     await page.setContent(`<div style="position:relative;margin-top:${top}px"><x-f style="display:block;min-height:20px">Saved words here</x-f>${over}</div>`);
@@ -3537,6 +3614,7 @@ test('waitFor gone looks 3 s for a text that was not there, no org', { timeout: 
   // Card shows showMs after the page is set, and leaves at hideMs; undefined is never.
   const wait = async ({ showMs, hideMs, ...opts }) => {
     await page.setContent('<main><p id="p"></p><button onclick="this.remove()">Gone card</button></main>');
+    act.forgetTexts(page); // a page of its own, on which no wait saw the card yet
     await page.evaluate(([show, hide]) => {
       if (show !== undefined) setTimeout(() => { document.getElementById('p').textContent = 'Late card'; }, show);
       if (hide !== undefined) setTimeout(() => { document.getElementById('p').textContent = ''; }, hide);

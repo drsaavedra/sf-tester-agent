@@ -34,16 +34,17 @@ const SHARED = `
   // session typed, as it does before a save and after one that failed.
   const locked = (n) => n.matches(':disabled') || (n.readOnly && n.getAttribute('role') !== 'combobox');
   const typedIn = (n) => n.sfUiTyped === n.value && !locked(n);
-  // The text a user reads in a box (an input or a textarea), null for any other element, a typed one (typedIn), or text drawn as dots.
-  // Never a password's: marked here too, as act.js does at a press, so one that the page then switches to show is still one.
-  const boxText = (n, css = getComputedStyle(n)) => {
+  // The text a user reads in a box (an input or a textarea), null for any other element or text drawn as dots. Never a password's:
+  // marked here too, as act.js does at a press, so one that the page then switches to show is still one. boxText: not a typed one.
+  const heldIn = (n, css = getComputedStyle(n)) => {
     if (!n.matches('textarea, input')) return null;
     if (n.type === 'password') n.setAttribute('data-sf-ui-password', '');
-    return /^(textarea|text|search|tel|url|email|number)$/.test(n.type) && !n.hasAttribute('data-sf-ui-password') && !typedIn(n)
+    return /^(textarea|text|search|tel|url|email|number)$/.test(n.type) && !n.hasAttribute('data-sf-ui-password')
       && /^(none)?$/.test(css.webkitTextSecurity ?? '') && css.visibility === 'visible' ? n.value : null;
   };
+  const boxText = (n) => { const held = heldIn(n); return held !== null && typedIn(n) ? null : held; };
   // The text under root as the page draws it, on a new line after a box of its own, a line end or a gap (parted).
-  // at: the part of it that each element draws, then its part of boxes, the boxes with what each holds: a box's text is in no line
+  // at: the part of it that each element draws, then its part of boxes, the boxes with what each holds and if it is typed: a box's text is in no line
   // of the page. nodes: each text node with its start. skip: text nodes to leave out. bare: with the ones that have no box.
   const drawnOf = (root, skip, bare) => {
     const [at, nodes, edges, boxes] = [new Map(), [], [], []]; // edges: the inline boxes that open or close after the last text
@@ -92,8 +93,8 @@ const SHARED = `
       edges.push([n, own, 'start']);
       if (n.localName === 'input' && /^(submit|button)$/.test(n.type)) add(n, n.value, own);
       const boxed = boxes.length;
-      const holds = boxText(n, own);
-      if (holds) boxes.push([n, holds]);
+      const holds = heldIn(n, own);
+      if (holds) boxes.push([n, holds, typedIn(n)]);
       const slotted = n.localName === 'slot' ? n.assignedNodes() : [];
       const stale = n.localName === 'textarea' && (typedIn(n) || n.value !== n.defaultValue); // its text node is what it held first, or what a page copies there
       for (const c of stale ? [] : slotted.length ? slotted : below(n)) if (!shuts(n, c)) walk(c, own);
