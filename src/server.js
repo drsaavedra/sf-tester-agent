@@ -365,13 +365,16 @@ const shown = (name, args, out) => (name === 'sf_run_route' ? { ...out, last: sh
 // A failed expect on a large value carries that value: cut the same way, in a route's failed step too.
 const shownEvidence = (name, ev) => (name === 'sf_run_route' && ev?.evidence ? { ...ev, evidence: shownEvidence(ev.tool, ev.evidence) } : name === 'sf_api' && ev ? lib.fit.evidence(redacted(ev)) : ev);
 // Who a check runs as, and the size of the page it read. A wait that ran out on the first page and passed in a popup is one
-// check, so it has the first page's size. ponytail: a wait does not see a resize of a popup that has a size of its own.
+// check, so it has the first page's size, unless sf_viewport resized that popup: popup then keeps it apart at any size.
 const ranAs = (name) => (args) => {
   const { s } = state;
   if (!s) return undefined;
   const user = name === 'sf_api' && args.as === 'admin' ? s.tokenUserId : s.loggedInAs ?? s.tokenUserId; // an admin read is the alias owner's
   const reads = name !== 'sf_api' && args.via !== 'api';
-  return () => ({ ...(user && { user: lib.validity.id15(user) }), ...(reads && { viewport: { ...lib.session.viewportOf(s, { front: name !== 'sf_wait' }) } }) });
+  return () => {
+    const popup = name === 'sf_wait' && lib.window.ownSize.has(s.page);
+    return { ...(user && { user: lib.validity.id15(user) }), ...(reads && { viewport: { ...lib.session.viewportOf(s, { front: popup || name !== 'sf_wait' }), ...(popup && { popup }) } }) };
+  };
 };
 function tool(name, description, shape, handler) {
   const run = async (args, extra) => {

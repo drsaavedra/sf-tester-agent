@@ -1530,7 +1530,8 @@ Two records are the same check when all of these are the same:
   `sf_wait` is its `lwcNth`, when you give it: waits on two copies of a component are two checks. Without `lwcNth`, a wait has no target, and a wait for the
   same condition in a different component is the same check.
 - The user, in `user`. An `sf_api` read with `as: "admin"` has the owner of the org alias as its user.
-- The page size, in `viewport`, when the check reads the page. An `sf_api` check and an `sf_assert_field` with `via: "api"` have no `viewport`.
+- The page size, in `viewport`, when the check reads the page. An `sf_wait` in a popup has the size of the first page. After `sf_viewport` resizes a popup
+  that opened with its own size, a wait in it has the size of the popup and `popup: true`, thus it is a different check. An `sf_api` check and an `sf_assert_field` with `via: "api"` have no `viewport`.
 
 The `kind` of a scenario does not change while the scenario is open. A `plan` that changes it gives `BAD_ARGS`, and the tool applies nothing of that call.
 An open scenario that no plan named is positive. End the scenario, plan it with the other `kind`, then start it again.

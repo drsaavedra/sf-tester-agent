@@ -96,9 +96,11 @@ async function shows(w, ms) {
 }
 
 // Resizes the page in front and each one that has the first page's size: a window that opened with its own keeps it.
+const ownSize = new WeakSet(); // the windows with a size of their own that a resize was made in
 const sized = (page, size) => wait.within(page.setViewportSize(size).catch(() => {}), 1_000);
 async function resize(s, { width, height }) {
   const now = base(s).viewportSize();
+  if (!same(s.page.viewportSize(), now)) ownSize.add(s.page);
   await Promise.all(open(s).filter((p) => p === s.page || same(p.viewportSize(), now)).map((p) => sized(p, { width, height: height ?? p.viewportSize().height })));
 }
 
@@ -234,4 +236,4 @@ async function watching(s, run) {
   return seen.size > 1 ? { ok: true, ...won.out, on: won.page.url() } : won.out;
 }
 
-module.exports = { LOAD_MS, blank, download, track, settle, take, facts, opens, front, base, leave, home, load, visit, resize, watching, answering };
+module.exports = { LOAD_MS, blank, download, track, settle, take, facts, opens, front, base, leave, home, load, visit, resize, ownSize, watching, answering };
