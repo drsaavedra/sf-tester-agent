@@ -392,6 +392,35 @@ test('a wait re-aimed at another scope is one check, and a covered text stays fa
   assert.equal(ended({ A: 'positive' }, [covered({ inModal: true }), covered({})], 'A', 'PASS').verdict, 'FAIL');
 });
 
+test('the check of each tool that reads the page is one per viewport, and a re-aimed wait at one size is still one', { timeout: 30_000 }, async () => {
+  const [wide, narrow] = [{ width: 1470, height: 956 }, { width: 600, height: 956 }];
+  const run = async (tool, code, args, sizes) => {
+    const ledgers = new Map();
+    const led = checks.ledger(ledgers, 's1');
+    checks.begin(led, 'A');
+    for (const [i, viewport] of sizes.entries()) {
+      const call = checks.recorded(ledgers, () => 's1', tool, async () => { if (!i) throw fail(code, {}); return {}; }, () => () => ({ user: 'u', viewport }));
+      await (i ? call(args[1] ?? args[0]) : assert.rejects(call(args[0]), { code }));
+    }
+    return checks.finish(led, 'A', 'PASS').verdict;
+  };
+  const expect = { path: 'count', value: 1 };
+  for (const [tool, code, ...args] of [['sf_wait', 'TIMEOUT', { text: 'Saved', inModal: true }, { text: 'Saved' }], ['sf_measure', 'MEASURE_MISMATCH', { selector: 'h1', expect }], ['sf_on_top', 'MEASURE_MISMATCH', { text: 'x', expect }],
+    ['sf_assert_field', 'FIELD_NOT_SHOWN', { recordId: '001', field: 'Name', expected: 'x' }], ['sf_list', 'SORT_NOT_APPLIED', { action: 'sort', column: 'Name' }]]) {
+    assert.equal(await run(tool, code, args, [wide, narrow]), 'FAIL', `${tool} at another size`);
+    assert.equal(await run(tool, code, args, [wide, { ...wide }]), 'PASS', `${tool} at the same size`);
+  }
+});
+
+test('a check has the user from before its call and the page size from after it', { timeout: 30_000 }, async () => {
+  const ledgers = new Map();
+  const led = checks.ledger(ledgers, 's1');
+  const s = { user: 'before', width: 1 };
+  const ranAs = () => { const { user } = s; return () => ({ user, viewport: { width: s.width } }); };
+  await checks.recorded(ledgers, () => 's1', 'sf_wait', async () => { Object.assign(s, { user: 'after', width: 2 }); return {}; }, ranAs)({ text: 'a' });
+  assert.deepEqual([led.checks[0].user, led.checks[0].viewport], ['before', { width: 2 }]);
+});
+
 test('expectReading passes within the tolerance and throws MEASURE_MISMATCH outside it, for a number, a boolean and a missing path', () => {
   const out = { onTop: true, elements: [{ rect: { y: -94 } }] };
   assert.equal(checks.expectReading(out, { path: 'elements.0.rect.y', value: -90, tolerance: 4 }), out);

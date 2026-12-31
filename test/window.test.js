@@ -141,6 +141,22 @@ test('a window that opened with a size of its own keeps it, and a resize in it h
   assert.deepEqual(await size(), [800, 500], 'the page under it keeps its height');
 });
 
+test('a layout check in a window with its own size is one per size of that window; a wait that passes there clears the first page\'s', { timeout: 60_000 }, async (t) => {
+  const call = await server(t);
+  await call('sf_scenario', { plan: [{ title: 'Wait', kind: 'positive' }, { title: 'Layout', kind: 'positive' }], start: 'Wait' });
+  assert.equal((await call('sf_wait', { text: 'Second', exact: true, timeoutMs: 300 })).code, 'TIMEOUT');
+  await call('sf_click', { name: 'Open sized' });
+  assert.equal((await call('sf_wait', { text: 'Second', exact: true, timeoutMs: 5_000 })).code, undefined);
+  const waited = await call('sf_scenario', { end: 'Wait', result: 'PASS', start: 'Layout' });
+  assert.equal(waited.verdict, 'PASS', JSON.stringify(waited.checks));
+  const wide = () => call('sf_measure', { selector: 'h1', expect: { path: 'viewport.width', value: 800 } });
+  assert.equal((await wide()).code, 'MEASURE_MISMATCH');
+  await call('sf_viewport', { width: 800 });
+  assert.equal((await wide()).code, undefined);
+  const { verdict, checks } = await call('sf_scenario', { end: 'Layout', result: 'PASS' });
+  assert.deepEqual([verdict, checks.map((c) => c.viewport)], ['FAIL', [{ width: 500, height: 400 }, { width: 800, height: 400 }]]);
+});
+
 test('a resize leaves a window under the front one its own size', async () => {
   const page = (width) => { const p = { size: { width, height: 400 }, isClosed: () => false, viewportSize: () => p.size, setViewportSize: async (size) => { p.size = size; } }; return p; };
   const s = { windows: [page(1000), page(500), page(1000)] };

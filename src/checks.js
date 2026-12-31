@@ -144,7 +144,8 @@ function decide(checks, kind, result) {
   return latest(checks).some((c) => c.pass === false) ? 'FAIL' : result;
 }
 // The last record of each check, so a retry that passed replaces its earlier fail; the verdict and explain both read it.
-const latest = (checks) => [...new Map(checks.map((c) => [JSON.stringify([c.tool, c.oracle, c.target, c.expected]), c])).values()];
+// A pass as another user, or of the page at another size, is another check and replaces nothing (2026-12-24).
+const latest = (checks) => [...new Map(checks.map((c) => [JSON.stringify([c.tool, c.oracle, c.target, c.expected, c.user, c.viewport]), c])).values()];
 // What sf_end hands back before the ledger goes: the records since the last scenario start or end, one still open, and
 // the run's improvements, and the failed access checks no ended scenario had. Nothing at all when none has anything.
 function drain(led) {
@@ -159,15 +160,17 @@ function drain(led) {
 
 // Wraps a handler so its check lands on the session's ledger once, after the call settles. A call the client cancelled,
 // or one that outlived its scenario (an end or a rerun), records nothing; it writes to the ledger it started on, so an sf_end's stays gone.
-const recorded = (ledgers, idOf, tool, handler) => async (args, extra = {}) => {
+const recorded = (ledgers, idOf, tool, handler, ranAs) => async (args, extra = {}) => {
   const id = idOf();
   const led = ledgers.get(id);
   const list = led?.checks;
   const readings = led?.readings; // a scenario start or a new page replaces it: a look still running then belongs to neither
+  const ran = ranAs?.(args); // the user is read now, the page size after the call
   let out, err;
   try { out = await handler(args, extra); } catch (e) { err = e; }
   const rec = led && !extra.signal?.aborted && led.checks === list && map(tool, args, out, err);
   if (rec) {
+    Object.assign(rec, ran?.());
     if (rec.weak) led.copies.add(args); // names the call to its captured step
     // A px number or a style string equal to an earlier reading of the same aim was copied from it. Only those are flagged:
     // any other value (a true, a null, a count, a share, a tag) is a shape a requirement states.
