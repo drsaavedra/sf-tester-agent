@@ -2,7 +2,7 @@
 
 // Evaluates a FlexiPage visibility rule (criteria plus a booleanFilter) for a user and record state: true, false or UNKNOWN.
 // What it cannot read or has not measured is UNKNOWN, never a guess; a settled side still decides AND and OR.
-const { isId, idsIn } = require('./nav');
+const { comparable } = require('../automation-scan/criteria');
 const UNKNOWN = 'UNKNOWN';
 
 // One {!...} token's value: { value } or { unknown: why }. ctx: { record, user, customPermissions, standardPermissions, formFactor, access, unreadable }.
@@ -40,11 +40,6 @@ function token(text, ctx) {
 
 const num = (v) => (typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
 const isNull = (v) => v == null || v === '';
-
-// A 15 character Id in its 18 character form: each added character tells which of five characters are upper case.
-const id18 = (id) => (id.length === 18 ? id : id + id.match(/.{5}/g).map((five) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ012345'[[...five].reduce((n, ch, i) => n + (/[A-Z]/.test(ch) ? 2 ** i : 0), 0)]).join(''));
-// Two Ids are compared in that form; idsIn's four digits keep a pair of 15-letter words out.
-const comparable = (a, b) => ([a, b].every((v) => isId(v) && idsIn(v).length) ? [id18(String(a)), id18(String(b))] : [a, b]);
 
 // One criterion: true, false or UNKNOWN.
 function criterion(c, ctx) {

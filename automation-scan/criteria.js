@@ -9,14 +9,21 @@ const or = (x, y) => (x === true || y === true ? true : U(x) || U(y) ? UNKNOWN :
 const not = (x) => (U(x) ? UNKNOWN : !x);
 const truth = (v) => (typeof v === 'boolean' ? v : UNKNOWN);
 
+// A 15 character Id in its 18 character form: each added character tells which of five characters are upper case.
+const id18 = (id) => (id.length === 18 ? id : id + id.match(/.{5}/g).map((five) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ012345'[[...five].reduce((n, ch, i) => n + (/[A-Z]/.test(ch) ? 2 ** i : 0), 0)]).join(''));
+// Two Ids in that form, for src/rule.js too; the four digits, as in src/nav.js idsIn, keep a pair of 15-letter words out.
+const ID = /^(?=(?:\D*\d){4})[a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?$/;
+const comparable = (a, b) => (ID.test(a) && ID.test(b) ? [id18(String(a)), id18(String(b))] : [a, b]);
+
 // Equality: a blank against a number depends on the field's blank-as-zero setting, null against "" is not documented;
-// case-only differences are not measured.
+// case-only differences are not measured; nor is a 15 against an 18 character Id of one record, which the docs do not give.
 function eq(a, b) {
   if (U(a) || U(b)) return UNKNOWN;
   if (a == null || b == null) return a == null && b == null ? true : typeof (a ?? b) === 'number' || (a ?? b) === '' ? UNKNOWN : false;
   if (typeof a !== typeof b) return UNKNOWN;
   if (a === b) return true;
-  return typeof a === 'string' && a.toLowerCase() === b.toLowerCase() ? UNKNOWN : false;
+  const [x, y] = comparable(a, b);
+  return typeof x === 'string' && x.toLowerCase() === y.toLowerCase() ? UNKNOWN : false;
 }
 const order = (a, b, f) => (typeof a === 'number' && typeof b === 'number' ? f(a, b) : UNKNOWN);
 const CMP = {
@@ -139,4 +146,4 @@ function getter(state, written = () => false) {
   };
 }
 
-module.exports = { UNKNOWN, formula, flowEntry, changeOnly, getter };
+module.exports = { UNKNOWN, comparable, formula, flowEntry, changeOnly, getter };

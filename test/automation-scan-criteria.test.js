@@ -57,6 +57,25 @@ test('flow entry: filters by and, or and custom logic; no conditions is true; on
   }
 });
 
+test('a 15 and an 18 character Id of one record are UNKNOWN in a filter and a formula; two records are a sure false', () => {
+  const at = (left, right) => {
+    const state = getter({ Ref__c: left });
+    const entry = (operator) => flowEntry({ logic: 'and', filters: [{ field: 'Ref__c', operator, value: { stringValue: right } }] }, state, 'insert');
+    const both = [entry('EqualTo'), entry('NotEqualTo')];
+    assert.deepEqual([formula(`Ref__c = "${right}"`, state), formula(`Ref__c <> "${right}"`, state)], both, 'a formula reads as a filter');
+    return both;
+  };
+  assert.deepEqual(at('0015g00000AbCdEAAV', '0015g00000AbCdE'), [UNKNOWN, UNKNOWN], 'the docs do not say how the two widths compare');
+  assert.deepEqual(at('0015g00000AbCdE', '0015g00000AbCdEAAV'), [UNKNOWN, UNKNOWN]);
+  assert.deepEqual(at('0015g00000AbCdEAAV', '0015g00000AbCdEAAV'), [true, false]);
+  assert.deepEqual(at('0015g00000AbCdEAAV', '0015g00000AbCde'), [false, true], 'another record');
+  assert.deepEqual(at('0015g00000AbCdE', '0015g00000AbCdEAAA'), [false, true], 'the last three characters are not of this Id');
+  assert.deepEqual(at('0015g00000AbCdE', '0015g00000AbCde'), [false, true], 'two 15 character Ids differ by case');
+  assert.deepEqual(at('0015g00000AbCdEAAV', '0015g00000abcdeaav'), [UNKNOWN, UNKNOWN], 'case rules of 18 characters are not measured');
+  assert.deepEqual(at('Internationally', 'internationally'), [UNKNOWN, UNKNOWN], '15 letters are a word');
+  assert.deepEqual(at('Open', 'Closed'), [false, true]);
+});
+
 // One save of A__c: a before flow that writes Note__c, an after flow gated on Note__c, a rule and two more flows.
 const flow = (name, timing, entry) => ({ id: `Flow:${name}`, type: 'Flow', object: 'A__c', timing, stage: `${timing}-save-flows`, events: ['insert'], order: null, entry, limits: [] });
 const rule = (name, f) => ({ id: `ValidationRule:A__c.${name}`, type: 'ValidationRule', object: 'A__c', stage: 'validation-rules', events: ['insert', 'update'], formula: f, globals: [] });
