@@ -8,6 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { UNKNOWN, formula, flowEntry, changeOnly, getter } = require('../automation-scan/criteria');
 const { chain } = require('../automation-scan/chain');
+const { read } = require('../automation-scan/read');
 const scan = require('../automation-scan/scan');
 
 const get = getter({ Total__c: 150, Note__c: null, Reviewed__c: true, Status__c: 'Open' });
@@ -134,4 +135,28 @@ test('scan.js --record: reads the state file and drops the flow whose entry is f
   assert.equal(no.lastWriter, null);
   assert.deepEqual(no.dropped.map((d) => d.component), ['Flow:F']);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('an Apex write that the scan cannot read makes the later criteria on its field unknown, on any field when it has no name', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-unread-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const flowXml = (when, filter = '') => `<Flow><assignments><assignmentItems><assignToReference>$Record.S__c</assignToReference></assignmentItems><connector><targetReference>Save</targetReference></connector><name>Set</name></assignments><recordUpdates><inputReference>$Record</inputReference><name>Save</name></recordUpdates><start><object>A__c</object>${filter}<recordTriggerType>Create</recordTriggerType><triggerType>Record${when}Save</triggerType></start><status>Active</status></Flow>`;
+  fs.writeFileSync(path.join(dir, 'Early.flow-meta.xml'), flowXml('Before'));
+  fs.writeFileSync(path.join(dir, 'When.flow-meta.xml'), flowXml('After', '<filters><field>Status__c</field><operator>EqualTo</operator><value><stringValue>New</stringValue></value></filters>'));
+  const rule = path.join(dir, 'A__c', 'validationRules', 'R.validationRule-meta.xml');
+  fs.mkdirSync(path.dirname(rule), { recursive: true });
+  fs.writeFileSync(rule, '<ValidationRule><active>true</active><errorConditionFormula>Status__c = "Old"</errorConditionFormula></ValidationRule>');
+  const run = (body, state = 'Old') => {
+    fs.writeFileSync(path.join(dir, 'T.trigger'), `trigger T on A__c (before insert) { ${body} }`);
+    const r = chain(read(dir), { object: 'A__c', event: 'insert', field: 'S__c', record: { A__c: { Status__c: state } } });
+    return [r.blockedBy, r.dropped.map((d) => d.component), r.lastWriter?.component ?? r.lastWriter?.candidates ?? null];
+  };
+  const R = 'ValidationRule:A__c.R';
+  assert.deepEqual(run('Integer i = 1;'), [R, [], null], 'control: the state decides the rule');
+  assert.deepEqual(run('Integer i = 1;', 'Other'), [null, [R, 'Flow:When'], 'Flow:Early'], 'control: the state decides the flow');
+  for (const body of ["for (SObject s : Trigger.new) s.put('Status__c', 'New');", 'for (A__c a : Trigger.new) a.put(name, v);', 'for (SObject s : Trigger.new) s.put(name, v);', "rowOf(id).Status__c = 'New';"]) {
+    for (const state of ['Old', 'Other']) assert.deepEqual(run(body, state), [null, [], ['Flow:Early', 'Flow:When']], `${state}: ${body}`);
+  }
+  assert.deepEqual(run('for (A__c a : Trigger.new) a.put(name, v);', 'New'), [null, [], 'Flow:When'], 'control: the state as given lets the flow run');
+  for (const body of ["for (SObject s : Trigger.new) s.put('Other__c', 'New');", 'for (B__c b : bs) b.put(name, v);']) assert.deepEqual(run(body), [R, [], null], `surely another field: ${body}`);
 });

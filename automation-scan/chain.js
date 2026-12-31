@@ -33,16 +33,17 @@ function chain(graph, { object, event, field, record }) {
   const target = `Field:${fObj}.${fName}`;
   const nodes = new Map(graph.nodes.map((n) => [n.id, n]));
   const out = (id, kind) => graph.edges.filter((e) => e.from === id && (!kind || e.kind === kind));
-  // What a component writes, and each unread write that may be of the field asked about.
-  const mayBe = (e) => e.kind === 'unread' && (!e.obj || same(e.obj, fObj)) && (!e.field || same(e.field, fName));
-  const written = (id) => graph.edges.filter((e) => e.from === id && (e.kind === 'writes' || mayBe(e)));
+  // What a component writes, and each unread write: of the field asked about, or with a record of one a criterion can read.
+  const mayBe = (e) => (!e.obj || same(e.obj, fObj)) && (!e.field || same(e.field, fName));
+  const written = (id) => graph.edges.filter((e) => e.from === id && (e.kind === 'writes' || (e.kind === 'unread' && (record || mayBe(e)))));
   const entries = [];
   const cycles = [];
   const cycleKeys = new Set();
   const deferred = [];
   const dropped = [];
-  // Field ('*' is any field) to the step from which no root criterion reads it from the state. A write in a nested save counts
-  // from step 7 only: until then the root save holds its record in memory.
+  const stale = new Set();
+  // Field ('?' is any object or name) to the step from which no root criterion reads it from the state. A nested save's write
+  // counts from step 7 only: until then the root save holds its record in memory.
   const unread = new Map();
   // An inserted root record is saved at step 7: a save started before then cannot query it, so its root-object writes miss it.
   const unborn = (save, f) => event === 'insert' && save.depth > 0 && save.at[0] < STEP.save && same(objOf(f), object);
@@ -69,7 +70,7 @@ function chain(graph, { object, event, field, record }) {
     const misses = (w) => (stage !== 'post-commit' && unborn(save, w.to) ? 'started before the new record is saved (step 7)' : newRows(w) ? 'writes the rows this insert creates, not the checked record' : null);
     const make = (all) => {
       const ws = all.filter((w) => w.kind !== 'unread');
-      const unread = all.filter((w) => w.kind === 'unread' && !misses(w));
+      const unread = all.filter((w) => w.kind === 'unread' && mayBe(w) && !misses(w));
       // The target write that reaches the record decides; the entry misses it only when every target write does.
       const tws = ws.filter((w) => same(w.to, target));
       const tw = tws.find((w) => !misses(w) && !possible(w)) ?? tws.find((w) => !misses(w)) ?? tws[0];
@@ -80,7 +81,7 @@ function chain(graph, { object, event, field, record }) {
         stage, step: STEP[stage], at: [...save.at, STEP[stage]], via, writes: ws.map((w) => w.to),
         writesField: reach && !!tw, confidence: (reach && tw?.confidence) || null,
         cascades: dml.map((d) => `${d.to.replace(/^CustomObject:/, '')} ${d.op}`), limits: [...new Set([...(node.limits || []), ...unread.map((u) => u.reason)])], ...extra,
-        reaches: ws.filter((w) => !misses(w)).map((w) => w.to),
+        reaches: all.filter((w) => !misses(w)).map((w) => w.to),
       };
       if (miss) e.missesRecord = miss;
       if (unread.length || node.outside) e.unread = true;
@@ -239,12 +240,14 @@ function chain(graph, { object, event, field, record }) {
       if (record && (e.type === 'Flow' || e.type === 'ValidationRule')) {
         // The state is the root record's; a cascaded save's record is not known, so it reads UNKNOWN.
         const state = save.depth ? undefined : record[Object.keys(record).find((k) => same(k, save.object))];
-        const get = getter(state, (f) => ['*', `field:${save.object}.${f}`.toLowerCase()].some((k) => e.step >= unread.get(k)));
+        const get = getter(state, (f) => [save.object, '?'].some((o) => [f, '?'].some((n) => e.step >= unread.get(`field:${o}.${n}`.toLowerCase()))));
         const n = nodes.get(e.component);
         e.criteria = e.stage === 'process-builder' ? UNKNOWN : e.type === 'Flow' ? flowEntry(n.entry, get, save.event) : formula(n.formula, get);
         // A cascaded rule that is true throws into the parent's DML, whose try/catch the scan does not read.
         if (save.depth && e.type === 'ValidationRule' && e.criteria === true) e.criteria = UNKNOWN;
         if (e.criteria === false) { dropped.push({ component: e.component, object: e.object, event: e.event, save: e.save, reason: 'criteria false' }); continue; }
+        // False by the state as given, which a write before it may have changed: the flow may not run, as a change-only one.
+        if (e.type === 'Flow' && e.criteria === UNKNOWN && flowEntry(n.entry, getter(state), save.event) === false) stale.add(e);
       }
       if (e.changeOnly) e.criteria = UNKNOWN;
       entries.push(e);
@@ -253,7 +256,7 @@ function chain(graph, { object, event, field, record }) {
       if (e.type === 'ValidationRule' && e.criteria === true) { blockedBy = e.component; break; }
       for (const w of e.reaches) wrote(w, save);
       // A process may have written any field. It runs after step 7, so from there no criterion is read from the state.
-      if (e.stage === 'process-builder') unread.set('*', STEP.save);
+      if (e.stage === 'process-builder') unread.set('field:?.?', STEP.save);
       // A flag is spent from where the block sets it: a DML before that cascades with it unset, so a nested run re-enters.
       const mark = (pos) => { for (const x of [...item.writes, ...item.dml]) if (x.once && !(x.setAt > pos)) ran.add(`${e.component}|${x.once}`); };
       for (const d of skipped) cascade(e, d, true);
@@ -332,11 +335,12 @@ function chain(graph, { object, event, field, record }) {
   }
   let lastWriter = null;
   if (last) {
-    // A change-only flow that may not run leaves the writer before it as the other candidate.
-    const tied = [...new Set((last.ambiguous != null ? writers.filter((w) => w.ambiguous === last.ambiguous) : last.changeOnly ? known.slice(-2) : [last]).map(head))];
+    const mayNotRun = last.changeOnly || stale.has(head(last));
+    // A flow that may not run leaves the writer before it as the other candidate.
+    const tied = [...new Set((last.ambiguous != null ? writers.filter((w) => w.ambiguous === last.ambiguous) : mayNotRun ? known.slice(-2) : [last]).map(head))];
     // A writer with a callout on the write's path is itself unsure: if the callout fails it writes nothing. So is a possible one.
     const hiddenBy = [...new Set([...(last.afterCallout || last.possible ? [last.component] : []), ...(unsure(last) ? [last.guard] : []), ...later.filter((e) => e.component !== last.component).map((e) => e.component), ...blindSpots.filter((b) => b.afterLastWriter).map((b) => b.component)])];
-    const sure = tied.length === 1 && !last.changeOnly && !hiddenBy.length;
+    const sure = tied.length === 1 && !mayNotRun && !hiddenBy.length;
     lastWriter = {
       component: sure ? last.component : null, candidates: tied.map((w) => w.component), stage: last.stage, at: last.at, via: last.via,
       confidence: sure ? last.confidence : 'ambiguous', ...(hiddenBy.length ? { hiddenBy } : {}),

@@ -180,8 +180,11 @@ These limits come from how the scan reads the metadata.
 - **The running user.** The scan does not know the running user. Criteria that read a global value such as
   `$Permission` or `$User` are `UNKNOWN`.
 - **Record state (`--record`).**
-  - The scan does not use the state after a Process Builder process. Later criteria in that save are `UNKNOWN`. Thus,
-    the scan can name a later flow that does not run.
+  - The scan does not use the state after a Process Builder process. Later criteria in that save are `UNKNOWN`.
+  - After an Apex write that the scan cannot read, later criteria on the field that it can change are `UNKNOWN`. When the
+    name of the field is not known, this applies to all fields.
+  - A flow whose criteria are false in the given state can thus stay in the chain. The scan does not name such a flow as
+    sure, because it does not know if the flow runs.
   - A nested save that starts before the root record is saved does not change the before-save criteria of the root
     record.
   - When a trigger itself inserts a new record of the same object, a rule that reads the same field is `UNKNOWN`, not
