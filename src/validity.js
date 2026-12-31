@@ -28,7 +28,7 @@ const refused = (e) => e instanceof SfUiError && e.code === 'API_ERROR' && e.evi
 // Metadata's JSON grows with the API version, so a hash read at the session's own version would move with each release.
 const metadata = (s, ...what) => discover.metadataOf({ ...s, apiVersion: api.PINNED_VERSION }, ...what);
 
-// A profile's own set and a Session set that nobody activated are not part of what a user sees.
+// A profile's own set and a session-based set or group that nobody activated are not part of what a user sees.
 const PERM_SETS = "PermissionSet.IsOwnedByProfile = false AND PermissionSet.Type != 'Session'";
 const SET_FIELDS = 'PermissionSetId, PermissionSet.Name, PermissionSet.NamespacePrefix, PermissionSetGroup.DeveloperName, PermissionSetGroup.NamespacePrefix';
 // A group is named by the group: its row in PermissionSet may be named per org.
@@ -185,19 +185,25 @@ async function actsAs(s, id) {
 }
 
 // The user a replay runs a persona's route as: active, this profile, exactly these perm sets, as a superset is another view.
+// A session-based set or group counts only when the persona names it: one beside the named ones grants nothing until activated.
 // query reads every page; the assignments are asked by profile, not by a list of ids that grows with the users.
 // same pairs a persona's set name with an assignment's, one to one; exact unless a caller passes another.
 async function userFor(query, { profile, permissionSets, userId }, self, same = (a, b) => a === b) {
   const name = profile.replace(/[\\']/g, '\\$&');
   const users = await query(`SELECT Id FROM User WHERE IsActive = true AND Profile.Name = '${name}' ORDER BY Username`);
-  const sets = users.length ? await query(`SELECT AssigneeId, ${SET_FIELDS} FROM PermissionSetAssignment WHERE Assignee.IsActive = true AND Assignee.Profile.Name = '${name}' AND ${PERM_SETS}`) : [];
-  const pairs = (have) => have.length === permissionSets.length && permissionSets.every((p) => {
-    const i = have.findIndex((n) => same(p, n));
-    if (i < 0) return false;
-    have.splice(i, 1);
-    return true;
-  });
-  const matches = users.filter((u) => pairs(sets.filter((r) => r.AssigneeId === u.Id).map(permName)));
+  const sets = users.length ? await query(`SELECT AssigneeId, PermissionSet.Type, ${SET_FIELDS} FROM PermissionSetAssignment WHERE Assignee.IsActive = true AND Assignee.Profile.Name = '${name}' AND PermissionSet.IsOwnedByProfile = false`) : [];
+  const session = (r) => r.PermissionSet.Type === 'Session'; // a session group's own set too (measured)
+  const pairs = (mine) => {
+    // The others first: a set and a session group can share a name, and only a session-based one may be left over.
+    const have = [...mine.filter((r) => !session(r)), ...mine.filter(session)];
+    return permissionSets.every((p) => {
+      const i = have.findIndex((r) => same(p, permName(r)));
+      if (i < 0) return false;
+      have.splice(i, 1);
+      return true;
+    }) && have.every(session);
+  };
+  const matches = users.filter((u) => pairs(sets.filter((r) => r.AssigneeId === u.Id)));
   // The user the route was checked as first: two users with one persona can still see different records.
   const user = (userId ? matches.find((u) => id15(u.Id) === id15(userId)) : undefined) ?? matches.find((u) => u.Id === self) ?? matches[0]; // self: the alias's user (no Login As) or sf_preflight's named one
   if (!user) throw new SfUiError('NO_PERSONA_USER', `no active user with profile ${profile} has exactly these perm sets: ${permissionSets.join(', ') || 'none'}`, { profile, permissionSets });

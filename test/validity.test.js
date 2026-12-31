@@ -770,6 +770,23 @@ test('userFor matches a persona\'s sets exactly by default, as replay needs, and
   await assert.rejects(validity.userFor(query(['ns__Probe_Read']), persona(['Probe_Read', 'ns__Probe_Read']), undefined, loose), /NO_PERSONA_USER/);
 });
 
+test('userFor matches a session-based set or group the persona names, and ignores one it does not name', { timeout: 30_000 }, async () => {
+  // Rows as measured: a session set and a session group's own set are both Type Session; only the group's row has a PermissionSetGroup.
+  const set = (Name, Type = 'Regular') => ({ AssigneeId: '005A', PermissionSet: { Name, NamespacePrefix: null, Type }, PermissionSetGroup: null });
+  const group = (DeveloperName, Type) => ({ ...set(`${DeveloperName}_own`, Type), PermissionSetGroup: { DeveloperName, NamespacePrefix: null } });
+  // The fake keeps the query's own filter and columns, so a query that drops session rows or their Type, or keeps the profile's own set, matches nobody.
+  const query = (held) => async (q) => (q.includes('FROM User ') ? [{ Id: '005A' }]
+    : [...held, set('X00e_profile', 'Profile')].filter((r) => (!q.includes("Type != 'Session'") || r.PermissionSet.Type !== 'Session') && (!q.includes('IsOwnedByProfile = false') || r.PermissionSet.Type !== 'Profile'))
+      .map((r) => (q.includes('PermissionSet.Type,') ? r : { ...r, PermissionSet: { ...r.PermissionSet, Type: undefined } })));
+  const go = (held, permissionSets) => validity.userFor(query(held), { profile: 'Read Only', permissionSets });
+  const held = [set('Sess', 'Session'), group('SessGrp', 'Session'), set('Probe_Read'), group('Grp', 'Group')];
+  const plain = ['Probe_Read', 'Grp'];
+  for (const named of [['SessGrp'], ['Sess'], ['Sess', 'SessGrp'], []]) assert.equal(await go(held, [...plain, ...named]), '005A', `named: ${named.join() || 'none'}`);
+  await assert.rejects(go(held.slice(2), [...plain, 'SessGrp']), /NO_PERSONA_USER/, 'a named session group the user does not hold');
+  await assert.rejects(go(held, ['Probe_Read', 'SessGrp']), /NO_PERSONA_USER/, 'a regular group the persona does not name is still another view');
+  assert.equal(await go([group('Twin', 'Session'), set('Twin')], ['Twin']), '005A', 'one name for a session group and a set: the set pairs, the session group is left over');
+});
+
 // One rule for a token's refusal (verify's rule read and discover's persona parts): a coded 400 INVALID_TYPE only.
 test('refused is a coded 400 INVALID_TYPE only: not another 400, a 5xx, a network fault or an uncoded error', () => {
   assert.equal(validity.refused(new SfUiError('API_ERROR', 'INVALID_TYPE', { status: 400, errorCode: 'INVALID_TYPE' })), true);
