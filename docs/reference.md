@@ -482,8 +482,11 @@ keep such a check in a check file.
   A permission check gives NEEDS BROWSER for an expected yes that only a session-based set or group gives. In the two
   cases, the grant holds only in a session that activates the set or group. `sf_login_as` runs no login flow, so its
   session can be without it: a "no" there is not a FAIL. An unexpected yes from such a source stays a FAIL.
-  In each check, a line names only the session-based sources that give the access. `or` between two names means that one
-  of them is sufficient. `and` means that the session needs the two.
+  A `grants`, `classAccess`, `flowAccess`, `pageRequired` or `componentVisible` line names only the session-based sets and
+  groups that give an access that the check reads. In these lines, `or` between two names means that one of them is
+  sufficient. `and` means that the session needs the two. A `record`, `apex` or `flow` line names each session-based set
+  and group of the persona. A `recordAccess` line does not know which one gives the access. It names each one that the
+  user holds, or, for a "no", each of these that the persona names.
   Each PASS and FAIL of a `record`, `apex` or `flow` case is NEEDS BROWSER when the persona names a session-based set or
   group. The test runs without the set or group, so its answer is not the answer of the persona. The line starts with
   what the test got. The same check without the session-based name in the persona gives the PASS or FAIL. The run counts
