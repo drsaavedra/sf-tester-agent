@@ -133,13 +133,61 @@ function workflowGraph(obj, xml, source) {
 
 // --- Apex --------------------------------------------------------------------------------------------------------------
 // from src/cascade.js: stripCode, SKIP, DML (now keeps the verb), outerFrom, inner, PRIMITIVE and the declaration scan.
-const stripCode = (src) => src.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|'(?:\\.|[^'\\\n])*'/g, (m) => (m[0] === "'" ? "''" : ' '));
+// The field name of a put('Field__c', x) stays: it is the one string that names a write.
+const stripCode = (src) => src.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|(\.\s*put\s*\(\s*'\w+')|'(?:\\.|[^'\\\n])*'/gi, (m, put) => put ?? (m[0] === "'" ? "''" : ' '));
 const SKIP = new Set(['insert', 'update', 'upsert', 'delete', 'undelete', 'merge', 'return', 'new', 'else', 'throw', 'case', 'when', 'in', 'is']);
 const DML = /\b(?<!\bFOR\s+)(insert|update(?!\s+(?:tracking|viewstat)\s*[\],])|upsert|delete|undelete|merge)\s+([^;]+);|\bDatabase\s*\.\s*(insert|update|upsert|delete|undelete|merge)(?:Async|Immediate)?\s*\(\s*([^;]+)/gi;
 const outerFrom = (q) => { let s = q; for (let p; p !== s;) { p = s; s = s.replace(/\([^()]*\)/g, ' '); } return (s.match(/\bFROM\s+(\w+)/i) || [])[1]; };
 const inner = (t) => (t.match(/[\w.]+/g) || []).pop();
 const PRIMITIVE = /^(?:string|id|integer|long|decimal|double|boolean|date|datetime|time|blob|void|exception|object|sobject|http\w*)$/i;
 const CALLOUT = /\bnew\s+Http\s*\(|\bHttpRequest\b|@future\s*\(\s*callout\s*=\s*true\s*\)|\bDatabase\s*\.\s*AllowsCallouts\b/i;
+
+// Apex's own classes and namespaces: a call to one writes no field the scan must know of. Flow and Approval are not here,
+// since a flow or an approval action can write. ponytail: a list; a name it lacks reads as a class outside the project.
+const STANDARD = new Set(`system database schema trigger math string integer long decimal double boolean date datetime time blob id object sobject
+  json jsonparser jsongenerator limits userinfo test type url pattern matcher crypto encodingutil label apexpages pagereference selectoption messaging
+  eventbus featuremanagement assert search site network cache connectapi auth security sobjectaccessdecision accesslevel uuid http httprequest
+  httpresponse httpcalloutmock dom xmlstreamreader xmlstreamwriter aggregateresult savepoint iterator iterable list set map exception callable
+  comparable comparator collator formula metadata reports dataweave compression canvas request quiddity orglimits orglimit domain domainparser
+  domaincreator timezone address location version installhandler stubprovider finalizer finalizercontext queueable queueablecontext batchable
+  batchablecontext schedulable schedulablecontext asyncoptions asyncinfo businesshours continuation restcontext restrequest restresponse cookie
+  queueableduplicatesignature describesobjectresult describefieldresult picklistentry recordtypeinfo childrelationship sobjectfield
+  formulaeval quickaction kbmanagement territorymgmt userprovisioning answers ideas process support invocable abstract virtual`.split(/\s+/));
+// Words that stand before a name with no type meant: x instanceof Handler, and SELECT Id, inside a query.
+const NOT_TYPES = /^(?:instanceof|select|from|where|and|or|not|like|by|as|asc|desc|nulls|limit|having|with|using|scope|typeof|then|end)$/i;
+// Methods of a record, a collection or a value: on a name the class does not declare (an inherited field), no class is called.
+const DATA_METHODS = new Set(`get put add addall addfield adderror clear clone deepclone contains containskey containsall equals equalsignorecase hashcode
+  haserrors geterrors getsobject getsobjects putsobject getsobjecttype getdescribe getpopulatedfieldsasmap getoptions setoptions getclonesourceid isclone
+  isset recalculateformulas getinstance getorgdefaults getvalues getall size isempty iterator keyset values remove removeall retainall sort indexof
+  startswith endswith split replace replaceall trim tolowercase touppercase substring length left right format join name ordinal intvalue longvalue
+  setscale round abs adddays addmonths addyears addhours addminutes daysbetween monthsbetween date datevalue time gettime year month day tostring
+  getmessage gettypename hasnext next`.split(/\s+/));
+const isColl = (t) => /^(?:list|set|map)\s*</i.test(t) || t.endsWith('[]');
+// What one element of a collection type is: List<A__c>, A__c[] and Map<Id, A__c> give A__c; null for another type.
+const elementOf = (t) => (t?.endsWith('[]') ? t.slice(0, -2) : t?.match(/^(?:list|set)\s*<([\s\S]*)>$/i)?.[1] ?? t?.match(/^map\s*<[^,]*,([\s\S]*)>$/i)?.[1])?.trim() ?? null;
+// The expression before the "." at dot, as its parts from the left: m.get(k)[0] is [{ name: 'm' }, { name: 'get', subs: ['(k', '['...] }].
+function receiverAt(code, dot) {
+  const parts = [];
+  let i = dot - 1;
+  const space = () => { while (i >= 0 && /\s/.test(code[i])) i--; };
+  for (;;) {
+    const subs = [];
+    for (space(); code[i] === ']' || code[i] === ')'; space()) {
+      const end = i;
+      for (let d = 0; i >= 0; i--) { if (code[i] === ']' || code[i] === ')') d++; else if ((code[i] === '[' || code[i] === '(') && --d === 0) break; }
+      subs.unshift(code.slice(Math.max(i, 0), end));
+      i--;
+    }
+    const end = i + 1;
+    while (i >= 0 && /\w/.test(code[i])) i--;
+    parts.unshift({ name: code.slice(i + 1, end), subs });
+    const at = i + 1;
+    space();
+    if (code[i] !== '.' || !parts[0].name) return { parts, at };
+    i--;
+    if (code[i] === '?') i--;
+  }
+}
 
 // The argument text of the call whose "(" is at open, up to its matching ")".
 const argsAt = (code, open) => { let d = 0; for (let i = open; i < code.length; i++) { if (code[i] === '(') d++; else if (code[i] === ')' && --d === 0) return code.slice(open + 1, i); } return ''; };
@@ -353,20 +401,53 @@ function methodsOf(code, own) {
 
 // What one piece of stripped Apex writes, DMLs and calls; classes maps a lower-case class name to { name, src }.
 // ponytail: regex, not a parser; a name keeps every type it has in the file, so a reused name gives `ambiguous` edges.
-function apexFacts(code, classes, own = null) {
+// object: the trigger's object, which Trigger.new and Trigger.newMap hold in its handlers too.
+// unread: a write whose field or object the reader cannot name (null for either), so it may be of the field asked about.
+function apexFacts(code, classes, own = null, object = null) {
   const guardOf = guards(code, classes, own);
   const guard = (at) => { const g = guardOf(at); return g ? { guard: g.id, ...(g.once ? { once: g.once, setAt: g.setAt } : {}) } : {}; };
   const types = new Map();
   const colls = new Set();
   const decls = new Map();
-  for (const m of code.matchAll(/\b([A-Za-z_][\w.]*(?:\s*<[^<>;(){}]*(?:<[^<>;(){}]*>[^<>;(){}]*)*>)?(?:\[\])?)\s+(\w+)\s*(?==|;|,|\)|:)/g)) {
+  // Each lower-case name's whole declared types, a property's too.
+  const raws = new Map();
+  for (const m of code.matchAll(/\b([A-Za-z_][\w.]*(?:\s*<[^<>;(){}]*(?:<[^<>;(){}]*>[^<>;(){}]*)*>)?(?:\[\])?)\s+(\w+)\s*(?==|;|,|\)|:|(\{\s*(?:\w+\s+)?(?:get|set)\b))/g)) {
     if (SKIP.has(m[1])) continue;
+    const n = m[2].toLowerCase();
+    if (!NOT_TYPES.test(m[1])) (raws.get(n) ?? raws.set(n, new Set()).get(n)).add(m[1]);
+    if (m[3]) continue;
     (decls.get(m[2]) ?? decls.set(m[2], []).get(m[2])).push(m.index);
     (types.get(m[2]) ?? types.set(m[2], new Set()).get(m[2])).add(inner(m[1]));
     if (/^(?:list|set|map)\s*</i.test(m[1]) || m[1].endsWith('[]')) colls.add(m[2]);
   }
   const sobject = (t) => !PRIMITIVE.test(t) && !classes.has(t.toLowerCase());
+  const inners = new Set([...code.matchAll(/\b(?:class|interface|enum)\s+(\w+)/gi)].map((m) => m[1].toLowerCase()));
+  // The whole types an expression can have, or null when the reader cannot tell.
+  const typesOf = ({ parts }) => {
+    const [first, ...rest] = /^this$/i.test(parts[0].name) && parts.length > 1 ? parts.slice(1) : parts;
+    let next = rest;
+    let subs = first.subs;
+    let ts;
+    if (/^trigger$/i.test(first.name) && /^(?:new|newMap)$/i.test(rest[0]?.name)) {
+      ts = object && [rest[0].name.toLowerCase() === 'new' ? `List<${object}>` : `Map<Id, ${object}>`];
+      subs = rest[0].subs;
+      next = rest.slice(1);
+    } else if (!first.name) { ts = [subs[0]?.match(/^\(\s*\(\s*([\w.]+(?:\s*<[^()]*>)?(?:\[\])?)\s*\)/)?.[1]]; subs = subs.slice(1); }
+    else ts = subs[0]?.[0] === '(' ? null : [...(raws.get(first.name.toLowerCase()) ?? [])];
+    const into = (xs) => { for (const x of xs) ts = x[0] === '[' ? ts?.map(elementOf) : null; };
+    into(subs);
+    for (const p of next) {
+      const called = p.subs[0]?.[0] === '(';
+      if (called && /^get$/i.test(p.name)) ts = ts?.map(elementOf);
+      else if (called && /^values$/i.test(p.name)) ts = ts?.map((t) => elementOf(t) && `List<${elementOf(t)}>`);
+      // A field of a record or a class: only a collection this file declares by that name is taken for it.
+      else ts = called ? null : [...(raws.get(p.name.toLowerCase()) ?? [])].filter(isColl);
+      into(called ? p.subs.slice(1) : p.subs);
+    }
+    return ts?.length && ts.every(Boolean) ? ts.map((t) => t.replace(/^Schema\s*\.\s*/i, '')) : null;
+  };
   const writes = [];
+  const unread = [];
   const dml = [];
   const limits = [];
   const calls = [];
@@ -403,7 +484,7 @@ function apexFacts(code, classes, own = null) {
     else (newOut.get(m[1]) ?? newOut.set(m[1], []).get(m[1])).push(n);
   }
   // r.Field__c = x (and +=), never == or !=; the record's object comes from the name's declared type.
-  for (const m of code.matchAll(/(?<![\w.])(\w+)\s*\.\s*(\w+)\s*[-+*/]?=(?![=>])/g)) {
+  for (const m of code.matchAll(/(?<![\w.])(\w+)\s*\.\s*(\w+)\s*(?:[-+*/|&]?=(?![=>])|\+\+|--)/g)) {
     if (m[2].toLowerCase() === 'id' || colls.has(m[1])) continue;
     const ts = [...(types.get(m[1]) || [])].filter(sobject);
     // u.F = x where u = new Obj(...): a row saved by its DML, a Trigger.new row when built with that row's Id.
@@ -416,6 +497,37 @@ function apexFacts(code, classes, own = null) {
     const built = by.length > 0;
     const rows = built && by.every((n) => n.rows) && rowNews.has(lastSet(m[1], m.index));
     for (const t of ts) writes.push({ obj: t, field: m[2], at: m.index, confidence: ts.length > 1 ? 'ambiguous' : 'inferred', ...(built ? { built } : {}), ...(rows ? { triggerRows: true } : {}), ...guard(m.index) });
+  }
+  // The same write on a longer expression (Trigger.new[0].F = x, m.get(id).F = x, ((Obj__c) s).F = x), and r.put(F, x).
+  // One whose field, record or object is not in the text is unread; a write to a class or a collection is none.
+  const note = (rec, field, reason) => {
+    const ts = (typesOf(rec) ?? [null]).filter((t) => !t || (!isColl(t) && (/^sobject$/i.test(t) || (sobject(t) && !inners.has(t.toLowerCase())))));
+    for (const t of ts) {
+      const obj = t && !/^sobject$/i.test(t) ? t : field?.obj ?? null;
+      if (obj && field) writes.push({ obj, field: field.name, at: rec.at, confidence: ts.length > 1 ? 'ambiguous' : 'inferred', ...guard(rec.at) });
+      else unread.push({ obj, field: field?.name ?? null, reason, at: rec.at, ...guard(rec.at) });
+    }
+  };
+  // A query's filter (WHERE Owner.Name = :x) is a read.
+  const queries = [...code.matchAll(/\[\s*(?:SELECT|FIND)\b/gi)].map((m) => { let d = 0; let i = m.index; for (; i < code.length; i++) if (code[i] === '[') d++; else if (code[i] === ']' && --d === 0) break; return { open: m.index, close: i }; });
+  for (const m of code.matchAll(/(?<=[\w\])]\s*)\.\s*(\w+)\s*(?:[-+*/|&]?=(?![=>])|\+\+|--)/g)) {
+    if (m[1].toLowerCase() === 'id' || holder(queries, m.index)) continue;
+    const rec = receiverAt(code, m.index);
+    const [{ name, subs }, more] = rec.parts;
+    // One plain name is read above; here only one with no type in this file (an inherited field), never a class or this.
+    if (!more && !subs.length && (types.has(name) || raws.has(name.toLowerCase()) || classes.has(name.toLowerCase()) || inners.has(name.toLowerCase()) || /^(?:this|super)$/i.test(name))) continue;
+    note(rec, { name: m[1] }, `writes ${m[1]} on a record the reader cannot type`);
+  }
+  for (const m of code.matchAll(/(?<=[\w\])]\s*)\.\s*put\s*\(/gi)) {
+    const rec = receiverAt(code, m.index);
+    const root = rec.parts[0].name.toLowerCase();
+    if (!raws.has(root) && (classes.has(root) || inners.has(root) || (STANDARD.has(root) && root !== 'trigger'))) continue;
+    const arg = (topLevel(argsAt(code, m.index + m[0].length - 1))[0] ?? '').trim();
+    // 'F', or the token Obj.F: its object must look like one, since Consts.F is a value the reader does not know.
+    const token = arg.match(/^(?:Schema\s*\.\s*)?(\w+)\s*\.\s*(\w+)$/i);
+    const known = token && !raws.has(token[1].toLowerCase()) && !classes.has(token[1].toLowerCase()) && (/__\w$/.test(token[1]) || [object, ...(typesOf(rec) ?? [])].some((t) => t?.toLowerCase() === token[1].toLowerCase()));
+    const field = arg.match(/^'(\w+)'$/)?.[1];
+    note(rec, field ? { name: field } : known ? { obj: token[1], name: token[2] } : null, field || known ? 'put on a record the reader cannot type' : 'put with a field name the reader cannot read');
   }
   // new Obj__c(Id = i, Field__c = x): the name = value form is an SObject constructor.
   for (const m of code.matchAll(/\bnew\s+(\w+)\s*\(/g)) {
@@ -448,14 +560,39 @@ function apexFacts(code, classes, own = null) {
   }
   if (/\bDatabase\s*\.\s*(query|countQuery|getQueryLocator)\b|\bnewSObject\s*\(|\bSchema\s*\.\s*getGlobalDescribe\b/i.test(code)) limits.push('dynamic Apex');
   if (/\bType\s*\.\s*forName\s*\(/i.test(code)) limits.push('dynamic dispatch: Type.forName picks a class at run time');
+  // X v = new X(...); then v passed as the job: the constructor is the job too.
+  const jobOf = (m) => {
+    const v = m[3] && (code.slice(Math.max(0, m.index - 60), m.index).match(/(\w+)\s*=\s*$/) || [])[1];
+    return jobAt(code, m.index) || (v && [...code.slice(m.index).matchAll(new RegExp(`\\b${v}\\b`, 'gi'))].map((u) => jobAt(code, m.index + u.index)).find(Boolean)) || null;
+  };
+  // The class outside the project that a call or a constructor runs, or null: Apex's own, a record, a value and this file's types are not one.
+  // ponytail: new X() alone can be a standard object, so it counts only by a call on it or as a job.
+  const outside = [];
+  const alien = (path) => { const root = path.split('.')[0].toLowerCase(); return !(STANDARD.has(root) || classes.has(root) || inners.has(root) || /__\w+$/.test(path) || /exception$/i.test(path)); };
+  const outsideAt = (m) => {
+    const lead = code.slice(Math.max(0, m.index - 200), m.index).match(/(?:\bnew\s+)?(?:\w+\s*\.\s*)*$/)[0];
+    const isNew = !!m[3] || /^new\s/.test(lead);
+    const path = `${lead.replace(/^new\s+/, '')}${m[3] ?? m[1]}${isNew && !m[3] ? `.${m[2]}` : ''}`.replace(/\s+/g, '');
+    if (isNew) {
+      const open = m.index + m[0].length - 1;
+      const args = argsAt(code, open);
+      const method = code.slice(open + args.length + 2).match(/^\s*\.\s*(\w+)\s*\(/)?.[1];
+      const record = !path.includes('.') && topLevel(args).every((a) => !a.trim() || /^\s*\w+\s*=(?!=)/.test(a)) && (!method || DATA_METHODS.has(method.toLowerCase())) && !jobOf(m);
+      return !record && alien(path) ? path : null;
+    }
+    // A call on the result of another call, or of an index: that expression was judged where it starts.
+    if (/[)\]]\s*\??\s*\.\s*$/.test(code.slice(Math.max(0, m.index - lead.length - 60), m.index - lead.length))) return null;
+    if (DATA_METHODS.has(m[2].toLowerCase()) || /^(?:this|super)\b/i.test(path) || /\.(?:sobjecttype|fields)\b/i.test(path)) return null;
+    const declared = raws.get(path.split('.')[0].toLowerCase());
+    if (!declared) return alien(path) ? path : null;
+    return path.includes('.') ? null : [...declared].find((t) => /^[\w.]+$/.test(t) && alien(t)) ?? null;
+  };
   for (const m of code.matchAll(/\b(\w+)\s*\.\s*(\w+)\s*\(|\bnew\s+(\w+)\s*\(/g)) {
     const c = classes.get((m[1] ?? m[3]).toLowerCase());
-    if (!c) continue;
+    if (!c) { const cls = outsideAt(m); if (cls) outside.push({ cls, at: m.index, async: jobOf(m) }); continue; }
     // new X(...).m( is a sync call to m, unless it is the argument of enqueueJob, executeBatch, schedule or scheduleBatch.
     const method = m[2] ?? (code.slice(m.index + m[0].length + argsAt(code, m.index + m[0].length - 1).length + 1).match(/^\s*\.\s*(\w+)\s*\(/) || [])[1] ?? null;
-    // X v = new X(...); then v passed as the job: the constructor is the job too.
-    const v = m[3] && (code.slice(Math.max(0, m.index - 60), m.index).match(/(\w+)\s*=\s*$/) || [])[1];
-    const job = jobAt(code, m.index) || (v && [...code.slice(m.index).matchAll(new RegExp(`\\b${v}\\b`, 'gi'))].map((u) => jobAt(code, m.index + u.index)).find(Boolean));
+    const job = jobOf(m);
     const future = method && new RegExp(`@future\\b[^{;]*?\\bvoid\\s+${method}\\s*\\(`, 'i').test(codeOf(c));
     // A chained call (new X(...).m(, X.m(...).n() runs methods the call record cannot name: the whole class.
     const end = m.index + m[0].length;
@@ -463,8 +600,8 @@ function apexFacts(code, classes, own = null) {
     calls.push({ cls: c.name, method, at: m.index, async: job || (future ? 'future' : null), ...(chained ? { chained } : {}) });
   }
   // A class's write or DML belongs to the method it is in: a caller's entry carries only its method's closure.
-  for (const x of [...writes, ...dml]) { const r = methodAt(x.at); if (r) x.in = r.name; }
-  return { writes, dml, limits, calls, callout: CALLOUT.test(code), methods: ms?.reach, futures: ms?.futures };
+  for (const x of [...writes, ...dml, ...unread]) { const r = methodAt(x.at); if (r) x.in = r.name; }
+  return { writes, dml, unread, limits, calls, outside, callout: CALLOUT.test(code), methods: ms?.reach, futures: ms?.futures };
 }
 
 // The trigger operations a point in the body runs under, from the if / else if / else and `when` blocks around it.
@@ -526,7 +663,7 @@ function triggerGraph(name, src, meta, classes, source) {
   const ops = h[2].split(',').map((s) => s.trim().toLowerCase().replace(/\s+/g, ' '));
   const id = `ApexTrigger:${name}`;
   const body = code.slice(h.index + h[0].length);
-  const f = apexFacts(body, classes);
+  const f = apexFacts(body, classes, null, object);
   const node = { id, type: 'ApexTrigger', object, ops, events: [...new Set(ops.map((o) => o.split(' ')[1]))], source, confidence: 'extracted', limits: f.limits };
   if (f.callout) Object.assign(node, { blindSpot: true, blindSpotReason: 'callout: the response is not in the metadata' });
   const out = { nodes: [node], edges: [] };
@@ -536,22 +673,34 @@ function triggerGraph(name, src, meta, classes, source) {
   const guards = new Set();
   for (const w of f.writes) out.edges.push({ from: id, to: `Field:${w.obj}.${w.field}`, kind: 'writes', confidence: w.confidence, ops: ctx(w.at), at: w.at, ...(w.built ? { built: true } : {}), ...(w.triggerRows ? { triggerRows: true } : {}), ...(w.afterCallout ? { afterCallout: true } : {}), ...g(w) });
   for (const d of f.dml) out.edges.push({ from: id, to: `CustomObject:${d.obj}`, kind: 'dml', op: d.op, confidence: 'inferred', ops: ctx(d.at), at: d.at, ...g(d) });
-  for (const x of [...f.writes, ...f.dml]) if (x.guard) guards.add(x.guard);
+  const hidden = (from, u, extra) => out.edges.push({ from, to: `Field:${u.obj ?? '?'}.${u.field ?? '?'}`, kind: 'unread', obj: u.obj, field: u.field, reason: u.reason, confidence: 'inferred', ...extra, at: u.at, ...g(u) });
+  for (const u of f.unread) hidden(id, u, { ops: ctx(u.at) });
+  for (const x of [...f.writes, ...f.dml, ...f.unread]) if (x.guard) guards.add(x.guard);
+  // A class outside the project is a node nobody can read: what it writes is not known.
+  for (const c of f.outside) {
+    const to = `ApexClass:${c.cls}`;
+    out.edges.push({ from: id, to, kind: c.async ? 'async_boundary' : 'calls', async: c.async, method: null, confidence: 'inferred', ops: ctx(c.at) });
+    if (!out.nodes.some((n) => n.id === to)) out.nodes.push({ id: to, type: 'ApexClass', outside: true, confidence: 'inferred', limits: ['not in the project: its writes are not read'] });
+  }
   for (const c of f.calls) {
     const to = `ApexClass:${c.cls}`;
     out.edges.push({ from: id, to, kind: c.async ? 'async_boundary' : 'calls', async: c.async, method: c.method, chained: c.chained, confidence: 'inferred', ops: ctx(c.at) });
     if (out.nodes.some((n) => n.id === to)) continue;
     const k = classes.get(c.cls.toLowerCase());
     const kc = codeOf(k);
-    const h = apexFacts(kc, classes, k.name);
+    const h = apexFacts(kc, classes, k.name, object);
     const cls = { id: to, type: 'ApexClass', queueable: /\bimplements\b[^{]*\b(?:Queueable|Database\s*\.\s*Batchable)\b/i.test(kc), source: k.source, confidence: 'inferred', limits: h.limits, methods: h.methods, futures: h.futures };
     if (h.callout) Object.assign(cls, { blindSpot: true, blindSpotReason: 'callout: the response is not in the metadata' });
     const deeper = [...new Set(h.calls.map((x) => x.cls).filter((x) => x !== k.name))];
     if (deeper.length) cls.limits.push(`calls ${deeper.join(', ')}: not read (one level)`);
+    const base = kc.match(/\bclass\s+\w+\s+extends\s+([\w.]+)/i)?.[1];
+    const away = [...new Set([...h.outside.map((x) => x.cls), ...(base && !classes.has(base.toLowerCase()) && !STANDARD.has(base.split('.')[0].toLowerCase()) && !/exception$/i.test(base) ? [base] : [])])];
+    if (away.length) cls.limits.push(`runs ${away.join(', ')}: not in the project, not read`);
     out.nodes.push(cls);
+    for (const u of h.unread) hidden(to, u, u.in ? { in: u.in } : {});
     for (const w of h.writes) out.edges.push({ from: to, to: `Field:${w.obj}.${w.field}`, kind: 'writes', confidence: w.confidence, at: w.at, ...(w.in ? { in: w.in } : {}), ...(w.built ? { built: true } : {}), ...(w.triggerRows ? { triggerRows: true } : {}), ...(w.afterCallout ? { afterCallout: true } : {}), ...g(w) });
     for (const d of h.dml) out.edges.push({ from: to, to: `CustomObject:${d.obj}`, kind: 'dml', op: d.op, confidence: 'inferred', at: d.at, ...(d.in ? { in: d.in } : {}), ...g(d) });
-    for (const x of [...h.writes, ...h.dml]) if (x.guard) guards.add(x.guard);
+    for (const x of [...h.writes, ...h.dml, ...h.unread]) if (x.guard) guards.add(x.guard);
   }
   for (const gid of guards) {
     const c = classes.get(gid.split(':')[1].toLowerCase());

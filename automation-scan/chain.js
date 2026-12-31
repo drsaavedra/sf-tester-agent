@@ -29,6 +29,9 @@ function chain(graph, { object, event, field, record }) {
   const target = `Field:${fObj}.${fName}`;
   const nodes = new Map(graph.nodes.map((n) => [n.id, n]));
   const out = (id, kind) => graph.edges.filter((e) => e.from === id && (!kind || e.kind === kind));
+  // What a component writes, and each unread write that may be of the field asked about.
+  const mayBe = (e) => e.kind === 'unread' && (!e.obj || same(e.obj, fObj)) && (!e.field || same(e.field, fName));
+  const written = (id) => graph.edges.filter((e) => e.from === id && (e.kind === 'writes' || mayBe(e)));
   const entries = [];
   const cycles = [];
   const cycleKeys = new Set();
@@ -60,7 +63,9 @@ function chain(graph, { object, event, field, record }) {
     const possible = (w) => inserted(w) && !!w.element && !newRows(w);
     // Queued work runs after the commit, when the inserted record exists, whenever its save started.
     const misses = (w) => (stage !== 'post-commit' && unborn(save, w.to) ? 'started before the new record is saved (step 7)' : newRows(w) ? 'writes the rows this insert creates, not the checked record' : null);
-    const make = (ws) => {
+    const make = (all) => {
+      const ws = all.filter((w) => w.kind !== 'unread');
+      const unread = all.filter((w) => w.kind === 'unread' && !misses(w));
       // The target write that reaches the record decides; the entry misses it only when every target write does.
       const tws = ws.filter((w) => same(w.to, target));
       const tw = tws.find((w) => !misses(w)) ?? tws[0];
@@ -70,10 +75,11 @@ function chain(graph, { object, event, field, record }) {
         component: node.id, type: node.type, object: save.object, event: save.event, save: save.n, depth: save.depth,
         stage, step: STEP[stage], at: [...save.at, STEP[stage]], via, writes: ws.map((w) => w.to),
         writesField: reach && !!tw, confidence: (reach && tw?.confidence) || null,
-        cascades: dml.map((d) => `${d.to.replace(/^CustomObject:/, '')} ${d.op}`), limits: node.limits || [], ...extra,
+        cascades: dml.map((d) => `${d.to.replace(/^CustomObject:/, '')} ${d.op}`), limits: [...new Set([...(node.limits || []), ...unread.map((u) => u.reason)])], ...extra,
         reaches: ws.filter((w) => !misses(w)).map((w) => w.to),
       };
       if (miss) e.missesRecord = miss;
+      if (unread.length || node.outside) e.unread = true;
       if (node.blindSpot) e.blindSpot = node.blindSpotReason;
       // The field write is guarded, or every DML that carries it to the target's object is (rows built outside, saved inside).
       const own = dml.filter((d) => same(d.to, `CustomObject:${fObj}`));
@@ -104,7 +110,7 @@ function chain(graph, { object, event, field, record }) {
     const items = [];
     for (const t of graph.nodes.filter((n) => n.type === 'ApexTrigger' && same(n.object, save.object) && n.ops.includes(`${timing} ${op}`))) {
       const on = (e) => !e.ops || e.ops.includes(`${timing} ${op}`);
-      items.push(entry(save, t, stage, [0], { writes: out(t.id, 'writes').filter(on), dml: out(t.id, 'dml').filter(on), pass, extra: { ...extra, trigger: t.id } }));
+      items.push(entry(save, t, stage, [0], { writes: written(t.id).filter(on), dml: out(t.id, 'dml').filter(on), pass, extra: { ...extra, trigger: t.id } }));
       // Calls to one class in one trigger pass are one writer, not a tie: one entry per class and timing.
       const groups = new Map();
       for (const c of [...out(t.id, 'calls'), ...out(t.id, 'async_boundary')].filter(on)) {
@@ -132,7 +138,7 @@ function chain(graph, { object, event, field, record }) {
         const later = async === 'future' ? null : groups.get(`${k.id}|future`)?.in;
         const fut = new Set(Object.values(k.futures ?? {}).flat().filter((n) => later?.has(n)));
         const mine = (e) => (!e.in ? !!main : all ? !fut.has(e.in) && !skip?.has(e.in) : ms.has(e.in));
-        const it = entry(save, k, async ? 'post-commit' : stage, [0], { writes: out(k.id, 'writes').filter(mine), dml: out(k.id, 'dml').filter(mine), via: [t.id], pass, split: !async, extra: { ...extra, trigger: t.id, ...(async ? { async } : {}) } });
+        const it = entry(save, k, async ? 'post-commit' : stage, [0], { writes: written(k.id).filter(mine), dml: out(k.id, 'dml').filter(mine), via: [t.id], pass, split: !async, extra: { ...extra, trigger: t.id, ...(async ? { async } : {}) } });
         if (async) deferred.push({ ...it, save }); else items.push(it);
       }
     }
@@ -264,8 +270,9 @@ function chain(graph, { object, event, field, record }) {
     if (g.length < 2) continue;
     const triggers = new Set(g.map((e) => e.trigger).filter(Boolean));
     const rule = g[0].stage === 'process-builder' ? 'process-builder-unordered' : g.every((e) => e.type === 'Flow') ? (nodes.get(g[0].component).order != null ? 'flows-equal-trigger-order' : 'flows-without-trigger-order') : triggers.size > 1 ? 'multiple-apex-triggers' : 'one-trigger-body-order';
-    // Inside one trigger the order of its writes is in the body, which the edges do not keep: a tie only for two writers.
-    if (rule === 'one-trigger-body-order' && new Set(g.filter((e) => e.writesField).map(head)).size < 2) continue;
+    // Inside one trigger the order of its writes is in the body, which the edges do not keep: a tie only for two writers,
+    // one of which can be an unread one.
+    if (rule === 'one-trigger-body-order' && new Set(g.filter((e) => e.writesField || e.unread).map(head)).size < 2) continue;
     const id = ambiguous.length;
     for (const e of g) e.ambiguous = id;
     ambiguous.push({ id, rule, object: g[0].object, event: g[0].event, stage: g[0].stage, at: g[0].at, members: g.filter((e) => !resumedOf.has(e)).map((e) => e.component), writesField: g.some((e) => e.writesField) });
@@ -276,7 +283,7 @@ function chain(graph, { object, event, field, record }) {
   const writers = blockedBy ? [] : entries.filter((e) => e.writesField);
   const last = writers[writers.length - 1];
   const opaque = (e) => e.limits.length > 0;
-  const blindSpots = entries.filter((e) => !resumedOf.has(e) && (opaque(e) || e.blindSpot)).map((e) => ({
+  const blindSpots = entries.filter((e) => (!resumedOf.has(e) || e.unread) && (opaque(e) || e.blindSpot)).map((e) => ({
     component: e.component, at: e.at, stage: e.stage, reasons: [...(e.blindSpot ? [e.blindSpot] : []), ...e.limits],
     afterLastWriter: !!last && opaque(e) && (index.get(e) > index.get(last) || (e.ambiguous != null && e.ambiguous === last.ambiguous)),
   }));
@@ -305,7 +312,7 @@ function chain(graph, { object, event, field, record }) {
       confidence: sure ? last.confidence : 'ambiguous', ...(hiddenBy.length ? { hiddenBy } : {}),
     };
   }
-  for (const e of entries) { delete e.sort; delete e.reaches; }
+  for (const e of entries) { delete e.sort; delete e.reaches; delete e.unread; }
   // The state applies to the root save only: say which objects of it went unused.
   const ignoredState = record ? Object.keys(record).filter((k) => !same(k, object)) : [];
   return { object, event, field: target, chain: entries, lastWriter, ambiguous, cycles, blindSpots, ...(record ? { dropped, blockedBy, ignoredState } : {}) };

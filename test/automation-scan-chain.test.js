@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { chain } = require('../automation-scan/chain');
+const { read } = require('../automation-scan/read');
 const { UNKNOWN } = require('../automation-scan/criteria');
 const scan = require('../automation-scan/scan');
 
@@ -1373,4 +1374,107 @@ test('a write in a save nested before the root record is saved leaves the root r
   assert.deepEqual([r.dropped.map((d) => d.component), r.chain.find((e) => e.component === 'Flow:When' && !e.depth).criteria], [['ValidationRule:A__c.R'], UNKNOWN]);
   // The root trigger's own write of the field counts at once, before or after the nested one.
   for (const at of [1, 3]) assert.equal(run(1, [writes('ApexTrigger:T', 'A__c.Code__c', { ...op, at })]).blockedBy, null, `write at ${at}`);
+});
+
+// A before-save flow writes S__c, then trigger T on A__c (before insert) runs `body`, with classes in the project.
+// Gives the last writer, or who hides it.
+const afterFlow = (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-forms-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, 'F.flow-meta.xml'), '<Flow><assignments><assignmentItems><assignToReference>$Record.S__c</assignToReference></assignmentItems><name>S</name></assignments><start><object>A__c</object><recordTriggerType>Create</recordTriggerType><triggerType>RecordBeforeSave</triggerType></start><status>Active</status></Flow>');
+  return (body, classes = {}, ops = 'before insert') => {
+    for (const f of fs.readdirSync(dir)) if (f.endsWith('.cls')) fs.rmSync(path.join(dir, f));
+    for (const [name, src] of Object.entries(classes)) fs.writeFileSync(path.join(dir, `${name}.cls`), src);
+    fs.writeFileSync(path.join(dir, 'T.trigger'), `trigger T on A__c (${ops}) { ${body} }`);
+    const lw = chain(read(dir), { object: 'A__c', event: 'insert', field: 'S__c' }).lastWriter;
+    return lw.component ?? `hidden by ${lw.hiddenBy ?? 'a tie'}`;
+  };
+};
+const T = 'ApexTrigger:T';
+const F = 'Flow:F';
+
+test('a write through an index, get, a cast or put is a write of the object it is on', (t) => {
+  const run = afterFlow(t);
+  assert.equal(run('Integer i = 1;'), F, 'control: the trigger writes nothing');
+  for (const body of [
+    "Trigger.new[0].S__c = 'x';", "Trigger.new.get(0).S__c = 'x';", "Trigger.newMap.get(id).S__c = 'x';", "trigger.NEW[i + rows[0].size()].S__c = 'x';",
+    "List<A__c> rows = Trigger.new; rows[0].S__c = 'x';", "A__c[] rows = Trigger.new; rows[0].S__c = 'x';", "Map<Id, List<A__c>> m; m.get(k)[0].S__c = 'x';", "Map<Id, A__c> m; m.values()[0].S__c = 'x';",
+    "((A__c) s).S__c = 'x';", 'for (A__c r : Trigger.new) r.S__c++;',
+    "for (A__c r : Trigger.new) r.put('S__c', 'x');", "for (A__c r : Trigger.new) r.put(A__c.S__c, 'x');", "for (SObject r : Trigger.new) r.put(Schema.A__c.S__c, 'x');", "Trigger.new[0].put('S__c', 'x');",
+  ]) assert.equal(run(body), T, body);
+  assert.equal(run('H.run();', { H: "public class H { public static void run() { Trigger.new[0].S__c = 'x'; } }" }), 'ApexClass:H', 'Trigger.new in a handler is the trigger\'s object');
+  for (const body of [
+    "Trigger.new[0].Other__c = 'x';", "List<B__c> rows; rows[0].S__c = 'x';", "if (Trigger.new[0].S__c == 'x') { i = 1; }", "for (A__c r : Trigger.new) r.put('Other__c', 'x');", "List<B__c> rows; rows[0].put('S__c', 'x');",
+    "// Trigger.new[0].S__c = 'x';\n", "String s = 'r.put(1)';",
+  ]) assert.equal(run(body), F, `another field or object, or no write: ${body}`);
+});
+
+test('a write whose field or object the scan cannot read hides an earlier writer, and one that is surely another does not', (t) => {
+  const run = afterFlow(t);
+  for (const body of [
+    'for (A__c r : Trigger.new) r.put(field, 1);', 'for (A__c r : Trigger.new) r.put(Consts.FIELD, 1);', "for (SObject r : Trigger.new) r.put('S__c', 1);", "rowOf(id).S__c = 'x';", "wrapper.row.S__c = 'x';", "inherited.S__c = 'x';", "rowOf(id).put('S__c', 1);",
+  ]) assert.equal(run(body), `hidden by ${T}`, body);
+  for (const body of [
+    'List<B__c> bs; bs[0].put(field, 1);', "for (SObject r : Trigger.new) r.put('Other__c', 1);", "rowOf(id).Other__c = 'x';", 'Map<Id, String> m; m.put(field, 1);', 'Map<Id, Map<Id, A__c>> m; m.get(k).put(field, r);', "Cache.Org.put(field, 1);",
+    'Box.put(field, 1);',
+  ]) assert.equal(run(body, { Box: 'public class Box { public static void put(String k, Object v) {} }' }), F, body);
+  assert.equal(run('H.run();', { H: 'public class H { class In { public Map<Id, String> names { get; set; } } public static void run() { In w = new In(); w.names.put(field, 1); } }' }), F, 'a map property of an inner class');
+  assert.equal(run('List<B__c> bs = [SELECT Id FROM B__c WHERE Owner.S__c = :x AND (Parent.S__c = 1)];'), F, 'a query filter is a read');
+  const { triggerGraph } = require('../automation-scan/read');
+  assert.deepEqual(triggerGraph('T', 'trigger T on A__c (before insert) { Map<Id, A__c> m; m.put(field, r); A__c[] l; l.put(field, r); }', null, new Map()).edges, [], 'a collection\'s put leaves no edge');
+  // Only the branch and the method that the save runs count.
+  assert.equal(run('if (Trigger.isUpdate) { for (A__c r : Trigger.new) r.put(field, 1); }', {}, 'before insert, before update'), F, 'an update branch');
+  assert.equal(run('H.a();', { H: 'public class H { public static void a() { Integer i = 1; } public static void b(A__c r) { r.put(field, 1); } }' }), F, 'a method the trigger does not call');
+  assert.equal(run('H.b(Trigger.new[0]);', { H: 'public class H { public static void a() { Integer i = 1; } public static void b(A__c r) { r.put(field, 1); } }' }), 'hidden by ApexClass:H');
+  // The trigger's body order is not kept, so its own unread write and its handler's write are a tie.
+  const h = { H: "public class H { public static void run(List<A__c> rows) { for (A__c r : rows) r.S__c = 'h'; } }" };
+  assert.equal(run('H.run(Trigger.new); for (A__c r : Trigger.new) r.put(field, 1);', h), `hidden by ${T}`);
+  assert.equal(run('for (A__c r : Trigger.new) { r.put(field, 1); r.S__c = 1; }'), T, 'control: one component, whichever write is last');
+});
+
+test('an unread write after a DML hides the writer that the DML starts', () => {
+  const g = (at) => chain({
+    nodes: [trig('T', 'A__c', ['after insert']), trig('K', 'B__c', ['after insert'])],
+    edges: [dml(T, 'B__c', 'insert', { at: 5 }), { from: T, to: 'Field:?.?', kind: 'unread', obj: null, field: null, reason: 'r', at }, writes('ApexTrigger:K', 'A__c.S__c', { at: 1 }), dml('ApexTrigger:K', 'A__c', 'update', { at: 2 })],
+  }, { object: 'A__c', event: 'insert', field: 'S__c' }).lastWriter;
+  assert.deepEqual(g(9).hiddenBy, [T], 'after the DML');
+  assert.equal(g(1).component, 'ApexTrigger:K', 'before the DML');
+  // K's save starts before the new A__c is saved, so what K writes on an A__c is not on the checked record.
+  const early = (obj) => chain({
+    nodes: [flow('F', 'A__c', 'before', ['insert']), trig('T', 'A__c', ['before insert']), trig('K', 'B__c', ['after insert'])],
+    edges: [writes(F, 'A__c.S__c'), dml(T, 'B__c', 'insert', { at: 5 }), { from: 'ApexTrigger:K', to: `Field:${obj ?? '?'}.?`, kind: 'unread', obj, field: null, reason: 'r', at: 1 }],
+  }, { object: 'A__c', event: 'insert', field: 'S__c' }).lastWriter;
+  assert.equal(early('A__c').component, F);
+  assert.deepEqual(early(null).hiddenBy, ['ApexTrigger:K'], 'control: a record of an unread type');
+});
+
+test('a call to a class outside the project hides an earlier writer; standard Apex, records and collections do not', (t) => {
+  const run = afterFlow(t);
+  for (const [body, cls] of [
+    ['pkg.Handler.run(Trigger.new);', 'pkg.Handler'], ['Handler.run(Trigger.new);', 'Handler'], ['new Handler().run();', 'Handler'], ['new Handler(Trigger.new);', 'Handler'], ['new pkg.Handler(Trigger.new).run();', 'pkg.Handler'],
+    ['Handler h = new Handler(); h.run(Trigger.new);', 'Handler'], ['pkg.Handler h = make(); h.run(Trigger.new);', 'pkg.Handler'], ['System.enqueueJob(new Job());', 'Job'], ['Job j = new Job(); System.enqueueJob(j);', 'Job'],
+  ]) assert.equal(run(body), `hidden by ApexClass:${cls}`, body);
+  for (const body of [
+    "System.debug('x'); Database.setSavepoint(); JSON.serialize(x); String.valueOf(1).trim(); Schema.SObjectType.A__c.getName(); Trigger.newMap.keySet(); Trigger.new.size();",
+    'A__c r = new A__c(); r.get(f); r.addError(x); A__c q = new A__c(Name = n); A__c.SObjectType.getDescribe(); Setting__c.getInstance(); Account a = new Account(); a.clone(); Account.getSObjectType();',
+    'List<A__c> rows = new List<A__c>(); rows.add(r); rows[0].getErrors(); inherited.size(); Map<Id, A__c> m = new Map<Id, A__c>(rows); m.get(k).Name.length();',
+    "HttpResponse res = null; res.getBody(); Database.SaveResult sr = null; sr.isSuccess(); String s = 'a'; s.trim(); Date d = Date.today(); d.addDays(1); throw new BadException('x');",
+  ]) assert.equal(run(body), F, body);
+  assert.equal(run('H.run();', { H: 'public class H { class In { void go() {} } enum Op { ONE } public static void run() { In i = new In(); i.go(); new In().go(); Op.ONE.name(); } }' }), F, 'the class\'s own inner types');
+  assert.equal(run('H.run();', { H: 'public class H { public static void run() { pkg.Util.go(); } }' }), 'hidden by ApexClass:H', 'called one level down');
+  assert.equal(run('new H().run();', { H: 'public class H extends pkg.Base { }' }), 'hidden by ApexClass:H', 'a base class outside the project');
+  assert.equal(run('new H().run();', { H: 'public class H extends Base { }', Base: 'public virtual class Base { }' }), F, 'control: a base class in the project');
+  assert.equal(run('if (Trigger.isUpdate) { pkg.Handler.run(Trigger.new); }', {}, 'before insert, before update'), F, 'an update branch');
+  assert.equal(run('if (x instanceof Handler) { Handler.run(Trigger.new); }'), 'hidden by ApexClass:Handler', 'instanceof declares no variable');
+  assert.equal(run('H.run();', { H: 'public class H { public static void run() { if (x instanceof H) { h.trim(); } String s; s.strip(); } }' }), F, 'nor is it a type');
+  assert.equal(run('A__c r = null; r.getQuickActionName(); rows[0].Owner.strip();'), F, 'a method of a custom object\'s record, and of a value of an indexed one');
+  // A job outside the project runs after the commit, so it hides an after-save flow too.
+  const { triggerGraph } = require('../automation-scan/read');
+  const job = (body) => { const g = triggerGraph('T', `trigger T on A__c (after insert) { ${body} }`, null, new Map()); return chain({ nodes: [flow('G', 'A__c', 'after', ['insert']), ...g.nodes], edges: [writes('Flow:G', 'A__c.S__c'), ...g.edges] }, { object: 'A__c', event: 'insert', field: 'S__c' }).lastWriter; };
+  assert.deepEqual(job('System.enqueueJob(new Job());').hiddenBy, ['ApexClass:Job']);
+  assert.equal(job('pkg.Handler.run(Trigger.new);').component, 'Flow:G', 'control: a sync call ends before the flow');
+  // The trigger's own write and the outside call have no order the scan keeps.
+  assert.equal(run("pkg.Handler.run(Trigger.new); for (A__c r : Trigger.new) r.S__c = 'x';"), 'hidden by ApexClass:pkg.Handler');
+  const zed = { Zed: "public class Zed { public static void run(List<A__c> rows) { for (A__c r : rows) r.S__c = 'z'; } }" };
+  assert.equal(run('Zed.run(Trigger.new); Handler.run(Trigger.new);', zed), 'hidden by ApexClass:Handler', 'a class whose name sorts before the writer\'s');
 });

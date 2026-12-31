@@ -49,6 +49,19 @@ test('a field red names the sure last writer the scan finds, from an assert or a
   assert.deepEqual(explain({ failed: [assertRed('ScanCase01__c', 'New', 'Done')], steps: [{ tool: 'sf_edit_record', args: { recordId: 'a01x' } }], verify: { project: ONE } }), ['NO CAUSE: searched 0']);
 });
 
+test('a field red names no flow when a trigger after it writes in a form the scan cannot read, or calls a class outside the project', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-tester-explain-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, 'F.flow-meta.xml'), '<Flow><assignments><assignmentItems><assignToReference>$Record.S__c</assignToReference></assignmentItems><name>S</name></assignments><start><object>A__c</object><recordTriggerType>Create</recordTriggerType><triggerType>RecordBeforeSave</triggerType></start><status>Active</status></Flow>');
+  const red = (body) => {
+    fs.writeFileSync(path.join(dir, 'Trig.trigger'), `trigger Trig on A__c (before insert) { ${body} }`);
+    return explain({ failed: [{ ...assertRed('A__c', 'New', 'Done'), target: { recordId: 'a01x', field: 'S__c' } }], steps: [{ tool: 'sf_create_record', args: { objectApiName: 'A__c' } }], verify: { project: dir } });
+  };
+  assert.match(red('Integer i = 1;')[0], /^CAUSE Flow:F writes A__c\.S__c last on insert/, 'control');
+  assert.match(red("Trigger.new[0].S__c = 'x';")[0], /^CAUSE ApexTrigger:Trig writes A__c\.S__c last on insert/);
+  for (const body of ['Trigger.new[0].put(field, 1);', 'pkg.Handler.run(Trigger.new);']) assert.deepEqual(red(body), ['NO CAUSE: searched 1'], body);
+});
+
 test('two writers with no order, or a red that is not a field, names no cause', () => {
   const two = { failed: [{ ...assertRed('ScanCase50__c', 'A', 'B'), target: { recordId: 'a01x', field: 'Last__c' } }], steps: [{ tool: 'sf_create_record', args: { objectApiName: 'ScanCase50__c' } }], verify: { project: path.join(CASES, '50-same-14-flows-no-order') } };
   assert.deepEqual(explain(two), ['NO CAUSE: searched 2']);
