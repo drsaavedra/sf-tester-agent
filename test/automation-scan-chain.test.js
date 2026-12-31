@@ -1963,3 +1963,12 @@ test('a property and an inner class of one name are two parts, and the name of a
   for (const read of ['String n = config.name;', 'Object o = config;', 'if (config == null) go();', 'if (config) go();', 'return (config);', 'Integer i = config < 2 ? 1 : 0;']) assert.equal(own(Getter, read), H, `a read: ${read}`);
   for (const type of ['Config c = null;', 'Object o = new Config();', 'Object o = new Config[2];', 'List<Config> all;', 'Map<Config, Id> all;', 'Map<Id, Config> all;', 'Config[] all;', 'Object o = (Config) x;', 'return ((Config) x);', 'return (Config) x;']) assert.equal(own(Getter, type), MAYBE, `a type: ${type}`);
 });
+
+test('a queued inner class runs its own job methods, not the @future calls of the outer class', (t) => {
+  const run = afterFlow(t);
+  const later = `@future static void later() { update new A__c(Id = '001', S__c = 'x'); }`;
+  const outer = (execute, body = '') => ({ H: `public class H implements Database.Batchable<SObject> { public void execute(Database.BatchableContext c, List<A__c> all) { ${execute} } ${later} public class W implements Queueable { public void execute(QueueableContext c) { ${body} } } }` });
+  assert.equal(run('Database.executeBatch(new H());', outer('later();'), 'after insert'), H, 'control: the outer class queues its @future method');
+  assert.equal(run('System.enqueueJob(new H.W());', outer('later();'), 'after insert'), F, 'the inner class writes nothing');
+  assert.equal(run('System.enqueueJob(new H.W());', outer('', 'later();'), 'after insert'), MAYBE, 'control: the inner class calls it');
+});

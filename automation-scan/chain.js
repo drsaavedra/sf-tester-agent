@@ -140,7 +140,7 @@ function chain(graph, { object, event, field, record }) {
         else if (c.made) { if (made.length) into(g, made); }
         else into(g, [method], !c.possible);
         if (queued && made.length) into(grp(null), made);
-        const fs = (queued ? [...JOB, ...made] : c.made ? made : [method]).flatMap((n) => k.futures?.[n] ?? []);
+        const fs = (queued ? [...(inner ?? JOB), ...made] : c.made ? made : [method]).flatMap((n) => k.futures?.[n] ?? []);
         if (fs.length) into(grp('future'), fs, !c.possible);
       }
       // The code that has the object can queue it, when the trigger does not.
