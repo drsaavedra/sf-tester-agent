@@ -1533,6 +1533,7 @@ session was started again during the call. It is also `false` when the browser c
 no browser then, and `sf_end` only gives back what it recorded. The verdict is in the result in each case.
 
 On a positive scenario, `sf_scenario` `end` reads the last record of each check. A retry that passes removes a FAIL only when it is the same check.
+A weak pass does not remove a FAIL. To remove it, do the check again in a way that is not weak.
 Two records are the same check when all of these are the same:
 
 - The tool, the expected value and the target. The target of an `sf_measure` or an `sf_on_top` is the element, `lwcNth` included. The target of an

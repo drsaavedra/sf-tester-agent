@@ -90,6 +90,35 @@ test('a gone wait whose look the time limit cut short is weak, also inside any',
   }
 });
 
+test('a weak pass does not take away an earlier fail of the same check; a later pass that is not weak does', () => {
+  const failed = Object.assign(new Error('x'), { code: 'TIMEOUT', evidence: {} });
+  const gone = { text: 'Busy', gone: true };
+  const toast = { any: [{ toast: 'saved' }] };
+  const px = { tool: 'sf_measure', oracle: 'layout', target: { selector: '.a', path: 'elements.0.width' }, expected: 48 };
+  for (const [name, fail, weak, strong] of [
+    ['a gone wait cut short', checks.map('sf_wait', gone, undefined, failed), checks.map('sf_wait', gone, { cutShort: true }), checks.map('sf_wait', gone, {})],
+    ['met by an untyped error toast', checks.map('sf_wait', toast, undefined, failed), checks.map('sf_wait', toast, { matched: { index: 0, toast: 'saved', type: 'error' } }), checks.map('sf_wait', toast, { matched: { index: 0, toast: 'saved', type: 'success' } })],
+    ['an expect copied from a reading', { ...px, actual: 40, pass: false }, { ...px, actual: 48, pass: true, weak: true }, { ...px, actual: 48, pass: true }],
+  ]) {
+    assert.deepEqual([fail.pass, weak.pass, weak.weak, strong.pass, !!strong.weak], [false, true, true, true, false], `${name}: the records are what they say`);
+    const verdict = (...list) => checks.decide(list, 'positive', 'PASS');
+    assert.equal(verdict(fail, weak), 'FAIL', name);
+    assert.deepEqual(checks.latest([fail, weak]), [fail], `${name}: explain reads the fail`);
+    assert.equal(verdict(fail, weak, strong), 'PASS', `${name}: a pass that proves it stands`);
+    assert.equal(verdict(fail, strong, weak), 'PASS', `${name}: a weak pass after it changes nothing`);
+    assert.equal(verdict(weak), 'PASS', `${name}: a weak pass alone fails nothing`);
+    assert.equal(verdict(weak, fail), 'FAIL', `${name}: the fail came last`);
+  }
+});
+
+test('a weak pass on one copy of a component does not take away the fail of the wait that named none', () => {
+  const failed = Object.assign(new Error('x'), { code: 'TIMEOUT', evidence: {} });
+  const wait = (aim, out, err) => checks.map('sf_wait', { text: 'Busy', gone: true, lwcApiName: 'card', ...aim }, out, err);
+  const verdict = (out) => checks.decide([wait({}, undefined, failed), wait({ lwcNth: 2 }, out)], 'positive', 'PASS');
+  assert.equal(verdict({ cutShort: true }), 'FAIL');
+  assert.equal(verdict({}), 'PASS', 'control: a whole look on that copy');
+});
+
 test('a wait met only by an error toast, through a condition with no type, is weak', () => {
   const met = (any, matched) => { const { pass, weak, reason } = checks.map('sf_wait', { any }, { matched }); return { pass, weak, reason }; };
   const strong = { pass: true, weak: undefined, reason: undefined };

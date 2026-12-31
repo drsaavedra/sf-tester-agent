@@ -138,7 +138,7 @@ function finish(led, title, result, personas) {
   return { checks, verdict, ...(verdict !== result && { overruled: true }), ...(access.length && { access }), ...(accessWarning.length && { accessWarning }), ...(!led.kinds.has(title) && { unplanned: true }), ...(weak(result, checks) && { weak: true }) };
 }
 // A positive scenario (also one no plan named) fails when the last record of any check is a fail, so a retried wait that passed
-// stands; a negative keeps the tester's result, since an expected failure is its pass.
+// stands, unless that pass is weak; a negative keeps the tester's result, since an expected failure is its pass.
 function decide(checks, kind, result) {
   if (kind === 'negative') return result;
   return latest(checks).some((c) => c.pass === false) ? 'FAIL' : result;
@@ -146,11 +146,13 @@ function decide(checks, kind, result) {
 // The last record of each check, so a retry that passed replaces its earlier fail; the verdict and explain both read it.
 // A pass as another user, or of the page at another size, is another check and replaces nothing (2026-12-24).
 // A pass with a target also replaces the same check with none: only a wait has that, re-aimed with lwcNth.
+// A pass marked weak proves nothing, so it replaces no record, a fail least of all.
 const latest = (checks) => {
   const last = new Map();
   const key = (c, target) => JSON.stringify([c.tool, c.oracle, target, c.expected, c.user, c.viewport]);
   for (const c of checks) {
-    if (c.pass) last.delete(key(c));
+    if (c.pass && c.weak && last.has(key(c, c.target))) continue;
+    if (c.pass && !c.weak) last.delete(key(c));
     last.set(key(c, c.target), c);
   }
   return [...last.values()];
