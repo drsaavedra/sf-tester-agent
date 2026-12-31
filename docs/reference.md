@@ -1526,8 +1526,9 @@ no browser then, and `sf_end` only gives back what it recorded. The verdict is i
 On a positive scenario, `sf_scenario` `end` reads the last record of each check. A retry that passes removes a FAIL only when it is the same check.
 Two records are the same check when all of these are the same:
 
-- The tool, the expected value and the target. The target of an `sf_measure` or an `sf_on_top` is the element, `lwcNth` included. An `sf_wait` has no
-  target: a wait for the same condition in a different component is the same check.
+- The tool, the expected value and the target. The target of an `sf_measure` or an `sf_on_top` is the element, `lwcNth` included. The target of an
+  `sf_wait` is its `lwcNth`, when you give it: waits on two copies of a component are two checks. Without `lwcNth`, a wait has no target, and a wait for the
+  same condition in a different component is the same check.
 - The user, in `user`. An `sf_api` read with `as: "admin"` has the owner of the org alias as its user.
 - The page size, in `viewport`, when the check reads the page. An `sf_api` check and an `sf_assert_field` with `via: "api"` have no `viewport`.
 

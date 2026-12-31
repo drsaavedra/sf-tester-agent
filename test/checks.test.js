@@ -412,6 +412,15 @@ test('the check of each tool that reads the page is one per viewport, and a re-a
   }
 });
 
+test('a wait on one copy of a component does not clear a fail on another; one re-aimed without lwcNth does', () => {
+  const wait = (aim, err) => checks.map('sf_wait', { text: 'Saved', recordId: '001', lwcApiName: 'card', ...aim }, {}, err);
+  const failed = Object.assign(new Error('x'), { code: 'TIMEOUT', evidence: {} });
+  const verdict = (from, to) => checks.decide([wait(from, failed), wait(to)], 'positive', 'PASS');
+  assert.equal(verdict({ lwcNth: 1 }, { lwcNth: 2 }), 'FAIL');
+  assert.equal(verdict({ lwcNth: 1 }, { lwcNth: 1 }), 'PASS', 'control: a retry on the same copy');
+  assert.equal(verdict({}, { lwcApiName: 'panel' }), 'PASS', 'control: re-aimed at another component');
+});
+
 test('a check has the user from before its call and the page size from after it', { timeout: 30_000 }, async () => {
   const ledgers = new Map();
   const led = checks.ledger(ledgers, 's1');
