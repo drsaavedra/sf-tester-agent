@@ -1765,8 +1765,7 @@ async function visibleVerdicts(c, ctx, arms = false) {
 // The words of a component-not-placed ERROR, which sf_preflight reports as a setup step.
 const NOT_PLACED = 'is not placed on';
 
-// Whether the persona can open the check's app: refused says why not, session names the session-based sources a yes rests on.
-// Read from branch applicationVisibilities, else org TabSet rows via AppMenuItem, and Lightning Console User for a console app (branch app file, else org). ponytail: no profile file; TabSet over-predicts standard apps.
+// Whether the persona can open the check's app: refused says why not, session holds the needs (sourcesOf) of a yes.
 // One read per persona and app in a run; a failed read is not kept.
 function appAccess(c, ctx) {
   const seen = ctx.appAccess ?? (ctx.appAccess = new Map());
@@ -1774,6 +1773,8 @@ function appAccess(c, ctx) {
   if (!seen.has(key)) seen.set(key, readAppAccess(c, ctx).catch((e) => { seen.delete(key); throw e; }));
   return seen.get(key);
 }
+// Branch applicationVisibilities, else org TabSet rows; a console app also needs Lightning Console User.
+// ponytail: no profile file is read, and TabSet over-predicts standard apps.
 async function readAppAccess(c, ctx) {
   const { s, api, proj } = ctx;
   const rest = queryOf(s, api);
