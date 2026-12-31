@@ -260,7 +260,7 @@ test('sf_wait and sf_save say which passes prove less than they seem to', { time
   assert.match(said('sf_wait'), /Active is not found in Inactive, but Approved is found in Not Approved: read found, the text of the element that matched, or send exact\./);
   assert.match(said('sf_wait'), /coverUnchecked: true on a pass means that not every copy's cover was read in time/);
   assert.match(said('sf_wait'), /neverSeen: true on a gone pass means that no poll saw it showing/);
-  assert.match(said('sf_scenario'), /compared since start, with the neverSeen or coverUnchecked of an sf_wait\./);
+  assert.match(said('sf_scenario'), /compared since start, each with its user and viewport, with the neverSeen or coverUnchecked of an sf_wait\./);
   assert.match(said('sf_save'), /With no values in the result, nothing was compared with the record: read the field back/);
 });
 
