@@ -498,6 +498,15 @@ test('a component\'s own text is cut and hidden by the boxes around its slot, no
   assert.deepEqual(await read('<div style="position:relative"><span><slot></slot></span><input style="position:absolute;inset:0;background:transparent"></div>'), shown, 'a label under its own transparent input');
 });
 
+test('the copies of a closed details are read as it is drawn, by its first summary, no org', { timeout: 30_000 }, async (t) => {
+  const pg = await localPage(t);
+  await pg.setContent('<details><summary>One</summary><summary>Two</summary>Three</details>');
+  const text = () => pg.locator('details').evaluateAll(require('../src/lwc').whereabouts, true).then(([c]) => c.text);
+  assert.equal(await text(), 'One');
+  await pg.locator('details').evaluate((e) => { e.open = true; });
+  assert.equal(await text(), 'One Two Three', 'control');
+});
+
 // The browser hides the text by a slot of its own, which no style of the page shows.
 test('the own text of a closed details is hidden, and its summary is not, no org', { timeout: 30_000 }, async (t) => {
   const pg = await localPage(t);

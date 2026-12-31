@@ -1464,7 +1464,7 @@ Some codes have cases that their message in the table does not show:
 - `neverSeen` and `coverUnchecked` of an `sf_wait` are in the result, and in its check in `sf_scenario`. They do not change the verdict.
   With `exact`, `neverSeen` can also show when the last action removed a text that was only a part of its line.
 - Text with nothing drawn is not shown: a font size of 0, a place off the page that no scroll gets to, `content-visibility: hidden`, or a closed
-  `<details>`, which shows only its summary.
+  `<details>`, which shows only its first summary.
   `sf_wait` takes it as gone, also when only a part of the text is not drawn. `sf_assert_field` answers `FIELD_NOT_SHOWN` with `hidden: true`, also
   for a part of the value, but it reads a value that is cut off at the end of its box. An opacity of 0 and `slds-assistive-text` still count as shown.
 - `FIELD_NOT_SHOWN` from `sf_assert_field` with `shows`: the one field on the page with the label is a different field, for example `Contact.Rating` in a panel of

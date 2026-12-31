@@ -1915,6 +1915,10 @@ test('row text in a cell\'s shadow root finds its row, whole only, and again aft
   await refused('a bold part of a shadow cell');
   await page.setContent('<table><tr><td>SMOKE TEST 100</td><td>Ann<div style="display:none">SMOKE TEST 10</div></td><td><button>Cancel</button></td></tr></table>');
   await refused('a hidden hover card');
+  await page.setContent('<table><tr><td>Ann<details><summary>More</summary><p>SMOKE TEST 10</p></details></td><td><button>Cancel</button></td></tr></table>');
+  await refused('a text in a closed details');
+  await page.locator('details').evaluate((e) => { e.open = true; });
+  await act.click(page, { name: 'Cancel', row: 'SMOKE TEST 10', timeout: 1_000 }); // control
   // The row whose cells hold the text nowhere but in the shadow root: a part of it there is not the cell.
   const cell = async (shadow, light = '') => {
     await page.setContent(`<table><tr><td>Ann</td><td><x-part>${light}</x-part></td><td>60</td><td><button onclick="window.hit = 1">Cancel</button></td></tr></table>`);
@@ -3004,6 +3008,8 @@ test('waitFor does not take text with nothing drawn as shown, and takes it as go
     ['a closed details', '<details><summary>More</summary>Saved words</details>'],
     ['a closed details, in an element', '<details><summary>More</summary><p>Saved words</p></details>'],
     ['a second summary of a closed details', '<details><summary>More</summary><summary>Saved words</summary></details>'],
+    ['a second summary with no box', '<details><summary>More</summary><summary style="display:contents">Saved words</summary></details>'],
+    ['a closed details with no box', '<details style="display:contents"><summary>More</summary>Saved words</details>'],
     ['the fallback of a canvas', '<canvas width="100" height="50">Saved words</canvas>'],
     ['content-visibility: hidden', p('content-visibility:hidden;height:20px')],
     ['left of the page', p('position:absolute;left:-9999px')],
@@ -3027,6 +3033,7 @@ test('waitFor does not take text with nothing drawn as shown, and takes it as go
     ['an undrawn text beside all of it', '<div><i style="font-size:0">Saved</i> Saved words <i style="font-size:0">words</i></div>'],
     ['an open details', '<details open><summary>More</summary>Saved words</details>'],
     ['the summary of a closed details', '<details>More<summary>Saved <b>words</b></summary></details>'],
+    ['a summary with no box, of a closed details', '<details><summary style="display:contents">Saved <b>words</b></summary>More</details>'],
     ['a second copy at font size 0', '<div>Saved words <i style="font-size:0">Saved words</i></div>'],
     ['at the end of an element taller than the window', `<div>x${far}Saved words</div>`],
     ['above a page scrolled down', p('') + far, { before: () => window.scrollTo(0, 2000) }],

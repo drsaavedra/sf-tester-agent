@@ -26,7 +26,8 @@ const SHARED = `
     for (let c = tree.firstChild(); c; c = tree.nextSibling()) out.push(c);
     return out;
   };
-  const isShut = (n) => n.localName === 'details' && !n.open; // it shows only its summary
+  // A closed details shows only its first summary, so none of its other children.
+  const shuts = (n, child) => n?.localName === 'details' && !n.open && child !== below(n).find((c) => c.localName === 'summary');
   const turned = (t, css) => !css.writingMode.startsWith('horizontal')
     || chain(t).some((n) => n.nodeType === 1 && (getComputedStyle(n).rotate !== 'none' || /^matrix\\([^,]+, (?!0,)/.test(getComputedStyle(n).transform)));
   // The text under root as the page draws it, on a new line after a box of its own, a line end or a gap (parted).
@@ -78,7 +79,7 @@ const SHARED = `
       edges.push([n, own, 'start']);
       if (n.localName === 'input' && /^(submit|button)$/.test(n.type)) add(n, n.value, own);
       const slotted = n.localName === 'slot' ? n.assignedNodes() : [];
-      for (const c of slotted.length ? slotted : isShut(n) ? below(n).filter((c) => c.localName === 'summary') : below(n)) walk(c, own);
+      for (const c of slotted.length ? slotted : below(n)) if (!shuts(n, c)) walk(c, own);
       apart ||= line;
       edges.push([n, own, 'end']);
       at.set(n, [from, text.length]);
@@ -94,6 +95,7 @@ const SHARED = `
     if (css && css.display === 'none') return '';
     const slotted = n.localName === 'slot' ? n.assignedNodes() : [];
     const text = [...(slotted.length ? slotted : (n.shadowRoot || n).childNodes)].map((c) => {
+      if (css && shuts(n, c)) return '';
       if (!css || c.nodeType !== 3) return textOf(c, drawn);
       return css.visibility === 'visible' ? c.data.replace(css.whiteSpace.startsWith('pre') ? /[^\\S\\n]+/g : /\\s+/g, ' ') : '';
     }).join('');
