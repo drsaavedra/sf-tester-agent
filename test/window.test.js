@@ -157,19 +157,21 @@ test('a layout check in a window with its own size is one per size of that windo
   assert.deepEqual([verdict, checks.map((c) => c.viewport)], ['FAIL', [{ width: 500, height: 400 }, { width: 800, height: 400 }]]);
 });
 
-test('a wait in a window that sf_viewport resized does not clear its fail from before, also at the first page\'s size', { timeout: 60_000 }, async (t) => {
-  for (const [resized, verdict] of [[false, 'PASS'], [true, 'FAIL']]) {
+test('a wait in a window that sf_viewport resized does not clear its fail from before, at the first page\'s size or another', { timeout: 60_000 }, async (t) => {
+  // A resize also reaches the page under it, so only one with no height leaves the two at different sizes.
+  const first = { width: 640, height: 500 };
+  for (const [resized, verdict, viewport] of [[null, 'PASS', first], [first, 'FAIL', { ...first, popup: true }], [{ width: 700 }, 'FAIL', { width: 700, height: 400, popup: true }]]) {
     const call = await server(t);
-    await call('sf_viewport', { width: 640, height: 500 });
+    await call('sf_viewport', first);
     await call('sf_scenario', { plan: [{ title: 'Wait', kind: 'positive' }], start: 'Wait' });
     await call('sf_click', { name: 'Open sized' });
     assert.equal((await call('sf_wait', { text: 'Third', exact: true, timeoutMs: 300 })).code, 'TIMEOUT');
     await call('sf_click', { role: 'link', name: 'On to third' });
-    if (resized) await call('sf_viewport', { width: 640, height: 500 });
+    if (resized) await call('sf_viewport', resized);
     assert.equal((await call('sf_wait', { text: 'Third', exact: true, timeoutMs: 5_000 })).code, undefined);
     const ended = await call('sf_scenario', { end: 'Wait', result: 'PASS' });
     assert.equal(ended.verdict, verdict, JSON.stringify(ended.checks));
-    assert.deepEqual(ended.checks.at(-1).viewport, { width: 640, height: 500, ...(resized && { popup: true }) });
+    assert.deepEqual(ended.checks.at(-1).viewport, viewport);
   }
 });
 
