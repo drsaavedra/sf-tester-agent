@@ -12,8 +12,9 @@ const truth = (v) => (typeof v === 'boolean' ? v : UNKNOWN);
 // A 15 character Id in its 18 character form: each added character tells which of five characters are upper case.
 const id18 = (id) => (id.length === 18 ? id : id + id.match(/.{5}/g).map((five) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ012345'[[...five].reduce((n, ch, i) => n + (/[A-Z]/.test(ch) ? 2 ** i : 0), 0)]).join(''));
 // Two Ids in that form, for src/rule.js too; the four digits, as in src/nav.js idsIn, keep a pair of 15-letter words out.
+// Two texts that differ only in case stay as they are: two Ids of 15 characters, or one text code in two cases.
 const ID = /^(?=(?:\D*\d){4})[a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?$/;
-const comparable = (a, b) => (ID.test(a) && ID.test(b) ? [id18(String(a)), id18(String(b))] : [a, b]);
+const comparable = (a, b) => (ID.test(a) && ID.test(b) && String(a).toLowerCase() !== String(b).toLowerCase() ? [id18(String(a)), id18(String(b))] : [a, b]);
 
 // Equality: a blank against a number depends on the field's blank-as-zero setting, null against "" is not documented;
 // case-only differences are not measured; nor is a 15 against an 18 character Id of one record, which the docs do not give.

@@ -71,7 +71,9 @@ test('a 15 and an 18 character Id of one record are UNKNOWN in a filter and a fo
   assert.deepEqual(at('0015g00000AbCdEAAV', '0015g00000AbCdEAAV'), [true, false]);
   assert.deepEqual(at('0015g00000AbCdEAAV', '0015g00000AbCde'), [false, true], 'another record');
   assert.deepEqual(at('0015g00000AbCdE', '0015g00000AbCdEAAA'), [false, true], 'the last three characters are not of this Id');
-  assert.deepEqual(at('0015g00000AbCdE', '0015g00000AbCde'), [false, true], 'two 15 character Ids differ by case');
+  assert.deepEqual(at('0015g00000AbCdE', '0015g00000AbCdF'), [false, true], 'two Ids of 15 characters');
+  assert.deepEqual(at('0015g00000AbCdE', '0015g00000AbCde'), [UNKNOWN, UNKNOWN], 'two records, or one text code in two cases');
+  assert.deepEqual(at('ABC123456789DEF', 'abc123456789def'), [UNKNOWN, UNKNOWN], 'a text code');
   assert.deepEqual(at('0015g00000AbCdEAAV', '0015g00000abcdeaav'), [UNKNOWN, UNKNOWN], 'case rules of 18 characters are not measured');
   assert.deepEqual(at('Internationally', 'internationally'), [UNKNOWN, UNKNOWN], '15 letters are a word');
   assert.deepEqual(at('Open', 'Closed'), [false, true]);

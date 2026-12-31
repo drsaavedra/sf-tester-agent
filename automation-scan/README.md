@@ -172,7 +172,8 @@ These limits come from how the scan reads the metadata.
 - **XML comments.** The scan ignores a part of a metadata file that is in an XML comment.
 - **Record Ids.** A flow entry condition or a validation rule can compare the 15 character form and the 18 character
   form of one record Id. The Salesforce documentation does not say if they are equal, so the result is `UNKNOWN`. Two
-  different records are not equal.
+  values of 15 characters that differ only in case can be two records or one text code, so they are `UNKNOWN` too. Other
+  Ids of different records are not equal.
 - **Dispatchers.** A dispatcher that selects its handler at run time, for example with `Type.forName`, is a blind
   spot.
 - **The running user.** The scan does not know the running user. Criteria that read a global value such as

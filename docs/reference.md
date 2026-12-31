@@ -697,8 +697,8 @@ keep such a check in a check file.
   rows over-predict standard apps: on a scratch org they gave Standard User 4 standard Lightning apps that the user cannot
   open (measured 2026-12-02), so a check on a standard app can pass for a persona that cannot open it. Not read: a profile
   file on the branch, so a profile change to app visibility counts only after it is deployed.
-  Two record Ids are equal when they name one record, in the form of 15 or 18 characters. Two Ids of 15 characters that
-  differ only in case are two records. A value is read as an Id when it has 15 or 18 letters and digits, with 4 digits
+  Two record Ids are equal when they name one record, in the form of 15 or 18 characters. Two values of 15 characters that
+  differ only in case are `UNKNOWN`, because they can be two records or one text code. A value is read as an Id when it has 15 or 18 letters and digits, with 4 digits
   or more. This is not measured against the rendered page.
   `UNKNOWN` comes from a value the case does not give, an operator other than EQUAL, NE, GT, GE, LT, LE and CONTAINS, a
   comparison that differs only in case, two different texts that read as one number (`'01234'` and `1234`), text a field holds
