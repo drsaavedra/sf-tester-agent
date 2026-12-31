@@ -1552,6 +1552,10 @@ test('a write whose field or object the scan cannot read hides an earlier writer
     'Box.put(field, 1);',
   ]) assert.equal(run(body, { Box: 'public class Box { public static void put(String k, Object v) {} }' }), F, body);
   assert.equal(run('H.run();', { H: 'public class H { class In { public Map<Id, String> names { get; set; } } public static void run() { In w = new In(); w.names.put(field, 1); } }' }), F, 'a map property of an inner class');
+  // A field of a class of the project has the type that its class, or a base of it, declares.
+  const ctx = { Ctx: 'public class Ctx extends Root { public Map<Id, Integer> counts; public SObject row; public B__c b; public class In { public Map<Id, Integer> marks; } }', Root: 'public virtual class Root { public static Map<Id, Integer> totals { get; set; } public static SObject last; }' };
+  for (const [body, want] of [['Ctx c = new Ctx(); c.counts.put(id, 1);', F], ['Ctx c; c.totals.put(id, 1);', F], ['Ctx.In i; i.marks.put(id, 1);', F], ['Root.totals.put(id, 1);', F], ['Ctx c; c.b.put(name, 1);', F],
+    ['Ctx c; c.row.put(name, 1);', `hidden by ${T}`], ['Root.last.put(name, 1);', `hidden by ${T}`], ['Ctx c; c.other.put(id, 1);', `hidden by ${T}`]]) assert.equal(run(body, ctx), want, body);
   assert.equal(run('List<B__c> bs = [SELECT Id FROM B__c WHERE Owner.S__c = :x AND (Parent.S__c = 1)];'), F, 'a query filter is a read');
   const { triggerGraph } = require('../automation-scan/read');
   assert.deepEqual(triggerGraph('T', 'trigger T on A__c (before insert) { Map<Id, A__c> m; m.put(field, r); A__c[] l; l.put(field, r); }', null, new Map()).edges, [], 'a collection\'s put leaves no edge');

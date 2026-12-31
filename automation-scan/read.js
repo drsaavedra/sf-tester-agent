@@ -644,6 +644,11 @@ function withBases(k, bases) {
   return { code, parts, open };
 }
 
+// The declarations in stripped Apex: [, type, name, the "{" of a property].
+const declarations = (code) => [...code.matchAll(/\b([A-Za-z_][\w.]*(?:\s*<[^<>;(){}]*(?:<[^<>;(){}]*>[^<>;(){}]*)*>)?(?:\[\])?)\s+(\w+)\s*(?==|;|,|\)|:|(\{\s*(?:\w+\s+)?(?:get|set)\b))/g)].filter((m) => !SKIP.has(m[1]));
+// The types a class of the project, or a base of it, declares the lower-case name with.
+const typesIn = (c, name, classes) => [c, ...basesOf(c, classes)].flatMap((k) => (k.declared ??= declarations(codeOf(k))).filter((m) => m[2].toLowerCase() === name && !NOT_TYPES.test(m[1])).map((m) => m[1]));
+
 // What one piece of stripped Apex writes, DMLs and calls; classes maps a lower-case class name to { name, src }.
 // ponytail: regex, not a parser; a name keeps every type it has in the file, so a reused name gives `ambiguous` edges.
 // object: the trigger's object, which Trigger.new and Trigger.newMap hold in its handlers too.
@@ -658,8 +663,7 @@ function apexFacts(code, classes, own = null, object = null, part = null) {
   // Each lower-case name's whole declared types, a property's too.
   const raws = new Map();
   const mine = new Set();
-  for (const m of code.matchAll(/\b([A-Za-z_][\w.]*(?:\s*<[^<>;(){}]*(?:<[^<>;(){}]*>[^<>;(){}]*)*>)?(?:\[\])?)\s+(\w+)\s*(?==|;|,|\)|:|(\{\s*(?:\w+\s+)?(?:get|set)\b))/g)) {
-    if (SKIP.has(m[1])) continue;
+  for (const m of declarations(code)) {
     const n = m[2].toLowerCase();
     if (part && (m.index < part[0] || (m.index >= part[1] && mine.has(n)))) continue;
     if (part && m.index < part[1]) mine.add(n);
@@ -682,15 +686,21 @@ function apexFacts(code, classes, own = null, object = null, part = null) {
       subs = rest[0].subs;
       next = rest.slice(1);
     } else if (!first.name) { ts = [subs[0]?.match(/^\(\s*\(\s*([\w.]+(?:\s*<[^()]*>)?(?:\[\])?)\s*\)/)?.[1]]; subs = subs.slice(1); }
-    else ts = subs[0]?.[0] === '(' ? null : [...(raws.get(first.name.toLowerCase()) ?? [])];
+    else ts = subs[0]?.[0] === '(' ? null : [...(raws.get(first.name.toLowerCase()) ?? (classes.has(first.name.toLowerCase()) ? [first.name] : []))];
     const into = (xs) => { for (const x of xs) ts = x[0] === '[' ? ts?.map(elementOf) : null; };
     into(subs);
     for (const p of next) {
       const called = p.subs[0]?.[0] === '(';
       if (called && /^get$/i.test(p.name)) ts = ts?.map(elementOf);
       else if (called && /^values$/i.test(p.name)) ts = ts?.map((t) => elementOf(t) && `List<${elementOf(t)}>`);
-      // A field of a record or a class: only a collection this file declares by that name is taken for it.
-      else ts = called ? null : [...(raws.get(p.name.toLowerCase()) ?? [])].filter(isColl);
+      else if (called) ts = null;
+      else {
+        const name = p.name.toLowerCase();
+        const owners = ts?.map((t) => classes.get(t?.split('.')[0].toLowerCase())) ?? [];
+        const declared = owners.map((c) => (c ? typesIn(c, name, classes) : []));
+        // With no class of the project that declares the field, only a collection this file declares by that name is taken for it.
+        ts = declared.length && declared.every((x) => x.length) ? declared.flat() : [...(raws.get(name) ?? [])].filter(isColl);
+      }
       into(called ? p.subs.slice(1) : p.subs);
     }
     return ts?.length && ts.every(Boolean) ? ts.map((t) => t.replace(/^Schema\s*\.\s*/i, '')) : null;
@@ -770,7 +780,7 @@ function apexFacts(code, classes, own = null, object = null, part = null) {
   for (const m of code.matchAll(/(?<=[\w\])]\s*)\.\s*put\s*\(/gi)) {
     const rec = receiverAt(code, m.index);
     const root = rec.parts[0].name.toLowerCase();
-    if (!raws.has(root) && (classes.has(root) || inners.has(root) || (STANDARD.has(root) && root !== 'trigger'))) continue;
+    if (!raws.has(root) && ((classes.has(root) && !typesOf(rec)) || inners.has(root) || (STANDARD.has(root) && root !== 'trigger'))) continue;
     const arg = (topLevel(argsAt(code, m.index + m[0].length - 1))[0] ?? '').trim();
     // 'F', or the token Obj.F: its object must look like one, since Consts.F is a value the reader does not know.
     const token = arg.match(/^(?:Schema\s*\.\s*)?(\w+)\s*\.\s*(\w+)$/i);
