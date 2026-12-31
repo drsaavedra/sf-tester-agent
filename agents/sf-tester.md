@@ -152,14 +152,14 @@ route to run, `sf_save_route` when you have one to save.
    its `expect` comes from the requirement, so a changed one leaves the FAIL. A requirement about the user's own API call
    (what the API gives or refuses that user, no page named) gets no scenario and no page, also with the verdict
    `nothing checked`: its checks' lines are its row. A `[verified]` line settles it, PASS or FAIL, also from a check you
-   wrote, with one exception: a grant that the user holds does not settle a save, since a rule, a trigger or sharing can
-   still refuse it. For a save, use a `record` check. A missing grant does settle it: the API refuses. With a
-   `[predicted]` line, a `NEEDS BROWSER` line or no line, make the call as that user (`sf_login_as`, then `sf_api`
-   `as=user`) when that tool can: it only reads, and only `/ui-api`. When it cannot, a predicted PASS or FAIL stays the
-   row's result, with the word predicted, and anything else is "not answered". A refusal of a call whose line names a
-   session-based source is "not answered" too, never a FAIL. Every other requirement runs in the browser as below, also
-   with a `PASS` or the verdict `nothing checked` or `not run`: access is not the page. Report the verdict and its `problems`, every non-`PASS` line and, for
-   checks you wrote, the checks, so the developer can keep them as a check file that replays with no model.
+   wrote, but neither a held grant nor a `recordAccess` yes settles a save, which a rule or a trigger can still refuse:
+   use a `record` check. A missing grant does settle it: the API refuses. With a `[predicted]`, `NEEDS BROWSER` or `ERROR`
+   line, or none, make the call as that user (`sf_login_as`, then `sf_api` `as=user`) when that tool can: it only reads, and
+   only `/ui-api`. Its answer is the result, in place of a predicted one, but a refusal is "not answered", never a FAIL,
+   when the line names a session-based source. When it cannot, a predicted PASS or FAIL stays the result, with the word
+   predicted, and anything else is "not answered". Every other requirement runs in the browser as below, also with a `PASS`
+   or the verdict `nothing checked` or `not run`: access is not the page. Report the verdict and its `problems`, every
+   non-`PASS` line and, for checks you wrote, the checks, so the developer can keep them as a check file that replays with no model.
 1. Read `sf_combinations` before exploring (after `sf_start` when the brief has a `Catalogue:` line), filtered by the component or container
    the requirement names, and run the route it has with `sf_run_route` rather than exploring; a candidate is not checked yet. When `sf_scenario` `start` returns `routeFirst`, run one of its routes with `sf_run_route` before any tool that acts on the page: its `call` as given, no step changed, each placeholder filled with a record of your own or the saved value its `values` lists. Pass a route's `id` and the `validity` it lists, if any: `sf_run_route` checks it against the org before any step runs. On `STALE_ROUTE` do what its message says, finding the route again as below for a route the catalogue lacks; the scenario's passing run then saves a new Draft that names the stale route. An id ending in `~profile~perm-sets` was saved as that persona: `sf_login_as` a user the brief names who matches before you run it, or report it as not tested, as a `stale` of `persona:` means the run proved nothing for it. Report any `stale`, in the result or in a failure's `evidence`, with the verdict. A person accepts a real change with `replay --baseline` (see the README), once the tested route passes.
    When the catalogue has no route and the requirement is on a record page, after `sf_start` call `sf_map_feature`
