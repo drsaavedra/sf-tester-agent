@@ -60,6 +60,13 @@ test('a field red names no flow when a trigger after it writes in a form the sca
   assert.match(red('Integer i = 1;')[0], /^CAUSE Flow:F writes A__c\.S__c last on insert/, 'control');
   assert.match(red("Trigger.new[0].S__c = 'x';")[0], /^CAUSE ApexTrigger:Trig writes A__c\.S__c last on insert/);
   for (const body of ['Trigger.new[0].put(field, 1);', 'pkg.Handler.run(Trigger.new);']) assert.deepEqual(red(body), ['NO CAUSE: searched 1'], body);
+  // A handler whose base class writes the field, and one whose base only calls it.
+  fs.writeFileSync(path.join(dir, 'H.cls'), 'public class H extends Base { }');
+  const base = (body) => fs.writeFileSync(path.join(dir, 'Base.cls'), `public virtual class Base { public void run() { go(); } protected virtual void go() { ${body} } }`);
+  base("for (A__c r : (List<A__c>) Trigger.new) r.S__c = 'x';");
+  assert.match(red('new H().run();')[0], /^CAUSE ApexClass:H writes A__c\.S__c last on insert/);
+  base('');
+  assert.match(red('new H().run();')[0], /^CAUSE Flow:F writes A__c\.S__c last on insert/);
 });
 
 test('a field red names no flow whose only write of the field is on a scheduled path', (t) => {

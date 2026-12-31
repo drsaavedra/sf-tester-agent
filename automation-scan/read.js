@@ -284,7 +284,9 @@ function guards(code, classes, own) {
   const refs = new Map();
   const scopes = new Map();
   const lookup = (q, n) => {
-    const c = classes.get((q ?? own ?? '').toLowerCase());
+    const k = classes.get((q ?? own ?? '').toLowerCase());
+    // A plain name can be a static of a base class.
+    const c = k && !q ? [k, ...basesOf(k, classes)].find((x) => declsOf(x).has(n.toLowerCase())) : k;
     if (!c) return null;
     const decl = declsOf(c).get(n.toLowerCase());
     if (!decl) return null;
@@ -422,11 +424,59 @@ function methodsOf(code, own) {
   return { ranges, reach, futures, fut, inners };
 }
 
+// The class a class extends (not one its inner classes extend), and the project's classes above it, nearest first.
+const baseOf = (c) => codeOf(c).match(/^[^{]*\bclass\s+\w+\s+extends\s+([\w.]+)/i)?.[1];
+const basesOf = (c, classes) => { const up = []; for (let k = classes.get(baseOf(c)?.toLowerCase()); k && k !== c && !up.includes(k); k = classes.get(baseOf(k)?.toLowerCase())) up.push(k); return up; };
+// The parameter types of a method header, one spelling for each: what an override shares with the method it replaces.
+const signature = (header) => header.match(/\(([^()]*)\)\s*$/)[1].replace(/\bfinal\s+/gi, '').replace(/\s*([<>,[\]])\s*/g, '$1').trim().replace(/([>\]\s])\w+(?=,|$)/g, '$1').replace(/([\w.]+)\[\]/g, 'list<$1>').replace(/\s/g, '').toLowerCase();
+const called = (s) => [...s.matchAll(/(\w+)\s*\(/g)].map((m) => m[1].toLowerCase());
+// A class and its bases as one text: an overridden method gets a name only super.m( calls, a base's constructor the class's own.
+// ponytail: an inner class's own base is not read; a private base method that a lower class names again reads as both.
+function withBases(k, bases) {
+  const levels = [k, ...bases].map((c) => {
+    const code = codeOf(c);
+    const ranges = methodsOf(code, c.name).ranges.map((r) => { const h = code.slice(r.head, r.open); return { ...r, at: r.head + h.search(/\w+\s*\([^()]*\)\s*$/), sig: signature(h), override: /\boverride\b/i.test(h) }; });
+    return { name: c.name.toLowerCase(), code, ranges };
+  });
+  levels.forEach((l, j) => l.ranges.forEach((r) => {
+    const replaced = levels.slice(0, j).some((x) => x.ranges.some((o) => o.override && o.name === r.name && o.sig === r.sig));
+    r.as = j && r.name === l.name ? k.name : replaced ? `${r.name}__up${j}` : r.name;
+  }));
+  const named = (ls, n) => { const rs = ls.find((l) => l.ranges.some((r) => r.name === n))?.ranges.filter((r) => r.name === n); return rs && (rs.find((r) => r.as !== n) ?? rs[0]).as; };
+  const parts = [];
+  let code = '';
+  levels.forEach((l, i) => {
+    const edits = l.ranges.filter((r) => r.as !== r.name).map((r) => [r.at, r.name.length, r.as]);
+    // super.m( is the nearest method above; Base.m( is a method of this one text.
+    for (const m of l.code.matchAll(/(?<![\w.]|\bnew\s+)(\w+)\s*\.\s*(\w+)(?=\s*\()/g)) {
+      const [q, n] = [m[1].toLowerCase(), m[2].toLowerCase()];
+      const to = q === 'super' ? named(levels.slice(i + 1), n) : levels.slice(1).some((x) => x.name === q) && named(levels, n);
+      if (to) edits.push([m.index, m[0].length, `this.${to}`]);
+    }
+    // What a base implements (a job, AllowsCallouts), the class does.
+    if (!i) edits.push([l.code.indexOf('{'), 0, bases.map((b) => ` ${codeOf(b).match(/^[^{]*?(\bimplements\b[^{]*)/i)?.[1] ?? ''}`).join('')]);
+    let s = l.code;
+    for (const [at, n, to] of edits.sort((a, b) => b[0] - a[0])) s = s.slice(0, at) + to + s.slice(at + n);
+    s = s.slice(i ? s.indexOf('{') + 1 : 0, s.lastIndexOf('}'));
+    parts.push([code.length, code.length + s.length]);
+    code += `${s}\n`;
+  });
+  code += '}';
+  const own = parts[0][1];
+  const ranges = methodsOf(code, k.name).ranges.filter((r) => r.open >= own);
+  const loose = ranges.reduceRight((s, r) => s.slice(0, Math.max(own, r.head)) + s.slice(r.close), code);
+  const job = /^[^{]*\b(?:Queueable|Batchable|Schedulable)\b/i.test(code) ? ['execute', 'start', 'finish'] : [];
+  // The methods of the bases that can run when body calls the class: a helper that nothing calls writes nothing.
+  const live = (body) => { const ns = new Set([k.name.toLowerCase(), ...job, ...called(body), ...called(loose)]); for (const n of ns) for (const r of ranges) if (r.name === n) for (const x of called(code.slice(r.open, r.close))) ns.add(x); return ns; };
+  return { code, parts, live };
+}
+
 // What one piece of stripped Apex writes, DMLs and calls; classes maps a lower-case class name to { name, src }.
 // ponytail: regex, not a parser; a name keeps every type it has in the file, so a reused name gives `ambiguous` edges.
 // object: the trigger's object, which Trigger.new and Trigger.newMap hold in its handlers too.
 // unread: a write whose field or object the reader cannot name (null for either), so it may be of the field asked about.
-function apexFacts(code, classes, own = null, object = null) {
+// part: the [from, to] of one class in withBases' text. Only its facts count; a name it does not declare is its bases'.
+function apexFacts(code, classes, own = null, object = null, part = null) {
   const guardOf = guards(code, classes, own);
   const guard = (at) => { const g = guardOf(at); return g ? { guard: g.id, ...(g.once ? { once: g.once, setAt: g.setAt } : {}) } : {}; };
   const types = new Map();
@@ -434,9 +484,12 @@ function apexFacts(code, classes, own = null, object = null) {
   const decls = new Map();
   // Each lower-case name's whole declared types, a property's too.
   const raws = new Map();
+  const mine = new Set();
   for (const m of code.matchAll(/\b([A-Za-z_][\w.]*(?:\s*<[^<>;(){}]*(?:<[^<>;(){}]*>[^<>;(){}]*)*>)?(?:\[\])?)\s+(\w+)\s*(?==|;|,|\)|:|(\{\s*(?:\w+\s+)?(?:get|set)\b))/g)) {
     if (SKIP.has(m[1])) continue;
     const n = m[2].toLowerCase();
+    if (part && (m.index < part[0] || (m.index >= part[1] && mine.has(n)))) continue;
+    if (part && m.index < part[1]) mine.add(n);
     if (!NOT_TYPES.test(m[1])) (raws.get(n) ?? raws.set(n, new Set()).get(n)).add(m[1]);
     if (m[3]) continue;
     (decls.get(m[2]) ?? decls.set(m[2], []).get(m[2])).push(m.index);
@@ -624,6 +677,7 @@ function apexFacts(code, classes, own = null, object = null) {
   }
   // A class's write or DML belongs to the method it is in: a caller's entry carries only its method's closure.
   for (const x of [...writes, ...dml, ...unread]) { const r = methodAt(x.at); if (r) x.in = r.name; }
+  if (part) for (const xs of [writes, dml, unread]) xs.splice(0, xs.length, ...xs.filter((x) => x.at >= part[0] && x.at < part[1]));
   return { writes, dml, unread, limits, calls, outside, callout: CALLOUT.test(code), methods: ms?.reach, futures: ms?.futures };
 }
 
@@ -712,12 +766,23 @@ function triggerGraph(name, src, meta, classes, source) {
     const k = classes.get(c.cls.toLowerCase());
     const kc = codeOf(k);
     const h = apexFacts(kc, classes, k.name, object);
-    const cls = { id: to, type: 'ApexClass', queueable: /\bimplements\b[^{]*\b(?:Queueable|Database\s*\.\s*Batchable)\b/i.test(kc), source: k.source, confidence: 'inferred', limits: h.limits, methods: h.methods, futures: h.futures };
+    const bases = basesOf(k, classes);
+    const whole = bases.length ? (k.whole ??= withBases(k, bases)) : null;
+    // The bases' writes and DML are the class's. Their limits are not: most handlers share one base, which would blind them all.
+    if (whole) {
+      const live = whole.live(body);
+      const [low, ...up] = whole.parts.map((p) => apexFacts(whole.code, classes, k.name, object, p));
+      for (const f of ['writes', 'dml', 'unread']) h[f] = [...low[f], ...up.flatMap((b) => b[f]).filter((x) => !x.in || live.has(x.in))];
+      Object.assign(h, { methods: low.methods, futures: low.futures, callout: h.callout || h.writes.some((w) => w.afterCallout) });
+    }
+    const cls = { id: to, type: 'ApexClass', queueable: /\bimplements\b[^{]*\b(?:Queueable|Database\s*\.\s*Batchable)\b/i.test(whole?.code ?? kc), source: k.source, confidence: 'inferred', limits: h.limits, methods: h.methods, futures: h.futures };
     if (h.callout) Object.assign(cls, { blindSpot: true, blindSpotReason: 'callout: the response is not in the metadata' });
-    const deeper = [...new Set(h.calls.map((x) => x.cls).filter((x) => x !== k.name))];
+    // Base.m( is read with the class; new Base( is another object.
+    const read = (x) => x.method && !x.chained && bases.some((b) => b.name === x.cls);
+    const deeper = [...new Set(h.calls.filter((x) => !read(x)).map((x) => x.cls).filter((x) => x !== k.name))];
     if (deeper.length) cls.limits.push(`calls ${deeper.join(', ')}: not read (one level)`);
-    const base = kc.match(/\bclass\s+\w+\s+extends\s+([\w.]+)/i)?.[1];
-    const away = [...new Set([...h.outside.map((x) => x.cls), ...(base && !classes.has(base.toLowerCase()) && !STANDARD.has(base.split('.')[0].toLowerCase()) && !/exception$/i.test(base) ? [base] : [])])];
+    const alien = (b) => b && !classes.has(b.toLowerCase()) && !STANDARD.has(b.split('.')[0].toLowerCase()) && !/exception$/i.test(b);
+    const away = [...new Set([...h.outside.map((x) => x.cls), ...[kc.match(/\bclass\s+\w+\s+extends\s+([\w.]+)/i)?.[1], ...bases.map(baseOf)].filter(alien)])];
     if (away.length) cls.limits.push(`runs ${away.join(', ')}: not in the project, not read`);
     out.nodes.push(cls);
     for (const u of h.unread) hidden(to, u, u.in ? { in: u.in } : {});

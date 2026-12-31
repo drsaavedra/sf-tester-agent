@@ -1580,3 +1580,104 @@ test('a call to a class outside the project hides an earlier writer; standard Ap
   const zed = { Zed: "public class Zed { public static void run(List<A__c> rows) { for (A__c r : rows) r.S__c = 'z'; } }" };
   assert.equal(run('Zed.run(Trigger.new); Handler.run(Trigger.new);', zed), 'hidden by ApexClass:Handler', 'a class whose name sorts before the writer\'s');
 });
+
+// A trigger framework's base class: run() calls the virtual methods, and nothing in it writes a record.
+const FRAMEWORK = `public virtual class TriggerHandler {
+  private static Map<String, LoopCount> loops; private static Set<String> bypassed; private Boolean inTrigger;
+  static { loops = new Map<String, LoopCount>(); bypassed = new Set<String>(); }
+  public TriggerHandler() { this.setContext(); }
+  public virtual void run() {
+    if (!validateRun()) { return; }
+    addToLoopCount();
+    if (Trigger.isBefore) { this.beforeInsert(); } else { this.afterInsert(); }
+  }
+  public static void bypass(String name) { TriggerHandler.bypassed.add(name); }
+  private void setContext() { this.inTrigger = true; }
+  private void addToLoopCount() { String n = getName(); if (loops.containsKey(n) && loops.get(n).increment()) { throw new HandlerException('max'); } }
+  private Boolean validateRun() { return inTrigger && !bypassed.contains(getName()); }
+  private String getName() { return String.valueOf(this).substring(0, 3); }
+  protected virtual void beforeInsert() {}
+  protected virtual void afterInsert() {}
+  protected void stamp(List<A__c> rows) { for (A__c r : rows) r.S__c = 'base'; }
+  private class LoopCount { private Integer count; public Boolean increment() { this.count++; return count > 5; } }
+  public class HandlerException extends Exception {}
+}`;
+const H = 'ApexClass:H';
+const SETS = "for (A__c r : (List<A__c>) Trigger.new) r.S__c = 'x';";
+
+test('a write in a base class of the project is the write of the class that extends it', (t) => {
+  const run = afterFlow(t);
+  const base = (body) => `public virtual class Base { ${body} }`;
+  const go = `public void go() { ${SETS} }`;
+  const h = 'public class H extends Base { }';
+  assert.equal(run('new H().go();', { H: h, Base: base(go) }), H, 'one level');
+  assert.equal(run('H h = new H(); h.go();', { H: h, Base: base(go) }), H, 'through a variable');
+  assert.equal(run('new H().go();', { H: 'public class H extends Mid { }', Mid: 'public virtual class Mid extends Top { }', Top: go.replace(/^/, 'public virtual class Top { ') + ' }' }), H, 'two levels');
+  assert.equal(run('new H().go();', { H: 'public class H extends mid { }', Mid: `public virtual class Mid extends Top { ${go} }`, Top: 'public virtual class Top { }' }), H, 'the middle one');
+  assert.equal(run('H.start();', { H: 'public class H extends Base { public static void start() { new H().go(); } }', Base: base(go) }), H, 'from a method of the class');
+  assert.equal(run('new H().go();', { H: h, Base: base('public void go() { for (A__c r : rows) r.put(name, 1); }') }), `hidden by ${H}`, 'a write the reader cannot read');
+  assert.equal(run('new H().go();', { H: 'public class H extends Mid { }', Mid: 'public virtual class Mid extends pkg.Base { }' }), `hidden by ${H}`, 'the top one is outside the project');
+  assert.equal(run('new H().idle();', { H: h, Base: base(`${go} public void idle() { }`) }), F, 'a method of the base that nothing calls');
+  assert.equal(run('new H().go();', { H: h, Base: base("public void go() { for (A__c r : (List<A__c>) Trigger.new) r.Other__c = 'x'; }") }), F, 'another field');
+  assert.equal(run('new H().go();', { H: 'public class H extends Base { }', Base: 'public virtual class Base extends H { }' }), F, 'classes that extend each other end the search');
+});
+
+test('a base class\'s DML cascades, and its job and constructor run, for the class that extends it', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-base-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const run = (files) => {
+    for (const f of fs.readdirSync(dir)) fs.rmSync(path.join(dir, f));
+    for (const [n, s] of Object.entries({ 'H.cls': 'public class H extends Base { }', ...files })) fs.writeFileSync(path.join(dir, n), s);
+    return chain(read(dir), { object: 'A__c', event: 'insert', field: 'S__c' });
+  };
+  assert.equal(run({
+    'T.trigger': 'trigger T on A__c (after insert) { new H().go(); }', 'Base.cls': 'public virtual class Base { public void go() { B__c b = new B__c(); insert b; } }',
+    'Z.trigger': "trigger Z on B__c (after insert) { update new A__c(Id = x, S__c = 'z'); }",
+  }).lastWriter?.component, 'ApexTrigger:Z');
+  const callout = (go) => run({ 'T.trigger': 'trigger T on A__c (before insert) { new H().go(); }', 'Base.cls': `public virtual class Base { public void go() { ${go} ${SETS} } }` }).blindSpots.map((b) => b.component);
+  assert.deepEqual([callout('HttpRequest q = null;'), callout('')], [[H], []], 'a callout of the base before its write is a blind spot');
+  const job = `public virtual class Base implements Queueable { public Base() { ${SETS} } public void execute(QueueableContext c) { for (A__c r : [SELECT Id FROM A__c]) r.S__c = 2; } }`;
+  const stages = (body) => run({ 'T.trigger': `trigger T on A__c (before insert) { ${body} }`, 'Base.cls': job }).chain.filter((e) => e.component === H && e.writesField).map((e) => e.stage);
+  assert.deepEqual(stages('System.enqueueJob(new H());'), ['before-triggers', 'post-commit'], 'the constructor runs in the save, execute after it');
+  assert.deepEqual(stages('Helper.queue(new H());'), ['before-triggers', 'post-commit'], 'a job by what the base implements');
+});
+
+test('an overridden method of a base class writes only when super calls it', (t) => {
+  const run = afterFlow(t);
+  const Base = `public virtual class Base { public void run() { apply(Trigger.new); } protected virtual void apply(List<A__c> rows) { ${SETS} } }`;
+  const over = (body, params = 'A__c[] theRows') => `public class H extends Base { protected override void apply(${params}) { ${body} } }`;
+  assert.equal(run('new H().run();', { H: 'public class H extends Base { }', Base }), H, 'control: not overridden');
+  assert.equal(run('new H().run();', { H: over('Integer i = 1;'), Base }), F, 'overridden');
+  assert.equal(run('new H().run();', { H: over('super.apply(theRows);'), Base }), H, 'super runs it');
+  assert.equal(run('new H().run();', { H: over('Integer i = 1;', 'A__c row'), Base }), H, 'an override of another signature leaves it');
+  assert.equal(run('new H().run();', { H: 'public class H extends Mid { protected override void apply(List<A__c> r) { super.apply(r); } }', Mid: 'public virtual class Mid extends Base { protected virtual override void apply(List<A__c> r) { Integer i = 1; } }', Base }), F, 'super is the nearest one');
+  assert.equal(run('new H().run();', { H: 'public class H extends Mid { protected override void apply(List<A__c> r) { super.apply(r); } }', Mid: 'public virtual class Mid extends Base { protected virtual override void apply(List<A__c> r) { super.apply(r); } }', Base }), H, 'and its own super');
+});
+
+test('a handler of a framework base class that writes nothing, or another field, keeps the sure cause', (t) => {
+  const run = afterFlow(t);
+  const h = (body) => ({ H: `public class H extends TriggerHandler { ${body} }`, TriggerHandler: FRAMEWORK });
+  assert.equal(run('new H().run();', h('public override void beforeInsert() { Integer i = 1; }')), F, 'writes nothing');
+  assert.equal(run('new H().run();', h("public override void beforeInsert() { for (A__c r : (List<A__c>) Trigger.new) r.Other__c = 'x'; }")), F, 'another field');
+  assert.equal(run('new H().run();', h(`public override void beforeInsert() { ${SETS} }`)), H, 'control: the field');
+  assert.equal(run('new H().run();', h('public override void beforeInsert() { stamp(Trigger.new); }')), H, 'control: a helper of the base that it calls');
+  assert.equal(run('new H().run();', h("public override void beforeInsert() { TriggerHandler.bypass('Other'); }")), F, 'a static of the base that writes nothing');
+  assert.equal(run('new H().run();', h('public override void beforeInsert() { new TriggerHandler().run(); }')), `hidden by ${H}`, 'control: another object of the base');
+  // What the base itself cannot show is no limit of each handler.
+  const logs = { ...h('public override void beforeInsert() { Integer i = 1; }'), Log: 'public class Log { public static void add() { } }' };
+  assert.equal(run('new H().run();', { ...logs, TriggerHandler: FRAMEWORK.replace('addToLoopCount();', 'Log.add();') }), F, 'the base calls another class');
+});
+
+test('a base class and the class that extends it keep their own names, guards and callouts', (t) => {
+  const run = afterFlow(t);
+  // The base's r is an A__c, the class's a B__c: only the class's write runs, on a B__c.
+  const Base = "public virtual class Base { protected List<A__c> rows; public static Boolean done = false; public void run() { go(); } protected virtual void go() { } protected void other() { A__c r = null; r.Name = 'x'; } }";
+  const h = (body) => ({ H: `public class H extends Base { protected override void go() { ${body} } }`, Base });
+  assert.equal(run('new H().run();', h("B__c r = null; r.S__c = 'x';")), F, 'a name of both');
+  assert.equal(run('new H().run();', h("rows[0].S__c = 'x';")), H, 'a field of the base has its type');
+  assert.equal(run('new H().run();', h("if (!done) { done = true; rows[0].S__c = 'x'; }")), 'hidden by ApexClass:Base', 'a static guard of the base');
+  assert.equal(run('new H().run();', { ...h("rows[0].S__c = 'x';"), Base: Base.replace('go(); }', 'HttpRequest q = null; go(); }') }), `hidden by ${H}`, 'a callout of the base before the call');
+  const st = 'public static void set(List<A__c> rs) { for (A__c r : rs) r.S__c = 1; }';
+  assert.equal(run('H.start();', { H: 'public class H extends Base { public static void start() { again(); } static void again() { } }', Base: `public virtual class Base { ${st} }` }), F, 'a static of the base that nothing calls');
+  assert.equal(run('H.start();', { H: 'public class H extends Mid { public static void start() { go(); } }', Mid: 'public virtual class Mid extends Base { protected static void go() { Base.set(Trigger.new); } }', Base: `public virtual class Base { ${st} }` }), H, 'a static called by the name of its class');
+});

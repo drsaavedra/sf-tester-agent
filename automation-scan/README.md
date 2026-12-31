@@ -154,9 +154,13 @@ These limits come from how the scan reads the metadata.
 - **Classes outside the project.** A call to a class that is not in the project, or a handler that extends one, is a
   blind spot. The scan knows the classes of Apex itself from a list in `read.js`. A name that is not in the list reads
   as a class outside the project, so the scan then names fewer writers.
-- **Base classes in the project.** The scan does not read the writes of a class in the project that a handler extends.
-  It also does not read a call to a method of an inner class (`Outer.Inner.run()`). These two give no blind spot, so the
-  scan can name an earlier writer as sure.
+- **Base classes in the project.** The scan reads the writes and the DML of a class in the project that a handler
+  extends, on all levels. It gives them to the handler.
+  - It reads a base method only when the trigger, the handler or a base method calls it.
+  - When the handler overrides a base method, the scan reads the base method only if `super` calls it.
+  - The scan does not read a class that a base class calls, and does not read the base class of an inner class. A DML
+    in a base class on a variable that the scan cannot type is also not read. These three give no blind spot, so the
+    scan can name an earlier writer as sure.
 - **XML comments.** The scan ignores a part of a metadata file that is in an XML comment.
 - **Record Ids.** A flow entry condition or a validation rule can compare the 15 character form and the 18 character
   form of one record Id. The Salesforce documentation does not say if they are equal, so the result is `UNKNOWN`. Two
