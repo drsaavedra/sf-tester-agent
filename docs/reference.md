@@ -1291,7 +1291,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `APP_NOT_OPENED` | 2 | `session.js` | {name} did not open in {...} s: the page shows app {...} at {...} |
 | `APP_UNAVAILABLE` | 1 | `session.js` | {name} is not a Lightning app this user can open |
 | `AUTH_UNREADABLE` | 1 | `session.js` | {alias} has auth, but it could not be read (keychain or file access); try sf org display -o {alias} |
-| `BAD_ARGS` | 76 | `access.js`, `act.js`, `checks.js`, `combinations.js`, `drag.js`, `form.js`, `go.js`, `improvements.js`, `layer.js`, `list.js`, `lwc.js`, `nav.js`, `navmap.js`, `replay.js`, `server.js`, `watch.js` | give a name ("" for an unnamed icon button), a text, or a row for a role alone |
+| `BAD_ARGS` | 77 | `access.js`, `act.js`, `checks.js`, `combinations.js`, `drag.js`, `form.js`, `go.js`, `improvements.js`, `layer.js`, `list.js`, `lwc.js`, `nav.js`, `navmap.js`, `replay.js`, `server.js`, `watch.js` | give a name ("" for an unnamed icon button), a text, or a row for a role alone |
 | `BUDGET_SPENT` | 1 | `server.js` | this session used its budget of {led.budget} tool calls: end an open scenario with a reason that starts "not tested:", then call sf_end |
 | `CANCELLED` | 2 | `server.js` | the caller cancelled sf_start, so {id} was closed |
 | `CLICK_MISSED` | 2 | `act.js` | "{...}" took the press, but the release did not reach it, so no click did: {why} |
@@ -1385,7 +1385,8 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `TARGET_COVERED` | 1 | `act.js` | {...} is covered by {over}, so the mouse does not reach it: close or wait out what covers it, or, for a `selector`, none of the points tried on it shows, so what covers it takes the mouse of a user too |
 | `TARGET_MOVED` | 1 | `act.js` | "{...}" moved during the click ({...} px {...}), so the release missed it and no click reached it: a layout shift, such as a validation line opening or closing when the click took focus from a field |
 | `TEXT_COVERED` | 1 | `act.js` | "{c.text}" is on the page but covered by {...} |
-| `TIMEOUT` | 9 | `act.js`, `action.js`, `form.js` | "{text}" did not {...} within {timeout} ms |
+| `TEXT_LEFT` | 1 | `act.js` | "{text}" showed, but left after {ms} ms: with stays it must show for {STAYS_MS} ms |
+| `TIMEOUT` | 10 | `act.js`, `action.js`, `form.js` | "{text}" did not {...} within {timeout} ms |
 | `TOO_MANY_SESSIONS` | 1 | `server.js` | {MAX_SESSIONS} sessions are open ({...}); sf_end one, or raise SF_TESTER_MAX_SESSIONS |
 | `UNEXPECTED` | 1 | `form.js` | {field.label}: {e.message} |
 | `UNREAD` | 1 | `form.js` | no user id or no Subject to find the new Task by |
@@ -1445,7 +1446,7 @@ Some codes have cases that their message in the table does not show:
 - `sf_fill` in a text box presses Shift after it puts the text in, because some forms read a box only when a key comes. An example is a Chatter poll.
   Shift types nothing. The tool then stays in the box, but it leaves a Lightning date, time or number box. Some forms read a box only when the user leaves it.
   An example is the Filter Logic box of a list view, which shows no Save before that. Use `sf_press` with `Tab` there.
-- `BAD_ARGS` from `sf_wait`: a `text` or a `toast` that is empty, a `type` with no `toast`, or an `exact` with a `toast`. With `any`, put `gone` and
+- `BAD_ARGS` from `sf_wait`: a `text` or a `toast` that is empty, a `type` with no `toast`, an `exact` with a `toast`, or a `stays` with `gone` or `any`. With `any`, put `gone` and
   `exact` in each condition. A route is refused before its first step.
 - `TIMEOUT` from `sf_wait`: no text on the page agrees with `text`. The rules of the match are these:
   - The text matches whole words, in any letter case. "Active" is not found in "Inactive" or "Not_Active". The same rule applies with `gone`.
@@ -1461,8 +1462,15 @@ Some codes have cases that their message in the table does not show:
   - With `exact`, the text is the whole text of one element, in the letter case that the page shows: a CSS `text-transform` counts. A component that draws more text round its own text does not match.
   - The text of a toast also matches in a longer word.
 - `found` in an `sf_wait` result is the text of the element that matched, cut to about 200 characters. It is the first copy that shows. The check in `sf_scenario` keeps it.
-- `neverSeen` and `coverUnchecked` of an `sf_wait` are in the result, and in its check in `sf_scenario`. They do not change the verdict.
-  With `exact`, `neverSeen` can also show when the last action removed a text that was only a part of its line.
+- `TEXT_LEFT` from `sf_wait` with `stays`: the text showed, but in the next 3 s it left or something covered it. `afterMs` tells how long it showed, and
+  `coveredBy` names the cover. The check in `sf_scenario` keeps both. The 3 s are not a part of `timeoutMs`. If the page does not answer
+  during the 3 s, the code is `TIMEOUT`.
+- A `gone` for a text that was not there takes 3 s, also in a replay. With `any`, a different condition can win before that.
+- `neverSeen`, `neverSeenSince`, `coverUnchecked` and `inBox` of an `sf_wait` are in the result, and in its check in `sf_scenario`. They do not
+  change the verdict, so read them before you trust a PASS.
+- `neverSeen` knows only the page text just before each action, the text that a wait saw, and the toasts. Thus it can also show for a text that you
+  saw only in `sf_page_snapshot`, `sf_lwc_read` or `sf_screenshot`. With `exact`, it can also show for a text that the session read only as a part of
+  its line. The session keeps 2,000,000 characters. After it drops older text, `neverSeenSince` replaces `neverSeen`.
 - Text with nothing drawn is not shown: a font size of 0, a place off the page that no scroll gets to, `content-visibility: hidden`, or a closed
   `<details>`, which shows only its first summary.
   `sf_wait` takes it as gone, also when only a part of the text is not drawn. `sf_assert_field` answers `FIELD_NOT_SHOWN` with `hidden: true`, also
@@ -1522,7 +1530,7 @@ Some codes have cases that their message in the table does not show:
 - `NEGATIVE`: a negative scenario saves no route, because its step that fails on purpose is never captured.
 - `NO_CHECK`: no check ran in the scenario, none ran after its page opened, or each one is weak. A check is weak when its `expect` copies
   a reading of the same run. An `sf_wait` with `any` is weak when only an error toast met it and the condition names no `type`. The
-  types are `success`, `error`, `warning` and `info`.
+  types are `success`, `error`, `warning` and `info`. An `sf_wait` with `gone` is weak when it has `cutShort: true`: `timeoutMs` ended before the 3 s.
 - `NO_ENTRY`: the route does not open its own page, so it cannot replay alone. With a `message`, `sf_go` with `to: "back"` went to a page, or closed a window, that no step of the scenario opened.
 - Any code from the table, when saving threw it, such as `NO_CATALOGUE` or `DUPLICATE_ID`.
 
