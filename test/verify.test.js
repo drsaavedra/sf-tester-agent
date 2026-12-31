@@ -1583,8 +1583,8 @@ test('pageRequired fails a field the persona cannot read, from the profile set, 
 
 // Why a yes of the persona + SfUi_Probe that only this session-based set gives is the page's; miss: what a Login As session may show.
 const onlySession = (can, miss) => `session-based source: valid only in the session that activates it: Standard Platform User + SfUi_Probe ${can} only in a session that activates SfUi_Probe; sf_login_as runs no login flow, so its session may not activate SfUi_Probe: ${miss} there is not a FAIL`;
-// A componentVisible answer that a session can change: the line names each session-based set, and says nothing of what is enough.
-const inWhich = (sets) => `the answer depends on ${sets.length > 1 ? `which of ${sets.join(', ')} the session activates` : `whether the session activates ${sets[0]}`}`;
+// A componentVisible answer that a session can change: the line names the session-based sets that can, and says nothing of what is enough.
+const inWhich = (sets) => `the answer can depend on ${sets.length > 1 ? `which of ${sets.join(', ')} the session activates` : `whether the session activates ${sets[0]}`}`;
 const visibleBy = (sets, says, miss) => `has ${says}, and ${inWhich(sets)}; sf_login_as runs no login flow, so its session may not activate ${sets.join(', ')}: ${miss} there is not a FAIL`;
 const NAMED = { profile: 'Standard Platform User', permissionSets: ['SfUi_Probe'] };
 const onlyProbe = (says, miss) => `session-based source: Standard Platform User + SfUi_Probe ${visibleBy(['SfUi_Probe'], says, miss)}`;
@@ -5352,25 +5352,34 @@ test('componentVisible: with several session-based sources, an answer that some 
   assert.deepEqual((await go1('1 AND 2 AND 3', false, { objectReadable: false })).slice(0, 2).map((l) => l.slice(0, 11)), ['PASS v high', 'PASS v low ']);
 });
 
-test('componentVisible: the answer of many session-based sources is quick, and its line does not say which are enough', { timeout: 30_000 }, async (t) => {
+test('componentVisible: every combination of up to 10 session-based sources is tried, and above that a PASS is handed off unasked', { timeout: 30_000 }, async (t) => {
   // One custom permission for each set, which the rule wants held, or not held for the sets in not; filter joins criteria 2 on, criterion 1 is the level.
-  const named = async (sets, filter, { not = [], visible = true } = {}) => {
+  const named = async (sets, filter, { not = [], visible = true, names = sets, given = {}, low = /^PASS v hidden / } = {}) => {
     const one = GATED.match(/<criteria>(?:(?!<\/criteria>)[\s\S])*SfUi_See_More[\s\S]*?<\/criteria>/)[0];
-    const p = PROBE_GATED(t, { persona: { ...NAMED, permissionSets: sets }, cases: [{ ...vis('v').cases[0], expect: { visible } }, vis('v').cases[1], ...(visible ? [] : [{ name: 'given', record: HIGH, customPermissions: Object.fromEntries(sets.map((n) => [`${n}_Perm`, !not.includes(n)])), expect: { visible: true } }])] }, GATED.replace(one, sets.map((n) => one.replace('SfUi_See_More', `${n}_Perm`).replace('>true<', `>${!not.includes(n)}<`)).join('')).replace('1 AND 2</booleanFilter>', `1 AND (${filter})</booleanFilter>`));
+    const p = PROBE_GATED(t, { persona: { ...NAMED, permissionSets: sets }, cases: [{ ...vis('v').cases[0], customPermissions: given, expect: { visible } }, vis('v').cases[1], ...(visible ? [] : [{ name: 'given', record: HIGH, customPermissions: Object.fromEntries(sets.map((n) => [`${n}_Perm`, !not.includes(n)])), expect: { visible: true } }])] }, GATED.replace(one, sets.map((n) => one.replace('SfUi_See_More', `${n}_Perm`).replace('>true<', `>${!not.includes(n)}<`)).join('')).replace('1 AND 2</booleanFilter>', `1 AND (${filter})</booleanFilter>`));
     for (const n of sets) put(p, `permissionsets/${n}.permissionset-meta.xml`, SET_CP(`${n}_Perm`).replace('</PermissionSet>', '<hasActivationRequired>true</hasActivationRequired></PermissionSet>'));
     const { out } = await gov(p, org({ grantedBy: [] }));
-    assert.ok(out[0].includes(visibleBy(sets, ...(visible ? ['c:sfUiMore shown', 'hidden'] : ['c:sfUiMore hidden', 'shown']))), out[0]);
-    assert.match(out[1], /^PASS v hidden /, 'the record hides it in any session');
+    assert.ok(out[0].includes(visibleBy(names, ...(visible ? ['c:sfUiMore shown', 'hidden'] : ['c:sfUiMore hidden', 'shown']))), out[0]);
+    assert.match(out[1], low, 'the record hides it in any session');
   };
   await named(['A', 'B', 'C'], '2 OR (3 AND 4)');
   await named(['A', 'B', 'C', 'D'], '(2 AND 3) OR (4 AND 5)');
-  // Only one source alone changes this one, and only all but one that one.
+  // Only one source alone changes this one, only all but one the next, and only a pair of four the last.
   await named(['A', 'B', 'C'], '2 AND 3 AND 4', { not: ['B', 'C'], visible: false });
   await named(['A', 'B', 'C'], '2 OR 3 OR 4', { not: ['B', 'C'] });
-  const many = Array.from({ length: 16 }, (_, i) => `S${i}`);
-  const start = Date.now();
-  await named(many, many.map((_, i) => i + 2).join(' OR '));
-  assert.ok(Date.now() - start < 3000, `${Date.now() - start} ms`);
+  await named(['A', 'B', 'C', 'D'], '2 AND 3 AND 4 AND 5', { not: ['C', 'D'], visible: false });
+  // The case gives B's permission itself, so B changes nothing and is not named.
+  await named(['A', 'B'], '2 AND 3', { given: { B_Perm: true }, names: ['A'] });
+  const evaluate = t.mock.method(require('../src/rule'), 'evaluate');
+  const calls = async (n, more) => {
+    const sets = Array.from({ length: n }, (_, i) => `S${i}`);
+    const before = evaluate.mock.callCount();
+    await named(sets, sets.map((_, i) => i + 2).join(' OR '), more);
+    return evaluate.mock.callCount() - before;
+  };
+  // Two cases, each with the rule of the component and of its tab.
+  assert.equal(await calls(10), 2 * 2 * 1024);
+  assert.equal(await calls(11, { low: /^NEEDS BROWSER v hidden .*: shown there is not a FAIL \(/ }), 2 * 2);
 });
 
 test('matrix: a cell or a gate that rests on a session-based set names it', { timeout: 30_000 }, async (t) => {

@@ -760,11 +760,12 @@ keep such a check in a check file.
   open (measured 2026-12-02), so a check on a standard app can pass for a persona that cannot open it. Not read: a profile
   file on the branch, so a profile change to app visibility counts only after it is deployed.
   A session-based set or group can give the object read, a field read, a permission that a rule names, the access to the
-  app or Lightning Console User. The check then evaluates each case again: with none of these sets and groups, with each
-  one alone, and with all but each one. A PASS is NEEDS BROWSER when one of these answers is different. This applies to a
-  component that shows and to a component that does not show. The line names all these sets and groups. It does not say
-  which of them are sufficient. A FAIL stays a FAIL. An `UNKNOWN` line names them too, and says what a session without
-  them can show.
+  app or Lightning Console User. The check then evaluates each case for each combination of these sets and groups. A PASS
+  is NEEDS BROWSER when one of these answers is different. This applies to a component that shows and to a component that
+  does not show. The line names the sets and groups that can change the answer. It does not say which of them are
+  sufficient. With more than 10 of these sets and groups, the check does not try the combinations: each PASS is NEEDS
+  BROWSER, and the line names them all. A FAIL stays a FAIL. An `UNKNOWN` line names them too, and says what a session
+  without them can show.
   Two record Ids are equal when they name one record, in the form of 15 or 18 characters. Two values of 15 characters that
   differ only in case are `UNKNOWN`, because they can be two records or one text code. A value is read as an Id when it has 15 or 18 letters and digits, with 4 digits
   or more. This is not measured against the rendered page.
@@ -786,7 +787,7 @@ keep such a check in a check file.
   namespace name a local bundle. The change selects the check and covers the bundle unless the bundle imports Apex, which
   stays `UNCOVERED` until a `classAccess` check covers it.
 - **`verify --matrix`** prints who sees each component the `componentVisible` checks name, grouped by app, record type, page
-  and target: every persona of a group's checks against every record state (a second state with a taken name is numbered, `high (2)`), as shown, hidden or UNKNOWN, whatever each check expects. When a session-based set or group can change a shown or hidden answer, the cell adds `(the answer depends on whether the session activates <set>)`, or `which of <set>, <set> the session activates` for more than one. A persona the org cannot read, or one that cannot open
+  and target: every persona of a group's checks against every record state (a second state with a taken name is numbered, `high (2)`), as shown, hidden or UNKNOWN, whatever each check expects. When a session-based set or group can change a shown or hidden answer, the cell adds `(the answer can depend on whether the session activates <set>)`, or `which of <set>, <set> the session activates` for more than one. A persona the org cannot read, or one that cannot open
   the app, is an ERROR line, and the matrix goes on but fails. When the component is an LWC on the branch and is named by its componentName, its
   `@salesforce/customPermission` gates are added per persona if a getter or field is exactly the import (or its negation) read by
   `lwc:if` or `if:true`; blocks that read the permission both ways get a line each. A getter that mixes other values, a method or

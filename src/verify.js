@@ -1353,8 +1353,8 @@ const sourcesOf = (needs) => needs.filter((n, i) => !needs.some((m, j) => j !== 
   .map((n, i, all) => (all.length > 1 && n.length > 1 ? `(${n.join(' or ')})` : n.join(' or '))).join(' and ');
 // Why an expected yes that only session-based sources give is handed off; can: what the persona can do there.
 const onlyInSession = (c, can, needs, miss) => `session-based source: valid only in the session that activates it: ${whoOf(c)} ${can} only in a session that activates ${sourcesOf(needs)}; ${noFlow(sourcesOf(needs), miss)}`;
-// The same for a visibility rule, where no source has to be enough or needed on its own: it names them all.
-const dependsOn = (sources) => `the answer depends on ${sources.length > 1 ? `which of ${sources.join(', ')} the session activates` : `whether the session activates ${sources[0]}`}`;
+// The same for a visibility rule, where no source has to be enough or needed on its own.
+const dependsOn = (sources) => `the answer can depend on ${sources.length > 1 ? `which of ${sources.join(', ')} the session activates` : `whether the session activates ${sources[0]}`}`;
 // The session-based sources a held grant rests on, or none; other() reads a grant that implies it, asked only for a session-based yes.
 const restsOn = async (got, other) => (got.session ? (await decide(() => got, other)).session : undefined);
 // The sets that would grant what a persona lacks: branch set files, else up to five custom-first org sets from `from` (an
@@ -1756,16 +1756,19 @@ async function visibleVerdicts(c, ctx, arms = false) {
     return groups.map((g) => g.map((r) => rule.evaluate(r.rule, { ...state, unreadable: CALIBRATED.includes(ruleKind(c, r)) ? 'null' : 'unknown' })).reduce(rule.and, true)).reduce(rule.or);
   };
   const sources = [...new Set([access.rests.object, ...Object.values(access.rests.fields), ...perms.flat().map(([, h]) => h.session), ...(app.session ?? [])].flatMap((x) => x ?? []))];
-  // Each case is asked again with none of the sources, with each one alone and with all but each one.
-  const losses = [sources, ...sources.flatMap((n) => [[n], sources.filter((x) => x !== n)])];
+  // A case is asked once for each combination of the sources it may lack, a bit each: none, so got, first.
+  // ponytail: above 10 sources only that first one is asked, and the case is handed off with all of them named.
   const row = (k) => {
-    const got = answer(k);
-    const others = losses.map((lost) => answer(k, lost)).filter((a) => a !== got);
-    // miss: what the component then is, or empty when no answer differs; an UNKNOWN beside a yes or no can be its opposite.
-    return { k, got, miss: [...new Set(others.map((a) => ((a === rule.UNKNOWN ? !got : a) ? 'shown' : 'hidden')))].join(' or ') };
+    const few = sources.length <= 10;
+    const answers = Array.from({ length: few ? 2 ** sources.length : 1 }, (_, lost) => answer(k, sources.filter((n, i) => lost & (1 << i))));
+    const got = answers[0];
+    // miss: what the component is in another session, or empty when no answer differs; an UNKNOWN beside a yes or no can be its opposite.
+    const others = few ? answers.filter((a) => a !== got) : got === rule.UNKNOWN ? [true, false] : [!got];
+    return { k, got, sources: few ? sources.filter((n, i) => answers.some((a, lost) => a !== answers[lost | (1 << i)])) : sources,
+      miss: [...new Set(others.map((a) => ((a === rule.UNKNOWN ? !got : a) ? 'shown' : 'hidden')))].join(' or ') };
   };
   const from = `${landed}${xml ? 'branch file' : 'org'}; ${placed || (rules.length ? says(rules) : 'no rule')}${noRead ? `; persona ${noRead}` : ''}${lwc ? `; lwc gates: ${lwc}` : ''}`;
-  return { from, refused: app.refused, sources, rows: c.cases.map(row) };
+  return { from, refused: app.refused, rows: c.cases.map(row) };
 }
 
 // The words of a component-not-placed ERROR, which sf_preflight reports as a setup step.
@@ -1817,10 +1820,10 @@ async function readAppAccess(c, ctx) {
 const EVALUATED = 'its evaluator matched the rendered page at the tested release (checked 270, matched 270)';
 const shownAs = (c) => (c.action ? `${c.action} on ${c.component}` : target(c));
 async function visibleCheck(c, ctx) {
-  const { from, refused, sources, rows } = await visibleVerdicts(c, ctx, ctx.arms !== false); // sf_preflight sets arms false: one shown case
+  const { from, refused, rows } = await visibleVerdicts(c, ctx, ctx.arms !== false); // sf_preflight sets arms false: one shown case
   // A persona that cannot open the app gets no page: each case is an ERROR, never a verdict (Dave, 2026-12-03).
   if (refused) return rows.map(({ k }) => ({ check: c.id, name: k.name, status: 'error', error: refused }));
-  return rows.map(({ k, got, miss }) => {
+  return rows.map(({ k, got, sources, miss }) => {
     const base = { check: c.id, name: k.name, detail: from };
     // A rule it cannot settle is a hand-off to the browser layer, not a failure; it is never a pass.
     if (got === rule.UNKNOWN) return { ...base, status: 'handoff', error: `UNKNOWN: the rule reads an input the case does not give, or a comparison not measured${k.handoff ?? c.handoff ? `; owner: ${k.handoff ?? c.handoff}` : ''}${miss ? `; ${noFlow(sources.join(', '), miss)}` : ''}` };
@@ -1860,10 +1863,10 @@ async function matrix(checks, ctx, log) {
     log(`matrix ${key}: ${cases.map((k) => k.name).join(' | ')}`);
     for (const persona of personas.values()) {
       if (ctx.signal?.aborted) { stopped = true; break; }
-      let rows, refused, sources;
+      let rows, refused;
       try {
         const c = { ...cs[0], persona, cases };
-        ({ rows, refused, sources } = await visibleVerdicts(c, ctx));
+        ({ rows, refused } = await visibleVerdicts(c, ctx));
         if (refused) throw new Error(refused);
       } catch (e) {
         notUsage(e);
@@ -1872,7 +1875,7 @@ async function matrix(checks, ctx, log) {
         continue;
       }
       cells.push(...rows.map((r) => ({ id: `matrix/${key}/${who(persona)}/${r.k.name}`, got: r.got })));
-      log(`${who(persona)}: ${rows.map((r) => word(r.got) + (r.miss && r.got !== rule.UNKNOWN ? ` (${dependsOn(sources)})` : '')).join(' | ')}`);
+      log(`${who(persona)}: ${rows.map((r) => word(r.got) + (r.miss && r.got !== rule.UNKNOWN ? ` (${dependsOn(r.sources)})` : '')).join(' | ')}`);
     }
     const scan = bundleGates(cs[0], ctx.proj);
     if (!cs[0].field && !cs[0].action && !cs[0].component.includes(':')) log(`lwc gate scan skipped: ${cs[0].component} is named by identifier, name its componentName to scan the bundle`);
