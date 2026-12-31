@@ -244,21 +244,33 @@ async function contextOf(s, objectApiName, { users = [], fields } = {}) {
   const unknown = names.filter((n) => !info.fields[n] && !own.has(n)); // a typo would otherwise follow the object's access
   if (unknown.length) throw new SfUiError('NOT_FOUND', `${obj} has no field ${unknown.join(', ')}${fieldList ? ` (all fields ${fieldList})` : ''}`, { objectApiName: obj, fields: unknown });
   const access = {};
+  // Task and Event have no object row in any set: a user with none there is not decided. Asked once, and only when a user has none.
+  let ruled;
+  const anyRow = () => (ruled ??= q(`SELECT Id FROM ObjectPermissions WHERE SobjectType = '${obj}' LIMIT 1`).then((rows) => rows.length > 0));
+  // The set each row is from, and whether a session must activate it (its assignment is active before that).
+  const FROM_SET = 'Parent.HasActivationRequired, Parent.Name, Parent.NamespacePrefix, Parent.PermissionSetGroup.DeveloperName, Parent.PermissionSetGroup.NamespacePrefix';
+  const bySession = (r) => r.Parent?.HasActivationRequired === true;
   for (const user of users) {
     const id = await userId(s, user);
     const held = `ParentId IN (SELECT PermissionSetId FROM PermissionSetAssignment WHERE AssigneeId = '${id}')`;
-    const [fieldRows, objectRows] = await Promise.all([
-      q(`SELECT Field, PermissionsRead, PermissionsEdit FROM FieldPermissions WHERE SobjectType = '${obj}' AND ${held}`),
-      q(`SELECT PermissionsCreate, PermissionsRead, PermissionsEdit, PermissionsDelete FROM ObjectPermissions WHERE SobjectType = '${obj}' AND ${held}`),
+    const [allFieldRows, allObjectRows] = await Promise.all([
+      q(`SELECT Field, PermissionsRead, PermissionsEdit, ${FROM_SET} FROM FieldPermissions WHERE SobjectType = '${obj}' AND ${held}`),
+      q(`SELECT PermissionsCreate, PermissionsRead, PermissionsEdit, PermissionsDelete, ${FROM_SET} FROM ObjectPermissions WHERE SobjectType = '${obj}' AND ${held}`),
     ]);
+    const [fieldRows, objectRows] = [allFieldRows, allObjectRows].map((rows) => rows.filter((r) => !bySession(r)));
+    const session = [...new Set([...allObjectRows, ...allFieldRows].filter(bySession).map(({ Parent: p }) => require('./validity').permName({ PermissionSet: p, PermissionSetGroup: p.PermissionSetGroup })))];
     const any = (rows, key) => rows.some((r) => r[key]);
-    const object = { create: any(objectRows, 'PermissionsCreate'), read: any(objectRows, 'PermissionsRead'), edit: any(objectRows, 'PermissionsEdit'), delete: any(objectRows, 'PermissionsDelete') };
-    access[user] = { object, fields: Object.fromEntries(names.map((name) => {
+    const decided = allObjectRows.length > 0 || await anyRow();
+    const verbs = { create: any(objectRows, 'PermissionsCreate'), read: any(objectRows, 'PermissionsRead'), edit: any(objectRows, 'PermissionsEdit'), delete: any(objectRows, 'PermissionsDelete') };
+    const follow = decided ? verbs : { read: 'not decided', edit: 'not decided' };
+    access[user] = { object: decided ? verbs : `not decided: no permission set in the org has a row for ${obj}`, fields: Object.fromEntries(names.map((name) => {
       const f = info.fields[name] || {};
-      if (!own.has(name)) return [name, { read: object.read, edit: object.edit && f.updateable !== false, ...(f.required && f.updateable !== false && { required: true }) }];
-      const rows = fieldRows.filter((r) => r.Field === `${obj}.${name}`);
+      // A compound's part (BillingCity) is permissionable but holds no row: the row is on its compound (BillingAddress).
+      const by = f.compoundFieldName || name;
+      if (!own.has(name) && !own.has(by)) return [name, { read: follow.read, edit: f.updateable !== false && follow.edit, ...(f.required && f.updateable !== false && { required: true }) }];
+      const rows = fieldRows.filter((r) => r.Field === `${obj}.${by}`);
       return [name, { read: any(rows, 'PermissionsRead'), edit: any(rows, 'PermissionsEdit') }];
-    })) };
+    })), ...(session.length && { notCounted: `${session.join(', ')}: session-based, so each grants only in a session that activates it` }) };
   }
   const part = (read, shape) => read.then((rows) => rows.map(shape), (e) => { if (refused(e)) return `not read: ${e.message}`; throw e; });
   const [validationRules, triggers, flows] = await Promise.all([

@@ -124,6 +124,85 @@ test('objectContext from a persona alias reports a Tooling field list it cannot 
   await assert.rejects(discover.objectContext({ viewAllData: true }, 'Account', { fields: ['Name'] }), { code: 'API_ERROR' });
 });
 
+// A stub org for one object: its fields, its permissionable fields, the user's rows, and whether any set in the org has an object row.
+function stubAccess(t, { fields, own = [], fieldRows = [], objectRows = [], anyRow = true }) {
+  const real = api.call;
+  t.after(() => { api.call = real; });
+  const asked = [];
+  api.call = async (s, p) => {
+    const path = decodeURIComponent(p);
+    asked.push(path);
+    if (path.startsWith('/ui-api/object-info/')) return { label: 'L', fields };
+    if (/FROM EntityParticle/.test(path)) return { records: own.map((n) => ({ QualifiedApiName: n })) };
+    if (/FROM FieldPermissions/.test(path)) return { records: fieldRows };
+    if (/FROM ObjectPermissions .*AssigneeId/.test(path)) return { records: objectRows };
+    if (/FROM ObjectPermissions WHERE SobjectType = '\w+' LIMIT 1$/.test(path)) return { records: anyRow ? [{ Id: '110x' }] : [] };
+    return { records: [] };
+  };
+  return asked;
+}
+const U = '005000000000001AAA';
+const ALL = { PermissionsCreate: true, PermissionsRead: true, PermissionsEdit: true, PermissionsDelete: true };
+
+// No org: no permission set can hold an object row for Task or Event, so a user with none is not a user with no access.
+test('objectContext does not decide the access to an object that no permission set has a row for', { timeout: 30_000 }, async (t) => {
+  const opts = { fields: { Subject: { updateable: true }, CreatedDate: { updateable: false }, Mine__c: { updateable: true } }, own: ['Mine__c'],
+    fieldRows: [{ Field: 'Task.Mine__c', PermissionsRead: true, PermissionsEdit: false }] };
+  const asked = stubAccess(t, { ...opts, anyRow: false });
+  const { object, fields } = (await discover.objectContext({}, 'Task', { users: [U, '005000000000002AAA'] })).access[U];
+  assert.equal(asked.filter((p) => p.endsWith('LIMIT 1')).length, 1, 'one query for all users');
+  assert.equal(object, 'not decided: no permission set in the org has a row for Task');
+  assert.deepEqual(fields.Subject, { read: 'not decided', edit: 'not decided' }, 'it follows the object');
+  assert.deepEqual(fields.CreatedDate, { read: 'not decided', edit: false }, 'nobody edits a field that is not updateable');
+  assert.deepEqual(fields.Mine__c, { read: true, edit: false }, 'its own row decides');
+  // Control: another user's set has a row for the object, so this user's missing row is no access.
+  stubAccess(t, { ...opts, anyRow: true });
+  const no = (await discover.objectContext({}, 'Task', { users: [U] })).access[U];
+  assert.deepEqual(no.object, { create: false, read: false, edit: false, delete: false });
+  assert.deepEqual(no.fields.Subject, { read: false, edit: false });
+});
+
+// No org: an address part is permissionable but holds no row in any set; the row is on the compound (measured 2026-12-01).
+test('objectContext reads a part of a compound field by the row of the compound field', { timeout: 30_000 }, async (t) => {
+  const part = (compoundFieldName) => ({ updateable: true, compoundFieldName });
+  const org = (own, Field) => stubAccess(t, { own, objectRows: [ALL], fieldRows: [{ Field, PermissionsRead: true, PermissionsEdit: false }],
+    fields: { BillingCity: part('BillingAddress'), BillingAddress: { updateable: false }, ShippingCity: part('ShippingAddress'), LastName: part('Name'), Name: part('Name') } });
+  const read = async () => (await discover.objectContext({}, 'Account', { users: [U], fields: ['BillingCity', 'ShippingCity', 'LastName', 'Name'] })).access[U].fields;
+  const want = {
+    BillingCity: { read: true, edit: false },
+    ShippingCity: { read: false, edit: false }, // its compound is permissionable and has no row
+    LastName: { read: true, edit: true }, // neither it nor Name takes a field permission: the object's access
+    Name: { read: true, edit: true },
+  };
+  org(['BillingCity', 'BillingAddress', 'ShippingCity', 'ShippingAddress'], 'Account.BillingAddress');
+  assert.deepEqual(await read(), want, 'the org lists the parts and the compounds');
+  org(['BillingAddress', 'ShippingAddress'], 'Account.BillingAddress');
+  assert.deepEqual(await read(), want, 'the org lists the compounds only');
+  org(['BillingCity', 'ShippingCity'], 'Account.BillingAddress');
+  assert.deepEqual(await read(), want, 'the org lists the parts only');
+});
+
+// No org: a session-based set's assignment is active before any session activates it; only HasActivationRequired tells.
+test('objectContext does not count a session-based permission set, and names it', { timeout: 30_000 }, async (t) => {
+  const plain = { HasActivationRequired: false, Name: 'Plain', NamespacePrefix: null, PermissionSetGroup: null };
+  const sess = { HasActivationRequired: true, Name: 'Sess', NamespacePrefix: 'ns', PermissionSetGroup: null };
+  const group = { HasActivationRequired: true, Name: '0PG1', NamespacePrefix: null, PermissionSetGroup: { DeveloperName: 'Night_Shift', NamespacePrefix: null } };
+  const fields = { Name: { updateable: true }, X__c: { updateable: true } };
+  const readOnly = { ...ALL, PermissionsCreate: false, PermissionsEdit: false, PermissionsDelete: false, Parent: plain };
+  const X = { Field: 'A__c.X__c', PermissionsRead: true };
+  const asked = stubAccess(t, { fields, own: ['X__c'], objectRows: [readOnly, { ...ALL, Parent: sess }],
+    fieldRows: [{ ...X, PermissionsEdit: false, Parent: plain }, { ...X, PermissionsEdit: true, Parent: sess }, { ...X, PermissionsEdit: true, Parent: group }] });
+  const got = (await discover.objectContext({}, 'A__c', { users: [U] })).access[U];
+  assert.deepEqual(got.object, { create: false, read: true, edit: false, delete: false });
+  assert.deepEqual(got.fields, { Name: { read: true, edit: false }, X__c: { read: true, edit: false } });
+  assert.equal(got.notCounted, 'ns__Sess, Night_Shift: session-based, so each grants only in a session that activates it');
+  for (const from of ['FieldPermissions', 'ObjectPermissions']) assert.ok(asked.some((p) => new RegExp(`Parent\\.HasActivationRequired.* FROM ${from}`).test(p)), from);
+  // Control: with plain sets only, all counts and nothing is named.
+  stubAccess(t, { fields, own: ['X__c'], objectRows: [readOnly, { ...ALL, Parent: plain }], fieldRows: [{ ...X, PermissionsEdit: true, Parent: plain }] });
+  const all = (await discover.objectContext({}, 'A__c', { users: [U] })).access[U];
+  assert.deepEqual(all, { object: { create: true, read: true, edit: true, delete: true }, fields: { Name: { read: true, edit: true }, X__c: { read: true, edit: true } } });
+});
+
 // No org: the paging is validity's, so a blip on a query (a 503 on the Tooling trigger read) is tried once more.
 test('objectContext retries a query that failed with a 5xx once', { timeout: 30_000 }, async (t) => {
   const { SfUiError } = require('../src/errors');
