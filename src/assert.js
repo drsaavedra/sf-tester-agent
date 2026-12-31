@@ -145,7 +145,7 @@ const multiSet = (v) => [...new Set(String(v ?? '').split(';').map((x) => x.trim
 const NUMERIC = ['Double', 'Int', 'Long', 'Percent'];
 const num = (type, v) => (NUMERIC.includes(type) && !(type === 'Percent' ? /\p{Sc}/u : /[%\p{Sc}]/u).test(v) ? Number(plainNumber(v) ?? NaN) : NaN);
 
-// timeout bounds the record page load (navigation and first draw); the field's own waits add up to 14 s.
+// timeout bounds the record page load (navigation and first draw); the field's own waits add up to 15 s.
 async function fieldValue(s, recordId, apiName, expected, { via = 'both', timeout } = {}) {
   const model = await discover.formModel(s, recordId, { mode: 'View' });
   const onLayout = model.fields.find((f) => f.apiName === apiName);

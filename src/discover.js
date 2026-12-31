@@ -166,10 +166,8 @@ async function placements(s, flexiPageApiName) {
   });
 }
 
-// Where one component sits on a FlexiPage, or null. Placed twice, the copy whose wrapper (data-component-id) shows
-// now; none showing, the first (its tabs get opened); AMBIGUOUS only when two show and no nth says which of them.
-// With fewer than two showing, nth is a number in places, on an open tab or not: alone selects that place's own copy.
-// numbered: the caller's tool takes lwcNth, so the error can advise it.
+// Where one component sits on a FlexiPage, or null. Placed twice: the place that shows, else the first; with nth, that place
+// while fewer than two show (alone selects its copy). numbered: the caller's tool takes lwcNth, so the error can advise it.
 async function lwcOnPage(s, flexiPageApiName, lwcApiName, { nth, numbered = true } = {}) {
   const hits = ((await placements(s, flexiPageApiName)) || []).filter((p) => p.componentName.split(':')[1] === lwcApiName);
   if (hits.length < 2) return hits[0] || null;

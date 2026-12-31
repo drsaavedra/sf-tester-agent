@@ -39,7 +39,7 @@ const MAX_SESSIONS = envNumber('SF_TESTER_MAX_SESSIONS', 4);
 const IDLE_MS = envNumber('SF_TESTER_IDLE_MS', 30 * 60_000);
 const CAP_IDLE_MS = envNumber('SF_TESTER_CAP_IDLE_MS', 2 * 60_000);
 // sf_scenario end's explain budget: page reloads get half and the org reads race the rest. A reload past half adds at most
-// the field's own waits (14 s) and its API reads, so end answers within this or half of it plus that.
+// the field's own waits (15 s) and its API reads, so end answers within this or half of it plus that.
 const EXPLAIN_READ_MS = envNumber('SF_TESTER_EXPLAIN_READ_MS', 30_000, true);
 let minted = 0;
 // `state` is the calling tool's session: the wrapper runs each call inside a frame of its own holding that session.

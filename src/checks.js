@@ -233,12 +233,11 @@ function map(tool, args, out, err) {
   if (tool === 'sf_wait') {
     const cond = args.gone || args.exact ? { text: args.text, ...(args.gone && { gone: true }), ...(args.exact && { exact: true }) } : args.text;
     const actual = pass ? (args.any ? (got.matched ? { ...got.matched, ...pick(got, ['found']) } : null) : got.found ?? cond) : code === 'TEXT_COVERED' ? { covered: got.covered } : null; // covered: the text was there, under a layer
-    // A wait aimed at the wrong place and then re-aimed is one check, so of its aim only lwcNth is in the key: two copies are two checks.
-    // ponytail: the same text in two components can let a pass in one hide a fail in the other; key by the resolved scope if that matters.
     // An error toast that a condition with no type met does not show that the wait meant the error.
     const met = pass && args.any && got.matched;
     const untyped = met && met.toast != null && met.type === 'error' && !args.any[met.index]?.type;
-    // What the wait could not see rides outside the key: a retry stays the same check, and the verdict does not read it.
+    // A re-aimed wait is one check, so of its aim only lwcNth is in the key; what it could not see rides outside it.
+    // ponytail: the same text in two components can let a pass in one hide a fail in the other; key by the resolved scope if that matters.
     return make('rendered', args.any || cond, actual, args.lwcNth && { lwcNth: args.lwcNth }, { ...pick(got, ['neverSeen', 'coverUnchecked']), ...(untyped && { weak: true, reason: 'met by an error toast, and the condition names no type' }) });
   }
   if (tool === 'sf_list') {
