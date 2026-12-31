@@ -1901,7 +1901,7 @@ test('an unprefixed name filters on a null prefix, or null or the project namesp
   const o = org({ md: ORG_MD('Required'), describe: { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false } });
   await go(p, o);
   const has = (re) => o.asked.some((q) => re.test(q));
-  assert.ok(has(/FROM PermissionSet WHERE Name = 'SfUi_Probe' AND NamespacePrefix = null AND IsOwnedByProfile = false ORDER BY PermissionSetGroupId NULLS FIRST, NamespacePrefix NULLS FIRST LIMIT 1/), o.asked.join('\n'));
+  assert.ok(has(/FROM PermissionSet WHERE Name = 'SfUi_Probe' AND NamespacePrefix = null AND IsOwnedByProfile = false ORDER BY PermissionSetGroup.DeveloperName NULLS FIRST, NamespacePrefix NULLS FIRST LIMIT 1/), o.asked.join('\n'));
   assert.ok(has(/FROM PermissionSet WHERE Name = 'Grp' AND NamespacePrefix = 'pk' AND IsOwnedByProfile/));
   assert.ok(has(/FROM RecordType WHERE SobjectType = 'SfUiTyped__c'$/), o.asked.join('\n'));
   const plain = org({ groupSet: true });
@@ -2814,14 +2814,24 @@ test('a set the org calls session-based in either column is one, and a plain set
     const o = porg({ std: ['0PSnamed'] });
     const { call } = o.api;
     // The org's rows for the name, in the order the query asks for.
-    o.api.call = async (x, q) => (/FROM PermissionSet WHERE Name = 'SfUi_Probe'/.test(decodeURIComponent(q)) ? { records: (/ORDER BY PermissionSetGroupId NULLS FIRST,/.test(decodeURIComponent(q)) ? rows.toSorted((a, b) => !!a.PermissionSetGroup - !!b.PermissionSetGroup) : rows).slice(0, 1) } : call(x, q));
-    return (await gog(project(t, [pgrants('g', 'ViewSetup', true)]), o)).out[0];
+    const sorted = (by) => rows.toSorted((a, b) => by.reduce((d, f) => {
+      const [x, y] = [a, b].map((r) => f.split('.').reduce((v, k) => v?.[k], r) ?? ''); // '' first, as NULLS FIRST
+      return d || (x < y ? -1 : x > y ? 1 : 0);
+    }, 0));
+    o.api.call = async (x, q) => (/FROM PermissionSet WHERE Name = 'SfUi_Probe'/.test(decodeURIComponent(q)) ? { records: sorted(decodeURIComponent(q).match(/ORDER BY (.*) LIMIT 1/)[1].split(', ').map((f) => f.replace(' NULLS FIRST', ''))).slice(0, 1) } : call(x, q));
+    const p = project(t, [pgrants('g', 'ViewSetup', true)]);
+    fs.writeFileSync(path.join(p.dir, 'sfdx-project.json'), JSON.stringify({ namespace: 'ns', packageDirectories: [{ path: 'force-app' }], sourceApiVersion: '66.0' }));
+    return (await gog(p, o)).out[0];
   };
   const set = (more) => ({ Id: '0PSnamed', Type: 'Regular', HasActivationRequired: false, PermissionSetGroup: null, ...more });
   assert.match(await go([set()]), /^PASS g /, 'control: a plain set');
   for (const more of [{ Type: 'Session' }, { HasActivationRequired: true }]) assert.match(await go([set(more)]), new RegExp(`^NEEDS BROWSER g held ViewSetup ${SESSION_FLAG}`), JSON.stringify(more));
-  const twin = set({ Id: '0PSgroup', Type: 'Group', PermissionSetGroup: { Status: 'Outdated' } });
+  const twin = set({ Id: '0PSgroup', Type: 'Group', PermissionSetGroupId: '0PG1', PermissionSetGroup: { DeveloperName: 'SfUi_Probe', Status: 'Outdated' } });
   assert.match(await go([twin, set()]), /^PASS g /, 'runAs assigns the plain set, so its grant answers');
+  // Two groups of the name, the project's own managed one with the lower id: the unprefixed one, as runAs takes it.
+  const group = (Id, NamespacePrefix, Status) => set({ Id, NamespacePrefix, Type: 'Group', PermissionSetGroupId: `0PG${Id}`, PermissionSetGroup: { DeveloperName: 'SfUi_Probe', Status } });
+  assert.match(await go([group('0PSa', 'ns', 'Outdated'), group('0PSnamed', null, 'Updated')]), /^PASS g /, 'never the lowest id');
+  assert.match(await go([group('0PSa', null, 'Updated'), set({ NamespacePrefix: 'ns' })]), /^PASS g /, 'a plain set goes first, prefixed or not');
 });
 
 test('a session group only the org holds is read as a group: no answer until it is recalculated, a branch member decides, and a yes stays session-tagged', { timeout: 30_000 }, async (t) => {

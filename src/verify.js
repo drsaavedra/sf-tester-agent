@@ -1065,9 +1065,9 @@ const sessionFile = (xml) => /<hasActivationRequired>true<\/hasActivationRequire
 const memberName = (ps) => (ps.NamespacePrefix ? `${ps.NamespacePrefix}__${ps.Name}` : ps.Name);
 const sq = (v) => String(v).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 const inList = (xs) => xs.map((x) => `'${sq(x)}'`).join(',');
-// A permission set by name under nsRule's name rule, a plain set before a group's own (as runAs), then the unprefixed one;
-// a muting set is never one.
-const setQuery = (full, proj) => { const [p, n] = splitNs(full); return `SELECT Id, Type, HasActivationRequired, PermissionSetGroup.Status FROM PermissionSet WHERE Name = '${sq(n)}'${nsRule('NamespacePrefix', p, proj)} AND IsOwnedByProfile = false ORDER BY PermissionSetGroupId NULLS FIRST, NamespacePrefix NULLS FIRST LIMIT 1`; };
+// A permission set by name under nsRule's name rule, a plain set (no group name) before a group's own (as runAs), then the
+// unprefixed one: two groups found by one name share it, but not an id. A muting set is never one.
+const setQuery = (full, proj) => { const [p, n] = splitNs(full); return `SELECT Id, Type, HasActivationRequired, PermissionSetGroup.Status FROM PermissionSet WHERE Name = '${sq(n)}'${nsRule('NamespacePrefix', p, proj)} AND IsOwnedByProfile = false ORDER BY PermissionSetGroup.DeveloperName NULLS FIRST, NamespacePrefix NULLS FIRST LIMIT 1`; };
 
 // An unprefixed name stays exact; a managed set or group of that name is only named back, never taken.
 async function didYouMean(rest, name) {
