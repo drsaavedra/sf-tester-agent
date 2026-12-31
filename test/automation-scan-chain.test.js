@@ -1880,3 +1880,23 @@ test('a DML of a base class that the scan cannot type, and an inner class that a
   }
   assert.equal(run('System.debug(H.In.class);', outer(SETS)), F, 'control: given to Apex itself');
 });
+
+test('a write in an inner class or a property is possible, and sure when the code that runs reaches it', (t) => {
+  const run = afterFlow(t);
+  const In = `public class In { public void go() { ${SETS} } }`;
+  const Size = `public static Integer size { get { ${SETS} return 1; } set; }`;
+  const others = { G: 'public class G { public Integer size; }', Disp: 'public class Disp { public static void run(Type t) { } }' };
+  const table = (code, list) => { for (const [body, own, want] of list) assert.equal(run(body, { ...others, H: `public class H { ${own} ${code} }` }), want, `${body} | ${own}`); };
+  table(In, [
+    ['H.run();', 'static void run() { }', MAYBE], ['H.run();', 'static void other() { new In().go(); } static void run() { }', MAYBE], ['new H.Two();', 'public class Two { }', MAYBE],
+    ['H.run();', 'static void run() { new In().go(); }', H], ['H.run();', 'static In one = new In(); static void run() { one.go(); }', H], ['H.run();', 'static void run() { help(); } static void help() { for (In i : all) i.go(); }', H],
+    ['H.run();', 'static void run() { new Two().go(); } class Two extends In { }', H], ['new H.In().go();', '', H], ['System.enqueueJob(new H.In());', '', H], ['H.run();', 'static void run() { System.enqueueJob(new In()); }', H],
+  ]);
+  table(Size, [
+    ['H.run();', 'static void run() { }', MAYBE], ['H.run();', 'static void run(Integer size) { Integer i = size; }', MAYBE], ['H.run();', 'static void run() { G g = new G(); Integer i = g.size; }', MAYBE], ['H h = new H(); Integer i = h.other;', 'public Integer other;', MAYBE],
+    ['H.run();', 'static Integer run() { return size; }', H], ['H.run();', 'static void run(Integer size) { Integer i = H.size; }', H], ['H.run();', 'static void run() { H h = new H(); Integer i = h.size; }', H], ['H h = new H(); Integer i = h.size;', '', H],
+  ]);
+  // The type of an inner class runs no method of the outer one, and the inner class no constructor of it.
+  const set = `public H() { ${SETS} } public static void set() { ${SETS} }`;
+  table('public class In { }', [['Disp.run(H.In.class);', set, F], ['new H.In();', set, F], ['System.enqueueJob(new H.In());', set, F], ['new H();', set, H], ['H h = new H(); Integer i = h.other;', `public Integer other; public void idle() { ${SETS} }`, F]]);
+});

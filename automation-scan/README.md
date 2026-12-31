@@ -159,8 +159,8 @@ These limits come from how the scan reads the metadata.
   - It reads a base method only when the trigger, the handler or a base method calls it, or when the trigger gives the
     handler to a dispatcher.
   - A trigger can give a handler to a dispatcher as an object (`Disp.run(new H())`), as a variable, in a list, or as a
-    type (`Disp.run(H.class)`, or `Disp.run(Outer.Inner.class)` for an inner class). The scan then reads each public method of the base classes that the handler does not
-    override.
+    type (`Disp.run(H.class)`, or `Disp.run(Outer.Inner.class)` for an inner class). The scan then reads each public
+    method of the base classes that the handler does not override.
   - The scan does not know which methods the dispatcher calls. Thus, a write that only the dispatcher can start is a
     possible writer (`ambiguous`, with the component in `hiddenBy`), never the sure last writer. This applies also to a
     method of the handler itself, and to the saves that its DML starts.
@@ -350,10 +350,12 @@ component in `hiddenBy`), never the sure last writer. This applies to:
 - a method that the scan cannot find
 - a call on a variable that can also hold a different value
 - a call on a variable whose type is a virtual or abstract class, when the scan does not see which object it holds
-- a method that only a property or an inner class calls.
+- a method that only a property or an inner class calls
+- a write in an inner class or in a property, when the code that runs does not reach it.
 
-A write in an inner class, or in a property, always runs with a call to the outer class. The scan can thus name the
-class as sure when the call does not use the inner class or the property.
+The code reaches an inner class when it makes an object of the class or calls a method on one. It reaches a property when
+it reads the property. The scan reads an inner class as one block. Thus, when the code uses one method of an inner class,
+the scan can name the class as sure for a write in a different method of it.
 
 ### Scheduled paths of a flow
 

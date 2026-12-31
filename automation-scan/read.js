@@ -278,7 +278,7 @@ function usesOf(code, name, returns, self = null, start = () => 0) {
   function follow(at, end, o) {
     for (;;) {
       const m = look(/\s*\??\s*\.\s*(\w+)\s*(\()?/y, end);
-      if (m && !m[2]) return;
+      if (m && !m[2]) { calls.push({ ...o, method: `.${m[1].toLowerCase()}`, at }); return; }
       if (m) {
         const method = m[1].toLowerCase();
         calls.push({ ...o, method, at });
@@ -489,12 +489,12 @@ function guards(code, classes, own) {
 
 // A class's methods (depth-1 blocks) as ranges by position, and by lower-case name what a call of each one runs in the class:
 // reach surely, may possibly (loose: and any other method, since an object goes where the reader does not follow it).
-// The name '' is the code that runs when an object is made. returns: see usesOf.
-// ponytail: an inner class's methods are depth 2, so they read as part of the inner class block (no method).
+// The name '' is the code that runs when an object is made, '.x' the property or the inner class x. returns: see usesOf.
+// ponytail: an inner class is one block, so an object of it that is made runs all its methods.
 function methodsOf(code, own) {
   const ranges = [];
   const inners = [];
-  // The blocks at depth 1 that run when they are used, not when an object is made: a property's, an inner class's.
+  // The properties and the inner classes: they run when they are used, not when an object is made.
   const idle = [];
   let depth = 0;
   let head = 0;
@@ -505,9 +505,10 @@ function methodsOf(code, own) {
       const n = depth === 1 && (h.match(/(\w+)\s*\([^()]*\)\s*$/) || [])[1];
       if (n && !NOT_CALLS.has(n.toLowerCase())) ranges.push({ name: n.toLowerCase(), head, open: i, close: closeOf(code, i), future: /@future\b/i.test(h) });
       else if (depth === 1 && !/^\s*(?:static\s*)?$|=\s*new\b[^=]*$/i.test(h)) {
-        const b = { open: i, close: closeOf(code, i) };
+        const type = h.match(/\b(?:class|interface|enum)\s+(\w+)/i);
+        const b = { name: `.${(type ?? h.match(/(\w+)\s*$/))?.[1].toLowerCase()}`, up: h.match(/\bextends\s+(?:\w+\s*\.\s*)?(\w+)/i)?.[1], open: i, close: closeOf(code, i) };
         idle.push(b);
-        if (/\b(?:class|interface|enum)\s+\w+/i.test(h)) inners.push(b);
+        if (type) inners.push(b);
       }
       depth++;
     } else if (c === '}') depth--;
@@ -527,14 +528,18 @@ function methodsOf(code, own) {
   }
   for (const m of code.matchAll(new RegExp(`\\bstatic\\s+(?:\\w+\\s+)*?${own}\\s+(\\w+)\\s*[=;{]`, 'gi'))) gives.set(`.${m[1].toLowerCase()}`, 'self');
   const returns = (n) => gives.get(n) ?? undefined;
-  const direct = new Map(['', ...names].map((n) => [n, new Set()]));
-  const loosely = new Map(['', ...names].map((n) => [n, new Set()]));
-  const queues = new Map(['', ...names].map((n) => [n, new Set()]));
+  const parts = ['', ...names, ...idle.map((b) => b.name)];
+  const [direct, loosely, queues] = [0, 1, 2].map(() => new Map(parts.map((n) => [n, new Set()])));
   const opaque = new Set();
   const headerAt = (at) => { const r = ranges[atOrAfter(ranges, at)]; return r && at >= r.head ? r : undefined; };
+  const startOf = (at) => (headerAt(at) ?? holder(ranges, at))?.head;
+  const partAt = (at) => (holder(ranges, at) ?? holder(idle, at))?.name ?? '';
+  // What a property or an inner class calls is possible, also with a new object of the class: something may use it.
   const add = (at, n, sure = true) => {
-    const r = holder(ranges, at);
-    if (names.has(n)) (sure && (r || !holder(idle, at)) ? direct : loosely).get(r?.name ?? '').add(n);
+    if (!direct.has(n)) return;
+    const within = holder(idle, at);
+    (sure && !within ? direct : loosely).get(partAt(at)).add(n);
+    if (within && names.has(n)) loosely.get('').add(n);
   };
   const declares = new Map(inners.map((b) => [b, new Set([...code.slice(b.open, b.close).matchAll(/(\w+)\s*\([^()]*\)\s*\{/g)].map((m) => m[1].toLowerCase()))]));
   for (const m of code.matchAll(/(?<![\w.])(?:(\w+)\s*\.\s*)?(\w+)\s*\(/g)) {
@@ -544,16 +549,31 @@ function methodsOf(code, own) {
     if (q !== own.toLowerCase() && declares.get(holder(inners, m.index))?.has(n)) continue;
     add(m.index, n);
   }
-  const uses = usesOf(code, own, returns, [...gives].filter(([n, g]) => g && n[0] !== '.').map(([n]) => n), (at) => (headerAt(at) ?? holder(ranges, at))?.head);
+  const uses = usesOf(code, own, returns, [...gives].filter(([n, g]) => g && n[0] !== '.').map(([n]) => n), startOf);
   for (const c of uses.calls) add(c.at, c.method, !c.over?.length);
-  for (const o of uses.open) opaque.add(holder(ranges, o.at)?.name ?? '');
-  for (const at of uses.jobs) for (const n of JOB) if (names.has(n)) queues.get(holder(ranges, at)?.name ?? '').add(n);
+  for (const o of uses.open) for (const n of holder(idle, o.at) ? ['', partAt(o.at)] : [partAt(o.at)]) opaque.add(n);
+  for (const at of uses.jobs) for (const n of JOB) if (names.has(n)) queues.get(partAt(at)).add(n);
+  for (const b of idle) {
+    const n = b.name.slice(1);
+    if (inners.includes(b)) {
+      if (direct.has(`.${b.up?.toLowerCase()}`)) direct.get(b.name).add(`.${b.up.toLowerCase()}`);
+      for (const m of code.matchAll(new RegExp(`\\bnew\\s+${n}\\s*\\(`, 'gi'))) add(m.index, b.name);
+      for (const c of usesOf(code, n, () => undefined, null, startOf).calls) if (c.method[0] !== '.') add(c.at, b.name, !c.over?.length);
+      continue;
+    }
+    // A read of the property; one of a variable that the method declares by its name is none.
+    for (const m of code.matchAll(new RegExp(`(?<![\\w.])((?:this|${own})\\s*\\.\\s*)?${n}\\b(?!\\s*(?:[({]|=(?!=)))`, 'gi'))) {
+      const r = holder(ranges, m.index);
+      const mine = !r || m[1] || ![...code.slice(r.head, r.close).matchAll(new RegExp(`([\\w>\\]]+)\\s+${n}\\s*[=;,):]`, 'gi'))].some((d) => !SKIP.has(d[1].toLowerCase()));
+      if (mine) add(m.index, b.name);
+    }
+  }
   // A sync callee is in reach; an @future one and a queued job run after commit, so they are in futures.
   const reach = {};
   const may = {};
   const futures = {};
   const loose = [];
-  for (const n of ['', ...names]) {
+  for (const n of parts) {
     const s = new Set([n]);
     const f = new Set();
     for (const x of s) { for (const y of direct.get(x)) (fut.has(y) ? f : s).add(y); for (const y of queues.get(x)) f.add(y); }
@@ -564,7 +584,7 @@ function methodsOf(code, own) {
     futures[n] = [...f];
     if ([...p].some((x) => opaque.has(x))) loose.push(n);
   }
-  return { ranges, reach, may, futures, loose, fut, inners, returns };
+  return { ranges, reach, may, futures, loose, fut, inners, returns, partAt };
 }
 
 // The class a class extends (not one its inner classes extend), and the project's classes above it, nearest first.
@@ -809,7 +829,8 @@ function apexFacts(code, classes, own = null, object = null, part = null) {
     const c = !own && raws.has(m[1]?.toLowerCase()) ? null : classes.get((m[1] ?? m[3]).toLowerCase());
     if (!c) { const cls = outsideAt(m); if (cls) outside.push({ cls, at: m.index, async: jobOf(m) }); continue; }
     // new X(...).m( is a sync call to m, unless it is the argument of enqueueJob, executeBatch, schedule or scheduleBatch.
-    const method = m[2] ?? (code.slice(m.index + m[0].length + argsAt(code, m.index + m[0].length - 1).length + 1).match(/^\s*\.\s*(\w+)\s*\(/) || [])[1] ?? null;
+    // new H.In( makes the inner class '.In'.
+    const method = (m[2] && /\bnew\s+$/i.test(code.slice(Math.max(0, m.index - 20), m.index)) ? `.${m[2]}` : m[2]) ?? (code.slice(m.index + m[0].length + argsAt(code, m.index + m[0].length - 1).length + 1).match(/^\s*\.\s*(\w+)\s*\(/) || [])[1] ?? null;
     const job = jobOf(m);
     const future = method && new RegExp(`@future\\b[^{;]*?\\bvoid\\s+${method}\\s*\\(`, 'i').test(codeOf(c));
     // A chained call (new X(...).m(, X.m(...).n() runs methods the call record cannot name: the whole class.
@@ -818,12 +839,12 @@ function apexFacts(code, classes, own = null, object = null, part = null) {
     calls.push({ cls: c.name, method, at: m.index, async: job || (future ? 'future' : null), ...(chained ? { chained } : {}), ...(m[3] ? { made: true } : {}) });
   }
   // Disp.run(X.class) and Disp.run(X.In.class): the dispatcher makes the object, so what it runs is possible.
-  for (const m of code.matchAll(/(?<![\w.])(\w+)(?:\s*\.\s*\w+)?\s*\.\s*class\b/gi)) {
+  for (const m of code.matchAll(/(?<![\w.])(\w+)(?:\s*\.\s*(\w+))?\s*\.\s*class\b/gi)) {
     const c = classes.get(m[1].toLowerCase());
-    if (c && handedOver(code, m.index, m.index + m[0].length)) calls.push({ cls: c.name, method: null, at: m.index, async: null, open: true });
+    if (c && handedOver(code, m.index, m.index + m[0].length)) calls.push({ cls: c.name, method: m[2] ? `.${m[2]}` : null, at: m.index, async: null, open: true });
   }
-  // A class's write or DML belongs to the method it is in: a caller's entry carries only its method's closure.
-  for (const x of [...writes, ...dml, ...unread]) { const r = methodAt(x.at); if (r) x.in = r.name; }
+  // A class's write or DML belongs to the method, property or inner class it is in: a call carries only what it reaches.
+  for (const x of [...writes, ...dml, ...unread]) { const n = ms?.partAt(x.at); if (n) x.in = n; }
   if (part) for (const xs of [writes, dml, unread]) xs.splice(0, xs.length, ...xs.filter((x) => x.at >= part[0] && x.at < part[1]));
   return { writes, dml, unread, limits, calls, outside, callout: CALLOUT.test(code), ms };
 }
@@ -956,8 +977,8 @@ function triggerGraph(name, src, meta, classes, source) {
     const sub = /\b(?:virtual|abstract)\b/i.test(header);
     for (const u of uses.calls) {
       const { ms: all, to } = nodeOf(k);
-      // equals( or toString( that the class does not have is Apex's own.
-      if (!(u.method in all.reach) && DATA_METHODS.has(u.method)) continue;
+      // equals( or toString( that the class does not have is Apex's own, and a field runs no code.
+      if (!(u.method in all.reach) && (DATA_METHODS.has(u.method) || u.method[0] === '.')) continue;
       const ops = opsOf(u);
       call(to, ops, { method: u.method, possible: (u.typed && sub) || u.over?.some((x) => ctx(x).some((o) => ops.includes(o))) });
     }

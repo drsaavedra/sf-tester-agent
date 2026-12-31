@@ -133,14 +133,18 @@ function chain(graph, { object, event, field, record }) {
         };
         const queued = async && async !== 'future';
         const ctor = k.id.slice(10).toLowerCase();
-        const made = ['', ctor].filter((n) => k.methods?.[n]?.length || k.may?.[n]?.length || (k.methods?.[n] && k.loose.includes(n)));
         const method = c.method?.toLowerCase();
+        // new H.In() and H.In.class run that inner class only.
+        const inner = method?.[0] === '.' ? [method] : null;
+        const made = inner ? [] : ['', ctor].filter((n) => k.methods?.[n]?.length || k.may?.[n]?.length || (k.methods?.[n] && k.loose.includes(n)));
         const g = grp(async);
         // An item outside every method goes to the call's main group only; it is sure when the trigger makes the object or calls the class.
+        // One in a property or an inner class is possible, when no call here reaches it.
         g.main = true;
         g.sure ||= !c.open && !c.possible;
-        if (queued) into(g, JOB);
-        else if (c.open) { into(g, []); if (k.queueable) lent.set(k, () => into(grp('async class'), JOB, false)); }
+        for (const n of Object.keys(k.methods ?? {})) if (n[0] === '.') g.may.add(n);
+        if (queued) into(g, inner ?? JOB);
+        else if (c.open) { into(g, inner ?? [], false); if (k.queueable) lent.set(k, () => into(grp('async class'), inner ?? JOB, false)); }
         else if (c.made) { if (made.length) into(g, made); }
         else into(g, [method], !c.possible);
         // A queued job's constructor runs now, in the caller's stage.
