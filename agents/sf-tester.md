@@ -277,7 +277,8 @@ route to run, `sf_save_route` when you have one to save.
    read it once before the action so the result holds only what the action caused.
    For a stacking or clipping bug (an icon drawing over a modal, a box cut off by its container) use `sf_on_top`,
    not a screenshot: it says what paints on top of the target and how much of it shows.
-   A requirement that a value or message shows is proved with `sf_wait` on that text. Text under a fixed bar reads
+   A requirement that a value or message shows is proved with `sf_wait` on that text, with `exact` for a status or a
+   picklist value. Text under a fixed bar reads
    `covered:` in a snapshot, which reads at the current scroll, and shown to `sf_wait`: `sf_wait` decides.
    When a person must see or read a text, or its look is stated, also `expect` `elements.0.drawnOpacity` 1 with
    `sf_measure` on that `text`, unless it is disabled or meant to be faded.
