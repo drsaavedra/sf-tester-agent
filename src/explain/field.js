@@ -27,7 +27,9 @@ function misses(failed) {
 // The save the red follows: the last form the steps opened, its event, and each name its record goes by.
 // A replay's steps hold no result: a check there names the saved record by a reference to its sf_save step.
 function saveOf(steps = []) {
-  const at = steps.findLastIndex((x) => FORMS[x.tool]);
+  // A form whose next step of a form is sf_cancel saved nothing.
+  const cancelled = (i) => steps.slice(i + 1).find((x) => FORMS[x.tool] || ['sf_save', 'sf_cancel'].includes(x.tool))?.tool === 'sf_cancel';
+  const at = steps.findLastIndex((x, i) => FORMS[x.tool] && !cancelled(i));
   if (at < 0) return undefined;
   const { tool, args = {} } = steps[at];
   const saved = steps.flatMap((x, j) => (j > at && x.tool === 'sf_save' ? [x.recordId ?? `{{step${j}.recordId}}`] : []));

@@ -281,7 +281,7 @@ route's own `sf_verify_checks` step. When no such call ran, these families print
 Some rules for each family:
 
 - **Field writer.** The save is an insert after `sf_create_record`, and an update after `sf_edit_record` or
-  `sf_edit_inline`. Explain uses the last of these steps. That save must be on the record that the failed check read.
+  `sf_edit_inline`. Explain uses the last of these steps that `sf_cancel` did not close. That save must be on the record that the failed check read.
   Else the line is `NOT SEARCHED: field writer: the save was on Contact, not Account`, or
   `the save was not on Account <id>`. When the steps have no create or edit, the family prints `NOT SEARCHED` too. For a
   save that did not hold, explain uses the object and the event of that save. Only a sure last

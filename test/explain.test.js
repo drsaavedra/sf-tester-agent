@@ -188,6 +188,18 @@ test('an edit names a writer only for the record it was on', (t) => {
   }
 });
 
+test('a create or an edit that sf_cancel closed is no save: the form before it is', () => {
+  const [create, edit, save, cancel] = [['sf_create_record', { objectApiName: 'ScanCase01__c' }], ['sf_edit_record', { recordId: REC_A }], ['sf_save', {}], ['sf_cancel', {}]].map(([tool, args]) => ({ tool, args }));
+  const caused = [`${FLOW}; observed: Status__c held "Done", expected "New" [predicted]`];
+  const none = ['NO CAUSE: searched 0'];
+  const run = (...steps) => explain({ failed: [{ ...assertRed('ScanCase01__c', 'New', 'Done'), target: { recordId: REC_A, field: 'Status__c' } }], steps: steps.map((x) => (x === save ? { ...x, recordId: REC_A } : x)), verify: { project: ONE } });
+  assert.deepEqual(run(create, save, edit, cancel), caused, 'the flow runs on create only');
+  assert.deepEqual(run(create, save, edit, cancel, { ...edit, tool: 'sf_edit_inline' }, cancel), caused, 'two cancelled edits');
+  assert.deepEqual(run(create, save, edit, save), none, 'control: the edit saved');
+  assert.deepEqual(run(create, save, edit, save, cancel), none, 'control: a cancel after the save closed another form');
+  assert.deepEqual(run(create, cancel), [...none, 'NOT SEARCHED: field writer: no create or edit in the steps, so the save is not known'], 'nothing was saved');
+});
+
 test('a save that did not hold is read on its own object and event, whatever form came after it', () => {
   const after = [{ tool: 'sf_edit_record', args: { recordId: REC_B } }];
   assert.deepEqual(explain({ failed: [unheld('CREATE_UNCONFIRMED', 'ScanCase01__c')], steps: after, verify: { project: ONE } }), [`${FLOW}; observed: Status__c held "Done", expected "New" [predicted]`], 'the create that failed');
