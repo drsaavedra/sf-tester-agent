@@ -952,13 +952,19 @@ const TOAST_TYPES = ['success', 'error', 'warning', 'info']; // what a toast con
 const norm = (x) => (x || '').replace(/\s+/g, ' ').trim().toLowerCase();
 // A page text as a wait matches it: any case, any white space, and a word edge on each side where the text has a letter or
 // digit, so "Active" is not in "Inactive". A soft hyphen or zero-width space is skipped.
-const LETTER = '[\\p{L}\\p{N}\\p{M}]';
+const LETTER = '[\\p{L}\\p{N}\\p{M}_]';
 const UNSEEN = '[\\u200b\\u00ad]*';
 // No space parts the words of these scripts, so their letters make no edge. The kana sound marks, as in ユーザー, belong to no script.
 // Korean writes spaces but joins a particle to the end of a word: its letters make an edge before a word (승인 is not in 미승인), none after.
 const UNSPACED = ['Han', 'Hiragana', 'Katakana', 'Thai', 'Lao', 'Khmer', 'Myanmar'].map((x) => `\\p{sc=${x}}`).join('') + '\\u3099\\u309a\\u30fc\\uff70\\uff9e\\uff9f';
 const BEFORE = `(?![${UNSPACED}])${LETTER}`;
 const AFTER = `(?![${UNSPACED}\\p{sc=Hangul}])${LETTER}`;
+// A number is one word with its minus and its separators, so 5 is not in -5 or 2.5; of 100.00 the 100 is the same amount.
+// Three zeros after a separator are a group (1,000); a minus stands after no letter or digit, unlike the one in 3-5.
+const DIGIT = '\\p{Nd}';
+const GROUP = `['\\u2019\\u00a0\\u202f](?=${DIGIT}{3}(?!${DIGIT}))`;
+const MINUS = `(?<!${LETTER})[-\\u2212]\\p{Sc}?`;
+const ZEROS = `(?:0{1,2}|0{4,})(?!${DIGIT}|[.,]${DIGIT})`;
 // whole: the text of an element from end to end, in the case given. 'line' finds it in a page's innerText: a line, or a cell of one.
 const GAP = '[\\s\\u200b\\u00ad]*';
 function wordsOf(text, { edges = true, whole = false } = {}) {
@@ -967,7 +973,11 @@ function wordsOf(text, { edges = true, whole = false } = {}) {
   // Any other character goes in by its code: Playwright puts the pattern in a selector, where a quote or >> has a meaning.
   const body = chars.map((ch) => (ch === ' ' ? `(?:${UNSEEN}\\s)+` : is(LETTER, ch) ? ch : `\\u{${ch.codePointAt(0).toString(16)}}`)).join(UNSEEN);
   if (whole) return new RegExp(whole === 'line' ? `(?<![^\\n\\t])${GAP}${body}${GAP}(?![^\\n\\t])` : `^${GAP}${body}${GAP}$`, 'u');
-  return new RegExp(`${edges && is(BEFORE, chars[0]) ? `(?<!${BEFORE}${UNSEEN})` : ''}${body}${edges && is(AFTER, chars.at(-1)) ? `(?!${UNSEEN}${AFTER})` : ''}`, 'iu');
+  if (!edges) return new RegExp(body, 'iu');
+  const amount = chars.join('').match(/^[-\u2212]?\p{Sc}?\p{Nd}/u)?.[0]; // it starts with a number
+  const before = `${is(BEFORE, chars[0]) ? `(?<!${BEFORE}${UNSEEN})` : ''}${amount ? (/^[-\u2212]/.test(amount) ? `(?<!${LETTER})` : `(?<!${MINUS}|${DIGIT}(?:[.,]|${GROUP}))`) : ''}`;
+  const after = `${is(AFTER, chars.at(-1)) ? `(?!${UNSEEN}${AFTER})` : ''}${is(DIGIT, chars.at(-1)) ? `(?![.,](?!${ZEROS})${DIGIT}|${GROUP})` : ''}`;
+  return new RegExp(`${before}${body}${after}`, 'iu');
 }
 // The text of the element that matched, one line of FOUND_MAX characters at most round the match. A cut starts at a space
 // or a letter of an unspaced script, so no token loses the start that redact knows it by.

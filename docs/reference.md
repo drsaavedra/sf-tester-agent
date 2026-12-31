@@ -1448,7 +1448,9 @@ Some codes have cases that their message in the table does not show:
 - `BAD_ARGS` from `sf_wait`: a `text` or a `toast` that is empty, a `type` with no `toast`, or an `exact` with a `toast`. With `any`, put `gone` and
   `exact` in each condition. A route is refused before its first step.
 - `TIMEOUT` from `sf_wait`: no text on the page agrees with `text`. The rules of the match are these:
-  - The text matches whole words, in any letter case. "Active" is not found in "Inactive". The same rule applies with `gone`.
+  - The text matches whole words, in any letter case. "Active" is not found in "Inactive" or "Not_Active". The same rule applies with `gone`.
+  - A number is one word with its minus and its separators. "5" is not found in "2.5" or "-5", and "1" is not found in "1,000". But "100" is found in
+    "100.00", which is the same amount.
   - Two texts that the page draws with no gap between them are one word. "active" is not found in `In<b>active</b>`. A gap that only CSS makes
     parts two words, and so does a new line or a button.
   - Japanese, Chinese, Thai, Lao, Khmer and Burmese put no space between words. In these scripts, a text is also found in a longer word.

@@ -123,7 +123,7 @@ A limit does not give a wrong PASS or a wrong FAIL about the page, with these ex
 
 ### Waits for text
 
-- **L57** `sf_wait` without `exact`: a longer text that holds the full words. "Approved" is found in "Not Approved", and 承認 is found in 未承認. Read `found`, the text of the element that matched. It is the first copy that shows, thus it can be "Not Approved" when the page also shows "Approved". For a status, use `exact`.
+- **L57** `sf_wait` without `exact`: a longer text that holds the full words. "Approved" is found in "Not Approved", "Active" is found in "Non-Active", and 承認 is found in 未承認. Read `found`, the text of the element that matched. It is the first copy that shows, thus it can be "Not Approved" when the page also shows "Approved". For a status, use `exact`.
 - **L58** `sf_wait`: a text of full size that `clip-path: inset(100%)` cuts away. The tool counts it as shown, but a user does not see it. A test on a local page showed this. Use `sf_screenshot` if a component uses `clip-path`.
 - **L59** `sf_wait`: a text in a `span` that has `content-visibility: hidden`. The browser draws the text, because that style has no effect on a `span`, but the tool answers `TIMEOUT`. A test on a local page showed this.
 
