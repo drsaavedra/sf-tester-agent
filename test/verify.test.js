@@ -2563,10 +2563,14 @@ test('verify runs grants object and field checks in the record validate, verifie
 });
 test('a runAs no on an expected grants yes is NEEDS BROWSER naming the session-based set that grants it; a no stays a PASS', { timeout: 30_000 }, async (t) => {
   const { file } = project(t, [grants('g1', { read: true, delete: false })]);
-  const go = (o, bad) => run(['verify', '--org', 'o', '--checks', file], { api: o.api, sf: async (args) => (args[2] === 'validate' ? OK_ENVELOPE : REPORT_OF(bad ? [] : ['c0_1'], bad ?? { c0_0: 'Standard Platform User + SfUi_Probe cannot read SfUiProbe__c' })) });
+  const go = (o, bad, checks = file) => run(['verify', '--org', 'o', '--checks', checks], { api: o.api, sf: async (args) => (args[2] === 'validate' ? OK_ENVELOPE : REPORT_OF(bad ? [] : ['c0_1'], bad ?? { c0_0: 'Standard Platform User + SfUi_Probe cannot read SfUiProbe__c' })) });
   // A test cannot activate a session-based set (measured), so runAs cannot show a grant that rests on one.
   const r = await go(org({ sessionSets: ['SfUi_Probe'], grantIds: ['0PSnamed'] }));
   assert.ok(r.out.some((l) => l.startsWith('NEEDS BROWSER g1 read SfUiProbe__c runAs cannot activate the session-based SfUi_Probe') && l.includes('so it cannot show a grant that rests on it; sf_login_as runs no login flow')), r.out.join('\n'));
+  // Two that each grant it are "them".
+  const two = project(t, [grants('g1', { read: true, delete: false }, { persona: BOTH })]).file;
+  const them = await go(org({ sessionSets: BOTH.permissionSets, grantIds: ['0PSnamed', '0PSsecond'] }), undefined, two);
+  assert.ok(them.out.some((l) => l.startsWith('NEEDS BROWSER g1 read SfUiProbe__c runAs cannot activate the session-based SfUi_Probe or SfUi_Second, so it cannot show a grant that rests on them; ')), them.out.join('\n'));
   // Control: the session-based set grants delete, not read, so it cannot be why read is missing: the FAIL stands.
   const other = await go(org({ sessionSets: ['SfUi_Probe'], grantIds: ['0PSnamed'], objectGrants: ['Delete'] }));
   assert.ok(other.out.some((l) => l.startsWith('FAIL g1 read SfUiProbe__c Standard Platform User + SfUi_Probe cannot read SfUiProbe__c')), other.out.join('\n'));
@@ -3760,6 +3764,7 @@ test('recordAccess: a yes for a user who holds a session-based set or group is N
   assert.equal(r.out[0], 'NEEDS BROWSER ra SfUiPrivate__c a0T000000000000 session-based source: valid only in the session that activates it: user-005A@x holds SfUi_Sess, so read true may need that session: as user-005A@x, read /ui-api/records/a0T000000000000?layoutTypes=Full&modes=View with sf_api as=user after sf_login_as, and open the page only if that read cannot answer (403: no access in that session); sf_login_as runs no login flow, so its session may not activate SfUi_Sess: a no read there is not a FAIL (read from UserRecordAccess for user-005A@x; no active restriction or scoping rule on SfUiPrivate__c; session-based SfUi_Sess) (requirement: req ra)');
   assert.ok(o.asked.some((q) => q.includes("FROM PermissionSetAssignment WHERE AssigneeId = '005A' AND IsActive = true AND ")), o.asked.join('\n'));
   assert.match((await gora(p, org({ access: [URA(true)] }))).out[0], /^PASS ra /, 'control: no session-based source');
+  assert.match((await gora(p, org({ access: [URA(true)], sessions: ['SfUi_Sess', 'Other_Sess'] }))).out[0], /its session may not activate SfUi_Sess, Other_Sess: a no read there is not a FAIL \(.*; session-based SfUi_Sess, Other_Sess\)/);
   const no = org({ access: [URA(false)], sessions: ['SfUi_Sess'] });
   assert.match((await gora(p, no)).out[0], /^FAIL ra .* read is false, the requirement says true/);
   // URA ignored a session set not activated (11f): a yes the requirement says should not be there stays a FAIL.

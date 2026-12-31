@@ -2432,7 +2432,7 @@ async function recordAccessCheck(c, ctx) {
   const acts = hand.filter((v) => v !== 'read');
   const look = [(hand.includes('read') || open.hides) && `${asUser(`/ui-api/records/${found[0].Id}?layoutTypes=Full&modes=View`)} (403: no access${sources.length ? ' in that session' : open.hides && acts.length ? ' at all' : ''}${open.hides && acts.length ? '; a record it shows answers read only' : ''})`,
     acts.length && `for ${acts.join(', ')}, open the record page after sf_login_as and look for its own ${acts.map((v) => ACTION[v]).join(', ')} action, which a layout can leave out, so a missing one alone is no answer`].filter(Boolean);
-  if (!off.length && hand.length) return { check: c.id, name: base.name, detail, status: 'handoff', error: `${why.join('; ')}: as ${name}, ${look.join('; ')}${sources.length ? `; ${noFlow(sources)}` : ''}` };
+  if (!off.length && hand.length) return { check: c.id, name: base.name, detail, status: 'handoff', error: `${why.join('; ')}: as ${name}, ${look.join('; ')}${sources.length ? `; ${noFlow(sources.join(', '))}` : ''}` };
   if (!off.length) return { ...base, status: 'pass' };
   return { ...base, status: 'fail', error: off.map((v) => `${v} is ${got[ACCESS[v]]}, the requirement says ${c.expect[v]}`).join('; ') };
 }
