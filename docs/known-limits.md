@@ -12,7 +12,7 @@ The 93 findings have these classes: 13 false pass, 39 false failure, 19 unclear 
 - 38 findings are in 29 limits.
 - 13 fix-list entries came after the break run: 4 from a time zone test, 1 about `sf_api` queries and 8 from the access checks.
 
-The fix list thus has 55 entries. This preview corrects 52 entries. It corrects 3 entries in part: F37, F38 and F39. F56 and F57 came later, and these numbers do not include them. This preview does not correct F57.
+The fix list thus has 55 entries. This preview corrects 52 entries. It corrects 3 entries in part: F37, F38 and F39. The entries from F56 came later, and these numbers do not include them. This preview does not correct F57.
 
 How to read the classes and the ids:
 
@@ -44,7 +44,7 @@ No open fix-list entry has one of these three classes. The findings of these cla
 
 ## Limits
 
-A limit does not give a wrong PASS or a wrong FAIL about the page, with four exceptions: L28, L41, L43 and L44 can give a wrong PASS. For the other limits, the tool cannot do the work, or its error is not clear. There is no L13: that entry is F42, which this preview corrects. L31 to L35 did not come from the break run: they came from the corrections. L37 came from the `grants` check kind, L38 from the `recordAccess` check kind, L39 from the admin alias check, and L40 from the `drawnOpacity` reading. L41 to L43 came from the corrections to saved routes and to the list search, L44 from the check of long lists, L45 from the console apps, L46 from the browser prompts, L47 and L48 from `sf_go` and the keys of the browser, L49 and L50 from the pages that a click opens, L51 from the masked passwords, and L52 and L53 from the gaps that testers recorded.
+A limit does not give a wrong PASS or a wrong FAIL about the page, with these exceptions. L28, L41, L43, L44, L57, L58 and L61 can give a wrong PASS. L59 and L60 can give a wrong FAIL. For the other limits, the tool cannot do the work, or its error is not clear. There is no L13: that entry is F42, which this preview corrects. L31 to L35 did not come from the break run: they came from the corrections. L37 came from the `grants` check kind, L38 from the `recordAccess` check kind, L39 from the admin alias check, and L40 from the `drawnOpacity` reading. L41 to L43 came from the corrections to saved routes and to the list search, L44 from the check of long lists, L45 from the console apps, L46 from the browser prompts, L47 and L48 from `sf_go` and the keys of the browser, L49 and L50 from the pages that a click opens, L51 from the masked passwords, and L52 and L53 from the gaps that testers recorded. L57 to L61 came from the corrections to waits, field reads and verdicts.
 
 ### Forms and fields
 
@@ -62,6 +62,8 @@ A limit does not give a wrong PASS or a wrong FAIL about the page, with four exc
 - **L12** This preview corrects L12 together with F19: `sf_set_fields` sets a Geolocation field in inline edit on a page that has a second pair of Latitude and Longitude boxes. The check is a test that uses no org.
 - **L33** `sf_assert_field` with `via: "ui"` or `via: "both"`: a Number or a Percent for a user whose locale uses a comma as the decimal mark. The tool reads only the English separators, and the answer is `FIELD_VALUE_MISMATCH`. This limit comes from the code: no test did it. Use `via: "api"`.
 - **L34** `sf_set_fields`: a lookup by record id on an Aura lookup field. The dropdown shows the record, but the tool cannot read the id of that option, and it can read the ids of the other options. The tool searches again for 60 s and answers `NOT_SEARCHABLE_YET`. That message says that the dropdown listed only other records, which is not correct. This limit comes from the code: no test did it. If no other record has the same name, give the name of the record, not its id.
+
+- **L61** `sf_assert_field` with `via: "ui"` or `via: "both"`: the page shows the label only in the panel of a different record, because the field of the record is on a closed tab. The tool finds one field with the label, thus it reads the value of the other record. With `via: "both"`, the stored value must also agree. This limit comes from the code: no test did it. Open the tab of the field first.
 
 ### Lists
 
@@ -119,6 +121,12 @@ A limit does not give a wrong PASS or a wrong FAIL about the page, with four exc
 
 - **L29** `sf_page_snapshot`: a page whose content is in an iframe, for example a Visualforce tab or a web tab. `sf_page_snapshot` takes no `frame`. `sf_wait`, `sf_click`, `sf_fill` and `sf_measure` take `frame`.
 
+### Waits for text
+
+- **L57** `sf_wait` without `exact`: a longer text that holds the full words. "Approved" is found in "Not Approved", and 承認 is found in 未承認. Read `found`, the text of the element that matched. It is the first copy that shows, thus it can be "Not Approved" when the page also shows "Approved". For a status, use `exact`.
+- **L58** `sf_wait`: a text of full size that `clip-path: inset(100%)` cuts away. The tool counts it as shown, but a user does not see it. A test on a local page showed this. Use `sf_screenshot` if a component uses `clip-path`.
+- **L59** `sf_wait`: a text in a `span` that has `content-visibility: hidden`. The browser draws the text, because that style has no effect on a `span`, but the tool answers `TIMEOUT`. A test on a local page showed this.
+
 ### Layout readings
 
 - **L40** `sf_measure`: `drawnOpacity` counts `opacity` and `filter: opacity()` on the element and on what is above it. It does not count a transparent text colour, a mask, a blend mode or an SVG filter. It also does not count a fade on something inside the element: a component whose text is in a faded inner element gives 1. Thus a check for 1 can pass on a text that is not easy to read. Aim at the text itself, and read its colour with `styles`.
@@ -126,6 +134,8 @@ A limit does not give a wrong PASS or a wrong FAIL about the page, with four exc
 ### Sessions and users
 
 - **L30** This preview corrects L30: `sf_login_as` from one Login As user to a second user, or back to the admin. The tool first removes the cookies of the session's browser and logs in again as the admin, as `sf_start` does. Then it becomes the user. The tool does the same after a `sf_login_as` that failed. One test uses no org. On a test org, 27 changes of user gave the correct user, each in less than 4 s. `sf_whoami` can take 16 s after a Lightning page closes in the page, because Lightning no longer names the app. The tool waits 15 s for the name before it reads the navigation bar.
+
+- **L60** `sf_scenario`: a check that failed because it ran as the incorrect user or at the incorrect page size. A pass as the correct user is a different check, thus it does not remove the FAIL. End the scenario, then start it again and do all its steps as the correct user.
 
 ### Saved routes
 
@@ -202,3 +212,12 @@ The entries are in the sequence of their numbers. Where a correction adds a wait
 - **F57** With State and Country picklists on, `sf_set_fields` sets `BillingCountryCode` and `BillingStateCode` by the name that the list shows ("Canada"). `sf_assert_field` takes the stored code ("CA") and finds the name in the address that the page shows. Before, `sf_set_fields` gave `FIELD_NOT_SHOWN` for a box that showed.
 - **F58** `sf_fill` with no `role` types into a number box or a search box when no textbox has the name. Before, a number box of a custom component gave `NOT_FOUND` after 10 s.
 - **F59** Each tool refuses an argument that it does not have, and names it. Before, a direct call dropped the argument, and thus `sf_wait` with a `role` passed on any text.
+- **F70** `sf_wait` matches whole words, also with `gone`, and gives the text of the matched element in `found`. Before, "Active" passed on "Inactive", and the check recorded only the text that you asked for.
+- **F71** `sf_wait` has `exact`, for a text that is the whole text of one element. A check and a saved route keep it. L57 gives the limit without it.
+- **F72** `sf_wait` and `sf_assert_field` do not count a text with nothing drawn as shown, for example at font size 0 or off the page. Before, such a text gave a PASS. L58 gives the case that is not corrected.
+- **F73** A tool that you scope with `lwcApiName` answers `AMBIGUOUS` when the component shows more than once, and `lwcNth` picks the copy. Before, the tool could use the first copy without a message. If the page shows two copies for a moment, the tool counts them again after 1 s.
+- **F74** `sf_measure` and `sf_on_top` give `visible: 0` for an element that CSS hides with `visibility` or `content-visibility`. Before, they counted the box of the element, which stays.
+- **F75** `sf_assert_field` answers `AMBIGUOUS` when more than one field on the page has the label. It reads the one that the page names as the field, if there is one. Before, the tool read the first one, thus the panel of a different record could give the answer. No test did this on an org.
+- **F76** `sf_scenario` refuses a plan that changes the kind of the open scenario. Before, a scenario with a failed check could become negative and end as a PASS.
+- **F77** A pass as a different user, or at a different page size, does not remove a failed check of `sf_scenario`. Before, it did, and the scenario ended as a PASS. L60 gives the limit.
+- **F78** The checks of `sf_scenario` keep the `neverSeen` and the `coverUnchecked` of an `sf_wait`. Before, only the result of the wait showed them.
