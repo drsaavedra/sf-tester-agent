@@ -1053,6 +1053,7 @@ async function waitFor(scope, { text, gone = false, exact = false, any, timeout 
       if (!(await root.count())) return [null, 0];
       read = await root.evaluate(mark, [find, whole && words, m], { timeout: 1_000 }).then(() => 'read', (e) => { if (e.name === 'TimeoutError') return null; if (!lost(e) || /closed/i.test(e.message)) throw e; return 'lost'; });
       if (read === 'lost') return [null, 0]; // a navigation took the page
+      if (!read && Date.now() >= end) return [null, null]; // a busy page answered no read in time
     }
     // The mark can be on the scope itself, which locator() does not look at.
     const shown = root.locator(`[data-sf-ui-text="${m}"]`).or(root.locator(`xpath=self::*[@data-sf-ui-text="${m}"]`)).locator('visible=true');
@@ -1066,6 +1067,7 @@ async function waitFor(scope, { text, gone = false, exact = false, any, timeout 
     if (began.newer) scope = c.gone ? began : (await began.newer()) || began;
     const doc = c.gone && (await docOf());
     const [shown, n] = await copies(patterns[index]);
+    if (n === null) return false; // says neither shown nor gone, so what the polls before it saw stands
     unread.delete(index);
     if (n === 0) { covers.delete(index); return !!c.gone && doc !== null && doc === (await docOf()); }
     if (c.gone) { // gone once every copy is collapsed, as shown reads them; a lost read or an 11th copy is still there

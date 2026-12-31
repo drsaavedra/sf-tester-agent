@@ -3069,6 +3069,18 @@ test('a gone wait does not count a lost read as seeing the text, no org', { time
   assert.equal(r.neverSeen, true);
 });
 
+// No org: a page busy with its own work answers no read of its text: the wait ends at its limit, and takes it as neither shown nor gone.
+test('a wait whose reads of the page all time out ends at its time limit, no org', { timeout: 30_000 }, async () => {
+  const late = () => new Promise((_, no) => setTimeout(no, 200, Object.assign(new Error('Timeout'), { name: 'TimeoutError' })));
+  const scope = { page: () => ({ context: () => ({}), evaluate: async () => 1 }), ariaSnapshot: async () => '', ...copiesOf({ count: async () => 1 }), evaluate: late };
+  for (const gone of [false, true]) {
+    const t0 = Date.now();
+    const code = await Promise.race([act.waitFor(scope, { text: 'x', gone, timeout: 300 }).then(() => 'passed', (e) => e.code), new Promise((ok) => { setTimeout(ok, 5_000, 'still reading').unref(); })]);
+    assert.equal(code, 'TIMEOUT', `gone ${gone}`);
+    assert.ok(Date.now() - t0 < 1_500, `took ${Date.now() - t0} ms`);
+  }
+});
+
 // No org: a copy removed between the count and its read comes back detached, so it is no sighting either.
 test('a gone wait does not count a copy removed mid-read as seeing the text, no org', { timeout: 30_000 }, async () => {
   let reads = 0;
