@@ -414,7 +414,7 @@ keep such a check in a check file.
   record type the object lacks is an ERROR, an inactive one is an ERROR, and `Master` is always valid.
   A check with no `flexiPage` reads the layout only, and a Dynamic Forms page can differ from the layout. A field that
   is required on its own definition is required on each form, thus the check answers from the definition when the layout
-  holds the field. In all other cases:
+  holds the field. If that check names an `app` that the persona cannot open, it is an ERROR. In all other cases:
   - With no `app`, the line says `not checked: the Lightning page, only the layout was read`. When the project holds a
     record page of the object that places fields, the line names the page. A PASS of the layout is then NEEDS BROWSER:
     give `app`, or `flexiPage` and `app`. A FAIL of the layout stays a FAIL.
@@ -440,7 +440,8 @@ keep such a check in a check file.
   an ERROR. When the app gives no page for the persona, the default page of the object decides. The org gives that
   default only for a custom object, so for a standard object its file must be on the branch, else the check is an ERROR.
   A PASS is NEEDS BROWSER, and the line names the set or group, when only a session-based set or group gives the
-  persona the read of the field or the access to the app. A FAIL stays a FAIL.
+  persona the read of the object, the read of the field or the access to the app. A FAIL stays a FAIL. A persona that
+  cannot read the object gets no different answer: use a `grants` check for that.
 - **`classAccess` checks** say whether the persona can call an Apex class, which a `record` check cannot see because
   `System.runAs` ignores class access. A permission set file on the branch decides for itself (its `<classAccesses>`
   block), else the org's `SetupEntityAccess` for the profile, the named sets and a group's component sets, less what the

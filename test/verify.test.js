@@ -1600,6 +1600,17 @@ test('pageRequired: a PASS on a field only a session-based set lets the persona 
   assert.match(await go1({ fieldGrantIds: ['0PSprofile', '0PSnamed'] }), /^PASS size /, 'the profile reads it too: no session needed');
   assert.match(await go1({}, { required: false }), /^FAIL size Size__c required is true, the requirement says false/, 'a FAIL is unchanged');
   assert.match(await go1({ fieldGrantIds: [] }), /^FAIL size Size__c .* cannot read Size__c/, 'a no is unchanged');
+  // A branch set file that needs activation.
+  const set = SESSION_SET('<fieldPermissions><editable>false</editable><field>SfUiTyped__c.Size__c</field><readable>true</readable></fieldPermissions>');
+  assert.ok((await go1({ fieldGrantIds: [] }, { set })).startsWith(handed));
+  assert.match(await go1({ fieldGrantIds: [] }, { set: set.replace('Required>true', 'Required>false') }), /^PASS size /, 'control: the same file needing no activation');
+  // The object: a record page opens only for a persona that reads it. A no on it is not what this check answers.
+  const object = (grantIds, o = {}) => go1({ fieldGrantIds: ['0PSprofile'], grantIds, ...o });
+  assert.ok((await object(['0PSnamed'])).startsWith(handed), await object(['0PSnamed']));
+  assert.match(await object(['0PSnamed'], { sessionSets: [] }), /^PASS size /, 'control: the same set needing no activation');
+  assert.match(await object(['0PSprofile', '0PSnamed']), /^PASS size /, 'the profile reads the object too');
+  assert.match(await object(['0PSnamed'], { allData: 'view' }), /^PASS size /, 'View All Data on the profile reads it too');
+  assert.match(await object([]), /^PASS size /, 'a no on the object is unchanged');
   // A hand-off for another reason also says what a Login As session may lack.
   const dyn = await go1({}, { form: FLEXI_XML('required').replace('<FlexiPage>', '<FlexiPage><sobjectType>SfUiTyped__c</sobjectType><type>RecordPage</type>') });
   assert.match(dyn, /^NEEDS BROWSER size Size__c the project holds the Dynamic Forms page Dyn of SfUiTyped__c, .*; sf_login_as runs no login flow, so its session may not activate SfUi_Probe: no Size__c there is not a FAIL \(/, dyn);
@@ -1614,14 +1625,15 @@ test('pageRequired: a PASS on a field only a session-based set lets the persona 
   assert.match(await vaf(), /^NEEDS BROWSER size /, 'control: no View All Fields');
 });
 
-test('pageRequired: a PASS in an app only a session-based set opens is NEEDS BROWSER, with and without a flexiPage', { timeout: 30_000 }, async (t) => {
+test('pageRequired: a PASS in an app only a session-based set opens is NEEDS BROWSER, with a flexiPage, without one, and on a field its definition requires', { timeout: 30_000 }, async (t) => {
   const flexi = (field) => ({ flexiPageRegions: [{ itemInstances: field ? [{ fieldInstance: { fieldItem: 'Record.Size__c', fieldInstanceProperties: [{ name: 'uiBehavior', value: 'required' }] } }] : [{ componentInstance: { componentName: 'force:detailPanel' } }] }] });
-  for (const flexiPage of ['SfUi_Dyn_Typed', undefined]) {
-    const go1 = async (o) => (await go(project(t, [{ ...page('size', [LAYOUT]), persona: NAMED, app: 'SfUi_App', flexiPage }]), org({ md: ORG_MD('Required'), flexi: flexi(flexiPage), typed: true, sessionSets: ['SfUi_Probe'], fieldGrantIds: ['0PSprofile'], ...o }))).out[0];
+  for (const [flexiPage, describe] of [['SfUi_Dyn_Typed'], [undefined], [undefined, { name: 'Size__c', nillable: false, createable: true, defaultedOnCreate: false }]]) {
+    const go1 = async (o) => (await go(project(t, [{ ...page('size', [LAYOUT]), persona: NAMED, app: 'SfUi_App', flexiPage }]), org({ md: ORG_MD('Required'), flexi: flexi(flexiPage), typed: true, sessionSets: ['SfUi_Probe'], fieldGrantIds: ['0PSprofile'], describe, ...o }))).out[0];
     const line = await go1({ appSets: ['0PSnamed'] });
     assert.ok(line.startsWith(`NEEDS BROWSER size Size__c ${onlySession('gets Size__c on the form', 'no Size__c')} (`), line);
     assert.match(await go1({ appSets: ['0PSnamed'], sessionSets: [] }), /^PASS size /, 'control: the same set needing no activation');
-    assert.match(await go1({ appSets: ['0PSprofile', '0PSnamed'] }), /^PASS size /, 'the profile opens it too');
+    assert.match(await go1({ appSets: ['0PSprofile', '0PSnamed'] }), describe ? /^PASS size .*; not checked: the Lightning page, / : /^PASS size /, 'the profile opens it too');
+    assert.match(await go1({ appSets: [] }), /^ERROR size Size__c Standard Platform User \+ SfUi_Probe cannot open app SfUi_App: /, 'nothing opens it');
   }
 });
 

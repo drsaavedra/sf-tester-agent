@@ -1399,12 +1399,13 @@ const DIFFERS = 'which can hold the field differently from the layout';
 async function pageCheck(c, ctx) {
   const rests = [];
   const r = await formCheck(c, ctx, rests);
-  if (!rests.length || !['pass', 'handoff'].includes(r.status)) return r;
-  // As grantResult: a PASS on a field or an app only a session-based source gives is the page's; a FAIL stays.
+  const needs = rests.filter(Boolean);
+  if (!needs.length || !['pass', 'handoff'].includes(r.status)) return r;
+  // As grantResult: a PASS on an object, a field or an app only a session-based source gives is the page's; a FAIL stays.
   const miss = `no ${c.field}`;
-  return { ...r, status: 'handoff', error: r.error ? `${r.error}; ${noFlow(sourcesOf(rests), miss)}` : onlyInSession(c, `gets ${c.field} on the form`, rests, miss) };
+  return { ...r, status: 'handoff', error: r.error ? `${r.error}; ${noFlow(sourcesOf(needs), miss)}` : onlyInSession(c, `gets ${c.field} on the form`, needs, miss) };
 }
-// rests: filled with the needs (sourcesOf) of the persona's read of the field and of its app.
+// rests: filled with the needs (sourcesOf) of the persona's read of the object and the field, and of its app.
 async function formCheck(c, ctx, rests) {
   const { s, api, proj } = ctx;
   const openApp = async () => {
@@ -1440,9 +1441,11 @@ async function formCheck(c, ctx, rests) {
     // A field the org lacks has no org grants, and a profile file's name does not map from its label: not checkable.
     if (!read.ok && !f) throw new Error(`read access to ${c.field} is not checkable: the org lacks the field and no permission set on the branch grants it`);
     if (!read.ok) return { check: c.id, name: c.field, status: 'fail', error: `${whoOf(c)} cannot read ${c.field}`, detail: `field-level security from ${read.from}` };
-    rests.push(...[await restsOn(read, () => viewAllFields(c, ctx))].filter(Boolean));
+    rests.push(await restsOn(read, () => viewAllFields(c, ctx)));
     security = `; readable from ${read.from}`;
   }
+  // Only what the object read rests on: a persona that cannot read the object is a grants check's answer, not this one's.
+  rests.push(await restsOn(await objectVerb(c, ctx, objectName, 'read'), () => allData(c, ctx, 'read')));
   let landed = '', unread = '', pages = [];
   // on(name): every copy of a field on the form, each { behavior, rules }: a page may place one field more than once.
   // API names are case-insensitive: a form may spell the field differently from the check.
@@ -1491,12 +1494,12 @@ async function formCheck(c, ctx, rests) {
   if (form === 'page' && !fieldReq) return { ...base, status: 'handoff', error: `the form was a Dynamic Forms page of ${c.object}, not the layout: only the rendered page answers`, detail: `${label} from ${from}; ${byField}${unread}` };
   if (form === 'page' && !copies.length) return { ...base, status: 'pass', detail: byField };
   // The app says which page the persona gets, so it answers before the layout does; only the field's own definition stands without it.
-  if (c.app && !c.flexiPage && (!fieldReq || !copies.length)) {
-    const got = await appPages(c, ctx, objectName);
+  if (c.app && !c.flexiPage) {
+    const got = !fieldReq || !copies.length ? await appPages(c, ctx, objectName) : [];
     await openApp();
     const dyn = got.find((x) => x.places);
     if (dyn) return { ...base, status: 'handoff', error: `the persona gets the Dynamic Forms page ${dyn.page}${dyn.type ? ` for record type ${dyn.type}` : ''} in ${c.app}, ${DIFFERS}: give flexiPage ${dyn.page}${dyn.type ? ` and recordType ${dyn.type}` : ''} too`, detail: `${label} from ${from}${unread}` };
-    unread = `; the persona gets ${[...new Set(got.map((x) => x.page ?? "Lightning's own page"))].join(', ')} in ${c.app}, which places no fields`;
+    if (got.length) unread = `; the persona gets ${[...new Set(got.map((x) => x.page ?? "Lightning's own page"))].join(', ')} in ${c.app}, which places no fields`;
   }
   if (!copies.length) return { ...base, status: 'fail', error: `not on ${label}`, detail: `${label} from ${from}${whole ? `; its compound field ${whole} is not on it either` : ''}${landed}${unread}` };
   // Required on Name holds for LastName alone; on any other compound the form does not say for which part.
@@ -1665,26 +1668,14 @@ async function readAccess(c, rules, ctx, describe) {
   let defs;
   // In a namespaced org the describe holds the prefixed name, which ObjectPermissions and FieldPermissions queries need.
   const sobject = describe?.name ?? c.object;
-  // A branch set row for an object the branch defines decides it, even when the org holds none: the object is new.
-  let inFile = false;
-  const got = await personaGrants(c, {
-    rest, proj,
-    // A muting set's View All or Modify All mutes only that: only its allowRead takes Read away, and its row says nothing of inFile.
-    fileGrants: (xml, muting) => {
-      const mine = objectRows(xml, c, proj);
-      if (muting) return mine.some((b) => /<allowRead>true</.test(b));
-      inFile ||= mine.length > 0;
-      return mine.some((b) => /<(allowRead|viewAllRecords|modifyAllRecords)>true</.test(b));
-    },
-    orgGrants: async (ids) => (await rest(`SELECT Id FROM ObjectPermissions WHERE SobjectType = '${sq(sobject)}' AND PermissionsRead = true AND ParentId IN (${inList(ids)}) LIMIT 1`)).length > 0,
-  });
+  const got = await objectVerb(c, ctx, sobject, 'read');
   const object = got.ok;
   // rests: the session-based sources each read rests on, if any.
   const rests = { object: await restsOn(got, () => allData(c, ctx, 'read')), fields: {} };
   if (!object) {
     // An object no set holds a row for (Task, Event, User) has no object permission to read: not decided, never hidden.
     // A branch-defined object's set row decides it, unless the profile reads every object (View or Modify All Data).
-    const inBranch = inFile && [c.object, ownName(proj.namespace, c.object, { object: true })].some((n) => resolveCI(proj, objectFile(n)));
+    const inBranch = got.inFile && [c.object, ownName(proj.namespace, c.object, { object: true })].some((n) => resolveCI(proj, objectFile(n)));
     if (inBranch ? got.allData : !(await rest(`SELECT Id FROM ObjectPermissions WHERE SobjectType = '${sq(sobject)}' LIMIT 1`)).length) return { object: 'unknown', fields, none: [], rests };
     return { object, fields, none: [], rests };
   }
@@ -1968,23 +1959,29 @@ async function grantsCheck(c, ctx) {
   return [await permissionGrant(c, ctx, queryOf(ctx.s, ctx.api))];
 }
 
-// One verb on one object: the persona's branch set row decides it, else the org's rows, then Modify or View All Data.
-// An object no org set holds a row for (Task, Event) has none to read: an ERROR. memo keeps that row query across verbs.
-async function objectGrant(c, ctx, sobject, verb, memo) {
+// One verb's object rows: the persona's branch set row decides it, also for an object only the branch holds (inFile: there is
+// one), else the org's rows.
+async function objectVerb(c, ctx, sobject, verb) {
   const { proj } = ctx;
   const rest = queryOf(ctx.s, ctx.api);
   const [col, tags] = VERBS[verb];
   let inFile = false;
-  // Modify or View All Data may give the verb outside the session that a session-based row needs.
-  const got = await decide(() => personaGrants(c, {
+  const got = await personaGrants(c, {
     rest, proj,
     // A muting set mutes only the permission it names, and its row decides nothing.
     fileGrants: (xml, muting) => { const m = objectRows(xml, c, proj); if (!muting) inFile ||= m.length > 0; return m.some((b) => new RegExp(muting ? `<allow${col}>true<` : `<(${tags})>true<`).test(b)); },
     // userObjectRead's grantedBy asks the same WHERE for a fail, so both build it with objectFrom.
     orgGrants: async (ids) => (await rest(`SELECT Id FROM ${objectFrom(sobject, verb)} AND ParentId IN (${inList(ids)}) LIMIT 1`)).length > 0,
-  }), () => allData(c, ctx, verb));
+  });
+  return { ...got, inFile };
+}
+// One verb on one object: its rows, then Modify or View All Data.
+// An object no org set holds a row for (Task, Event) has none to read: an ERROR. memo keeps that row query across verbs.
+async function objectGrant(c, ctx, sobject, verb, memo) {
+  const rest = queryOf(ctx.s, ctx.api);
+  const got = await decide(() => objectVerb(c, ctx, sobject, verb), () => allData(c, ctx, verb));
   // memo.rows holds the query, so verbs run together share it.
-  if (!got.ok && !inFile && !(await (memo.rows ??= rest(`SELECT Id FROM ObjectPermissions WHERE SobjectType = '${sq(sobject)}' LIMIT 1`).then((r) => r.length > 0)))) {
+  if (!got.ok && !got.inFile && !(await (memo.rows ??= rest(`SELECT Id FROM ObjectPermissions WHERE SobjectType = '${sq(sobject)}' LIMIT 1`).then((r) => r.length > 0)))) {
     throw Object.assign(new Error(`no permission set in the org holds a row for ${c.object}, so permission rows do not decide its access: no answer`), { code: 'NO_ROWS' });
   }
   return got;
