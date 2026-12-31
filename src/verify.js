@@ -1331,13 +1331,15 @@ const unpermissionable = (c, f, fieldXml) => (fieldFromFile(c, f, fieldXml) ? RE
 const grantResult = (c, name, { from, branch, session }, ok, want, [can, cannot], by, proves = 'a save') => {
   const base = { check: c.id, name, detail: `${from}; a grant read: it proves the grant, not that ${proves} succeeds`, evidence: sourced(branch) };
   // An expected yes resting on a session-based set or group is the page's, read in that session (choice 2); an unexpected yes stays a FAIL.
-  if (ok && want && session?.length) return { ...base, status: 'handoff', error: `session-based source: valid only in the session that activates it: ${whoOf(c)} ${can} only in a session that activates ${session.join(', ')}; ${noFlow(session)}` };
+  if (ok && want && session?.length) return { ...base, status: 'handoff', error: onlyInSession(c, can, session) };
   return ok === want ? { ...base, status: 'pass' } : { ...base, status: 'fail', error: ok ? `${whoOf(c)} ${can}, the requirement says not${by ? `; ${by}` : ''}` : `${whoOf(c)} ${cannot}${by ? `; ${by}` : ''}` };
 };
 // The cheaper read before the page (spec choice 15): sf_api as=user on a UI API path, in a Login As session.
 const asUser = (path) => `read ${path} with sf_api as=user after sf_login_as, and open the page only if that read cannot answer`;
 // Login As runs no login flow (spec limit 46), so it may lack the session a session-based set needs.
 const noFlow = (sets) => `sf_login_as runs no login flow, so its session may not activate ${sets.join(', ')}: a no read there is not a FAIL`;
+// Why an expected yes that only session-based sources give is handed off; can: what the persona can do there.
+const onlyInSession = (c, can, session) => `session-based source: valid only in the session that activates it: ${whoOf(c)} ${can} only in a session that activates ${session.join(', ')}; ${noFlow(session)}`;
 // The sets that would grant what a persona lacks: branch set files, else up to five custom-first org sets from `from` (an
 // SObject and WHERE; p the path to its PermissionSet). No `from`: only the branch is searched, and `none` says why.
 async function grantedBy(ctx, granted, from, p = '', none) {
@@ -1903,6 +1905,8 @@ async function classCheck(c, name, ctx) {
   const detail = `${read.from}; ${apiNote}`;
   // A class only the branch holds has no org grants yet: whatever the org says of it is the branch's answer.
   const base = { check: c.id, name, detail, evidence: sourced(read.branch || !org) };
+  // As grantResult: an expected yes only a session-based source gives is the page's; an unexpected one stays a FAIL.
+  if (c.expect.access && read.session) return { ...base, status: 'handoff', error: onlyInSession(c, `can call ${name}`, read.session) };
   if (read.ok === c.expect.access) return { ...base, status: 'pass' };
   return { ...base, status: 'fail', error: read.ok ? `${whoOf(c)} can call ${name}, the requirement says not` : `${whoOf(c)} cannot call ${name}` };
 }
@@ -2109,8 +2113,9 @@ async function flowAccessCheck(c, ctx) {
   } else {
     // Run Flows, else Manage Flow (Help: "Run Flow or Manage Flow"), the PermissionsManageInteraction column.
     const run = await personaHold(c, 'UserPermission', 'RunFlow', ctx);
-    const manage = run.ok ? null : await personaHold(c, 'UserPermission', 'ManageInteraction', ctx);
-    got = manage?.ok ? { ok: true, ...labelled(manage, 'Manage Flow') } : run;
+    // A session-based Run Flows still asks Manage Flow, which may let the persona run it outside the session.
+    const manage = run.ok && !(want && run.session) ? null : await personaHold(c, 'UserPermission', 'ManageInteraction', ctx);
+    got = manage?.ok && !(run.ok && manage.session) ? { ok: true, ...labelled(manage, 'Manage Flow') } : run;
     grant = [(x) => block(x, 'userPermissions').some((b) => /<name>(RunFlow|ManageInteraction)<\/name>/.test(b) && /<enabled>true</.test(b)), 'PermissionSet WHERE (PermissionsRunFlow = true OR PermissionsManageInteraction = true)'];
   }
   const by = want && !got.ok && grant ? await grantedBy(ctx, ...grant) : null;
@@ -2128,7 +2133,7 @@ async function flowAccessCheck(c, ctx) {
     agrees = !!m && !differ.length;
     version = `; ${!m ? `the org has no active version of ${c.flow}` : agrees ? 'the org\'s active version matches the branch flow' : `the org's active version differs: ${differ.join(', ')}`}`;
   }
-  const out = [grantResult(c, `${c.flow} run`, { from: `${got.from}; ${context}${note}${version}`, branch: got.branch || !agrees }, got.ok, want, [`can run ${c.flow}`, `cannot run ${c.flow}`], by, 'a run')];
+  const out = [grantResult(c, `${c.flow} run`, { from: `${got.from}; ${context}${note}${version}`, branch: got.branch || !agrees, session: got.session }, got.ok, want, [`can run ${c.flow}`, `cannot run ${c.flow}`], by, 'a run')];
   // Data lines answer the requirement only for a persona that should run the flow and can.
   if (user && got.ok && want) out.push(...await flowData(c, ctx, xml));
   // The screens are worth a browser only where the persona should reach them and can.

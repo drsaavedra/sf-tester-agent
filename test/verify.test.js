@@ -1993,6 +1993,27 @@ test('classAccess: the profile grants in the org; an org group grants through it
   assert.match((await grp(['Direct', 'Grp'], o)).out[0], /^PASS g /, 'the direct set grants although the group is muted');
 });
 
+test('classAccess: a yes only a session-based set gives is NEEDS BROWSER naming the set; another source, or a no, is unchanged', { timeout: 30_000 }, async (t) => {
+  const go = (o, access = true) => goc(project(t, [klass('c', { expect: { access } })]), org({ apexClass: CLS, ...o }));
+  const session = { sessionSets: ['SfUi_Probe'], grantedBy: ['0PSnamed'] };
+  const only = 'session-based source: valid only in the session that activates it: Standard Platform User + SfUi_Probe can call SfUiProbeController only in a session that activates SfUi_Probe; sf_login_as runs no login flow, so its session may not activate SfUi_Probe: a no read there is not a FAIL';
+  const r = await go(session);
+  assert.equal(r.code, 0, r.out.join('\n'));
+  assert.equal(r.out[0], `NEEDS BROWSER c SfUiProbeController ${only} (org; class API 66.0 from org) [verified] (requirement: req c)`, r.out.join('\n'));
+  // Author Apex reaches the class too, and holds only in the session as well.
+  assert.ok((await go({ sessionSets: ['SfUi_Probe'], authorApex: ['0PSnamed'] })).out[0].startsWith(`NEEDS BROWSER c SfUiProbeController ${only} (org, Author Apex; `));
+  // A branch set file that needs activation.
+  const p = project(t, [klass('c')]);
+  put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_CLS('SfUiProbeController').replace('</PermissionSet>', '<hasActivationRequired>true</hasActivationRequired></PermissionSet>'));
+  assert.ok((await goc(p, org({ apexClass: CLS }))).out[0].startsWith(`NEEDS BROWSER c SfUiProbeController ${only} (branch permission set SfUi_Probe; `));
+  assert.match((await goc(p, org({ apexClass: CLS, grantedBy: ['0PSprofile'] }))).out[0], /^PASS c /, 'the profile grants it beside the branch set');
+  assert.match((await go({ grantedBy: ['0PSnamed'] })).out[0], /^PASS c /, 'control: the same set needing no activation');
+  assert.match((await go({ ...session, grantedBy: ['0PSprofile', '0PSnamed'] })).out[0], /^PASS c /, 'the profile grants it too: no session needed');
+  assert.match((await go({ sessionSets: ['SfUi_Probe'] })).out[0], /^FAIL c .* cannot call SfUiProbeController/, 'a no is unchanged');
+  assert.match((await go({ sessionSets: ['SfUi_Probe'] }, false)).out[0], /^PASS c /, 'an expected no is unchanged');
+  assert.match((await go(session, false)).out[0], /^FAIL c .* can call SfUiProbeController, the requirement says not/, 'an unexpected yes stays a FAIL');
+});
+
 // A check whose persona names group Grp, covering a member set's key; the member's branch file grants the class or not.
 const MEMBER = `${D}permissionsets/SfUi_Probe.permissionset-meta.xml`;
 const grpCheck = (t, grant, extra = {}) => {
@@ -6265,6 +6286,27 @@ test('flowAccess: Manage Flow also runs an unrestricted flow, from a branch set 
   const red = faOrg({ grantors: ['Flow_Admins'] });
   await gofa(faProject(t, fa('f'), flow, FA_SET({ flow: false })), red);
   assert.ok(red.asked.some((q) => q.includes('FROM PermissionSet WHERE (PermissionsRunFlow = true OR PermissionsManageInteraction = true) AND IsOwnedByProfile = false')), red.asked.join('\n'));
+});
+
+test('flowAccess: a run only a session-based set gives is NEEDS BROWSER naming the set; another source, or a no, is unchanged', { timeout: 30_000 }, async (t) => {
+  const go = async (o, { run: want = true, restricted = true } = {}) => (await gofa(faProject(t, fa('f', { expect: { run: want } }), FA_FLOW({ restricted }), null),
+    faOrg({ sessionSets: ['SfUi_Probe'], objectGrants: ['Read', 'Edit'], fieldGrants: ['Read', 'Edit'], ...(restricted ? {} : { flowMeta: {} }), ...o }))).out[0];
+  const handed = (line, from) => assert.ok(line.startsWith(`NEEDS BROWSER f ${FA} run session-based source: valid only in the session that activates it: Standard Platform User + SfUi_Probe can run ${FA} only in a session that activates SfUi_Probe; sf_login_as runs no login flow, so its session may not activate SfUi_Probe: a no read there is not a FAIL (${from}; `), line);
+  const PASS = new RegExp(`^PASS f ${FA} run `);
+  const UNWANTED = new RegExp(`^FAIL f ${FA} run .* can run ${FA}, the requirement says not`);
+  // A restricted flow, by its flow access.
+  handed(await go({ grantedBy: ['0PSnamed'] }), 'org');
+  assert.match(await go({ grantedBy: ['0PSnamed'], sessionSets: [] }), PASS, 'control: the same set needing no activation');
+  assert.match(await go({ grantedBy: ['0PSprofile', '0PSnamed'] }), PASS, 'the profile enables it too: no session needed');
+  assert.match(await go({ grantedBy: ['0PSnamed'] }, { run: false }), UNWANTED, 'an unexpected yes stays a FAIL');
+  assert.match(await go({}), new RegExp(`^FAIL f ${FA} run .* cannot run ${FA}`), 'a no is unchanged');
+  // An unrestricted flow, by Run Flows or Manage Flow.
+  const open = { restricted: false };
+  handed(await go({ runFlow: ['0PSnamed'] }, open), 'org');
+  handed(await go({ manageFlow: ['0PSnamed'] }, open), 'org, Manage Flow');
+  handed(await go({ runFlow: ['0PSnamed'], manageFlow: ['0PSnamed'] }, open), 'org');
+  assert.match(await go({ runFlow: ['0PSnamed'], manageFlow: ['0PSprofile'] }, open), new RegExp(`^PASS f ${FA} run \\(org, Manage Flow; `), 'Manage Flow on the profile runs it outside the session');
+  assert.match(await go({ runFlow: ['0PSnamed'], manageFlow: ['0PSprofile'] }, { ...open, run: false }), new RegExp(`${UNWANTED.source} \\(org; `), 'an unexpected yes keeps its source');
 });
 
 test('flowAccess: each runInMode gives its context sentence; only the user modes read the data', { timeout: 30_000 }, async (t) => {
