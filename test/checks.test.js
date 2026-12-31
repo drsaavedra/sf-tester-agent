@@ -55,6 +55,27 @@ test('sf_wait records matched, or null on a timeout; a gone wait carries its tex
   assert.equal(checks.map('sf_wait', { any }, {}).actual, null);
 });
 
+// A pass that no poll saw, or whose cover went unread, says so on its record; the verdict does not read it yet.
+test('a wait\'s check keeps neverSeen and coverUnchecked, also inside any, and they change no verdict', () => {
+  const gone = { text: 'Busy', gone: true };
+  const any = [{ toast: 'Saved' }, gone, { text: 'Done' }];
+  for (const [flag, args, out] of [
+    ['neverSeen', gone, {}],
+    ['neverSeen', { any }, { matched: { index: 1, ...gone } }],
+    ['coverUnchecked', { text: 'Done' }, { found: 'Done' }],
+    ['coverUnchecked', { any }, { matched: { index: 2, text: 'Done' }, found: 'Done' }],
+  ]) {
+    const plain = checks.map('sf_wait', args, out);
+    const told = checks.map('sf_wait', args, { ...out, [flag]: true });
+    assert.ok(!(flag in plain), 'control: no flag in the result, none on the record');
+    assert.deepEqual(told, { ...plain, [flag]: true });
+    assert.equal(checks.weak('PASS', [told]), false, 'not weak');
+    const failed = { ...plain, actual: null, pass: false };
+    assert.deepEqual(checks.latest([failed, told]), [told], 'the same check, so its pass still replaces a fail');
+    assert.equal(checks.decide([failed, told], 'positive', 'PASS'), 'PASS');
+  }
+});
+
 test('a wait met only by an error toast, through a condition with no type, is weak', () => {
   const met = (any, matched) => { const { pass, weak, reason } = checks.map('sf_wait', { any }, { matched }); return { pass, weak, reason }; };
   const strong = { pass: true, weak: undefined, reason: undefined };

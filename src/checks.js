@@ -235,7 +235,8 @@ function map(tool, args, out, err) {
     // An error toast that a condition with no type met does not show that the wait meant the error.
     const met = pass && args.any && got.matched;
     const untyped = met && met.toast != null && met.type === 'error' && !args.any[met.index]?.type;
-    return make('rendered', args.any || cond, actual, undefined, untyped && { weak: true, reason: 'met by an error toast, and the condition names no type' });
+    // What the wait could not see rides outside the key: a retry stays the same check, and the verdict does not read it.
+    return make('rendered', args.any || cond, actual, undefined, { ...pick(got, ['neverSeen', 'coverUnchecked']), ...(untyped && { weak: true, reason: 'met by an error toast, and the condition names no type' }) });
   }
   if (tool === 'sf_list') {
     // The action and its aim are the target; the result, or the evidence of the signal that never came, is actual.

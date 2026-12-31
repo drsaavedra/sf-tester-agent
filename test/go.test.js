@@ -57,12 +57,16 @@ test('back with nowhere to go is an error; back inside a page waits for the page
   const r = await call('sf_go', { to: 'back' }); // the page it leaves shows for 2.5 s more
   assert.deepEqual([r.url, /Home again/.test(r.snapshot), r.warning], ['http://org.test/lightning/page/home', true, undefined], JSON.stringify(r));
   assert.equal((await call('sf_wait', { text: 'Record', gone: true })).neverSeen, true, 'only the page it left said it');
+  assert.equal((await call('sf_wait', { any: [{ text: 'Nowhere' }, { text: 'Record', gone: true }] })).neverSeen, true);
+  assert.equal((await call('sf_wait', { text: 'Home again' })).neverSeen, undefined);
   await call('sf_click', { role: 'heading', name: 'Home again' });
   assert.match((await call('sf_go', { to: 'reload' })).snapshot, /Go inside/, 'reload loads the page again');
   await call('sf_go', { to: 'chatter' });
   await call('sf_click', { name: 'Stay' });
   const same = await call('sf_go', { to: 'back' });
   assert.deepEqual([same.url, /still shows what it showed/.test(same.warning)], ['http://org.test/lightning/page/chatter', true], JSON.stringify(same));
+  const { checks } = await call('sf_end');
+  assert.deepEqual(checks.map((c) => [c.pass, c.neverSeen]), [[true, true], [true, true], [true, undefined]], 'each wait\'s check says it too');
 });
 
 test('back waits for the page it returns to, whatever the page it leaves does meanwhile', { timeout: 90_000 }, async (t) => {
