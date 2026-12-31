@@ -1219,8 +1219,7 @@ tool('sf_save', 'Save the open form. outcome is:\n- saved, with recordId (the ne
     const f = openForm();
     // A save that throws leaves no step, so the step that opened the form says for explain that one was tried.
     const opened = ledgers.get(state.id)?.steps.findLast((x) => FORMS[x.tool]);
-    if (opened) opened.tried = true;
-    const r = await lib.form.save(f);
+    const r = await lib.form.save(f).catch((e) => { if (opened && !e.unpressed) opened.tried = true; throw e; });
     if (r.outcome === 'saved') state.form = null;
     // A block is kept for explain, which reads it only if its scenario ends FAIL: a negative scenario expects one.
     // A later save of the same form resolves its blocks.

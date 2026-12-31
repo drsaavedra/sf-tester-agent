@@ -24,22 +24,27 @@ function misses(failed) {
   });
 }
 
-// The save the red follows: the last form the steps opened, its event, and each name its record goes by.
+// A click or a key that can press a form's Save: every one but a click on a tab, and the Tab and Escape keys.
+const canSave = (x) => (x.tool === 'sf_click' && x.args?.role !== 'tab') || (x.tool === 'sf_press' && !/(^|\+)(Tab|Escape)$/.test(x.args?.key));
+
+// The save the red follows: the last form that can have saved, its event, and each name its record goes by.
 // A replay's steps hold no result: a check there names the saved record by a reference to its sf_save step.
 function saveOf(steps = []) {
-  // The steps from a form to its sf_cancel, or undefined for a form that a save or another form followed.
-  const cancelled = (i) => {
-    const n = steps.slice(i + 1).findIndex((x) => FORMS[x.tool] || (x.tool === 'sf_save' && !x.refused) || x.tool === 'sf_cancel');
-    return steps[i + 1 + n]?.tool === 'sf_cancel' ? steps.slice(i + 1, i + 1 + n) : undefined;
+  // A save that changed nothing ended its form; any other refused one wrote nothing and left the form open.
+  const ends = (x) => FORMS[x.tool] || x.tool === 'sf_cancel' || (x.tool === 'sf_save' && (!x.refused || x.refused === 'changed nothing'));
+  // The steps in a form, and the tool that ended it: none when the steps end first.
+  const formAt = (i) => { const n = steps.findIndex((x, j) => j > i && ends(x)); return { did: steps.slice(i + 1, n < 0 ? undefined : n), end: steps[n]?.tool }; };
+  // It can have saved unless it was cancelled or its save was refused: also then when a save threw after its press (tried).
+  const saved = (i) => {
+    const { did, end } = formAt(i);
+    return steps[i].tried || did.some(canSave) || (end !== 'sf_cancel' && (end === 'sf_save' || !did.some((x) => x.refused)));
   };
-  // It saved nothing only when nothing tried: a save that threw (tried) or was refused, or a click, may have saved it.
-  const tried = (i) => steps[i].tried || cancelled(i).some((x) => ['sf_save', 'sf_click', 'sf_press'].includes(x.tool));
-  const at = steps.findLastIndex((x, i) => FORMS[x.tool] && (!cancelled(i) || tried(i)));
+  const at = steps.findLastIndex((x, i) => FORMS[x.tool] && saved(i));
   if (at < 0) return undefined;
-  if (cancelled(at)) return { unsure: true };
+  if (formAt(at).end === 'sf_cancel') return { unsure: true };
   const { tool, args = {} } = steps[at];
-  const saved = steps.flatMap((x, j) => (j > at && x.tool === 'sf_save' ? [x.recordId ?? `{{step${j}.recordId}}`] : []));
-  return { event: FORMS[tool], object: args.objectApiName, ids: [args.recordId, ...saved].filter(Boolean) };
+  const ids = steps.flatMap((x, j) => (j > at && x.tool === 'sf_save' ? [x.recordId ?? `{{step${j}.recordId}}`] : []));
+  return { event: FORMS[tool], object: args.objectApiName, ids: [args.recordId, ...ids].filter(Boolean) };
 }
 
 // Why a missed field is not one of the record that save was on, or undefined when it is.

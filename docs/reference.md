@@ -281,10 +281,12 @@ route's own `sf_verify_checks` step. When no such call ran, these families print
 Some rules for each family:
 
 - **Field writer.** The save is an insert after `sf_create_record`, and an update after `sf_edit_record` or
-  `sf_edit_inline`. Explain uses the last of these steps that `sf_cancel` did not close. When a
-  save, a click or a key press came between the step and its `sf_cancel`, the form may have saved. Then the line is
-  `NOT SEARCHED`, and no earlier step gives a cause. The save must be on the record that the failed check read.
-  Else the line is `NOT SEARCHED: field writer: the save was on Contact, not Account`, or
+  `sf_edit_inline`. Explain uses the last of these steps that can have saved. A form that
+  `sf_cancel` closed saved nothing, and a save that was blocked, or that met a conflict or a duplicate alert, wrote
+  nothing. But when a save that stopped with an error, a click or a key press came between the step and its
+  `sf_cancel`, the form may have saved. Then the line is `NOT SEARCHED`, and no earlier step gives a cause. These cannot
+  save: a save of a form that a dialog covers, a click with `role: "tab"`, and the Tab and Escape keys. The save must
+  be on the record that the failed check read. Else the line is `NOT SEARCHED: field writer: the save was on Contact, not Account`, or
   `the save was not on Account <id>`. When the steps have no create or edit, the family prints `NOT SEARCHED` too. For a
   save that did not hold, explain uses the object and the event of that save. Only a sure last
   writer is a cause. A tie, a hidden writer or no writer gives no cause. A write on a scheduled path of a flow is never

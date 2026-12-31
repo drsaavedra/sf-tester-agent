@@ -208,7 +208,11 @@ test('a form cancelled after a try to save it is not ruled out, and the form bef
   const unsure = ['NO CAUSE: searched 0', 'NOT SEARCHED: field writer: a form was cancelled after a try to save it, so the last save is not known'];
   assert.match(run(...made, edit, cancel)[0], /^CAUSE /, 'control: nothing tried to save the edit');
   assert.deepEqual(run(...made, { ...edit, tried: true }, cancel), unsure, 'a save that threw leaves no step');
-  assert.deepEqual(run(...made, edit, { ...save, refused: 'was blocked' }, cancel), unsure, 'a blocked save');
+  // A save that was refused wrote nothing, whether the form was cancelled then or left open.
+  for (const refused of ['was blocked', 'met a conflict', 'met a duplicate alert']) for (const end of [[cancel], []]) assert.match(run(...made, edit, { ...save, refused }, ...end)[0], /^CAUSE /, `${refused}, ${end.length ? 'cancelled' : 'left open'}`);
+  assert.deepEqual(run(...made, edit, { ...save, refused: 'met a conflict' }, { tool: 'sf_click', args: { name: 'Save', inModal: true } }, cancel), unsure, 'the click answered the conflict');
+  assert.match(run(create, { ...save, recordId: REC_A, refused: 'changed nothing' }, cancel)[0], /^CAUSE /, 'a save that changed nothing ended its form: the cancel closed another');
+  for (const x of [{ tool: 'sf_click', args: { role: 'tab', name: 'Details' } }, { tool: 'sf_press', args: { key: 'Tab' } }, { tool: 'sf_press', args: { key: 'Escape' } }]) assert.match(run(...made, edit, x, cancel)[0], /^CAUSE /, `${JSON.stringify(x)} cannot save`);
   assert.deepEqual(run(...made, edit, { tool: 'sf_click', args: { name: 'Save' } }, cancel), unsure, 'a click can save a form');
   assert.deepEqual(run({ ...create, tried: true }, cancel), unsure, 'no other form');
 });
@@ -219,11 +223,11 @@ test('sf_scenario end names no cause from an earlier form when the last one was 
   const call = async (name, args) => JSON.parse((await client.callTool({ name, arguments: args })).content[0].text);
   await call('sf_start', { org: 'stub' });
   await call('sf_verify_checks', { org: 'stub', checks: [{}], project: ONE });
-  await call('sf_scenario', { plan: [{ title: 'S', kind: 'positive' }, { title: 'C', kind: 'positive' }] });
+  await call('sf_scenario', { plan: [{ title: 'S', kind: 'positive' }, { title: 'C', kind: 'positive' }, { title: 'D', kind: 'positive' }] });
   const end = async (title, ...saves) => {
     await call('sf_scenario', { start: title });
     await call('sf_create_record', { objectApiName: 'ScanCase01__c' });
-    await call('sf_create_record', { objectApiName: 'ScanCase01__c' });
+    await call('sf_create_record', { objectApiName: saves[0] === 'FORM_COVERED' ? 'Covered__c' : 'ScanCase01__c' });
     for (const code of saves) assert.equal((await call('sf_save', {})).code, code);
     await call('sf_cancel', {});
     await call('sf_assert_field', { recordId: 'a01x', field: 'Status__c', expected: 'Open' });
@@ -231,6 +235,8 @@ test('sf_scenario end names no cause from an earlier form when the last one was 
   };
   assert.deepEqual(await end('S', 'CREATE_UNCONFIRMED'), ['NOT SEARCHED: field writer: a form was cancelled after a try to save it, so the last save is not known']);
   assert.match((await end('C'))[0], /^CAUSE /, 'control: no save');
+  // The save of a form under a dialog pressed nothing, so the create before it is still the last save.
+  assert.match((await end('D', 'FORM_COVERED'))[0], /^CAUSE /, 'a covered form that nothing pressed');
 });
 
 test('a save that did not hold is read on its own object and event, whatever form came after it', () => {

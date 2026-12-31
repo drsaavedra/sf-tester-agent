@@ -19,6 +19,8 @@ lib.form.createRecord = async (s, objectApiName) => {
 lib.form.save = async (f) => {
   // Req__c: Amount__c is on the form and empty; Hidden Field is required and only the page names it.
   if (['Req__c', 'ReqPage__c'].includes(f.model.objectApiName)) return { outcome: 'blocked', toasts: [], fieldErrors: [{ apiName: 'Amount__c', label: 'Amount', message: 'Complete this field.' }], pageErrors: ['These required fields must be completed: Hidden Field'] };
+  // Covered__c: a dialog lies over the form, so the save stops before it presses anything.
+  if (f.model.objectApiName === 'Covered__c') throw Object.assign(new SfUiError('FORM_COVERED', 'stub: under a dialog'), { unpressed: true });
   // Conflict__c: another save changed the record while the form was open.
   if (f.model.objectApiName === 'Conflict__c') return { outcome: 'conflict', snapshot: 'Choose values to keep', toasts: [], fieldErrors: [], pageErrors: [] };
   // Same__c: the record already held the value set, as far as the form knows: a click may have changed another box.
