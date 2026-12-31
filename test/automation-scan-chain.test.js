@@ -1960,8 +1960,10 @@ test('a property and an inner class of one name are two parts, and the name of a
   assert.equal(own(Type, 'String n = config.name;'), MAYBE, 'a read of the property runs nothing of the inner class');
   assert.equal(own(Type, 'new Config().apply();'), H, 'control: the inner class');
   const Getter = `public class Config { } public static Config config { get { ${SETS} return null; } }`;
-  for (const read of ['String n = config.name;', 'Object o = config;', 'if (config == null) go();', 'if (config) go();', 'return (config);', 'Integer i = config < 2 ? 1 : 0;']) assert.equal(own(Getter, read), H, `a read: ${read}`);
-  for (const type of ['Config c = null;', 'Object o = new Config();', 'Object o = new Config[2];', 'List<Config> all;', 'Map<Config, Id> all;', 'Map<Id, Config> all;', 'Config[] all;', 'Object o = (Config) x;', 'return ((Config) x);', 'return (Config) x;']) assert.equal(own(Getter, type), MAYBE, `a type: ${type}`);
+  for (const read of ['String n = config.name;', 'Object o = config;', 'if (config == null) go();', 'if (config) go();', 'return (config);', 'Integer i = config < 2 ? 1 : 0;', 'if (config>0) go();', 'if (0<config) go();', 'for (; i<config; i++) go();', 'go(a, config>0);', 'go(i < 5, config, 3);',
+    'all = [SELECT Id FROM A__c WHERE N__c = :config LIMIT 1];', 'all = [SELECT Id FROM A__c WHERE N__c = :H.config AND M__c = 1];', 'Object o = new Map<Object, Integer>{ config => 1 };']) assert.equal(own(Getter, read), H, `a read: ${read}`);
+  for (const type of ['Config c = null;', 'Object o = new Config();', 'Object o = new Config[2];', 'List<Config> all;', 'Map<Config, Id> all;', 'Map<Id, Config> all;', 'Config[] all;', 'Object o = (Config) x;', 'return ((Config) x);', 'return (Config) x;', 'H.Config c = null;', 'List<H.Config> all;', 'Map<Id, List<Config>> all;', 'Map<List<Id>, Config> all;', 'Object o = (H.Config) x;',
+    'Boolean b = x instanceof Config && a;', 'Object o = JSON.deserialize(s, Config.class);']) assert.equal(own(Getter, type), MAYBE, `a type: ${type}`);
 });
 
 test('a queued inner class runs its own job methods, not the @future calls of the outer class', (t) => {

@@ -531,8 +531,9 @@ function methodsOf(code, own) {
       for (const c of usesOf(code, n, () => undefined, null, startOf).calls) if (c.method[0] !== '.') add(c.at, b.name, !c.over?.length);
       continue;
     }
-    // A read of the property: not its name as a type (Config c, List<Config>, a cast), nor a variable that the method declares by its name.
-    for (const m of code.matchAll(new RegExp(`(?<![\\w.]|\\w<|\\bnew\\s+)((?:this|${own})\\s*\\.\\s*)?${n}\\b(?!>|\\s*(?:[({]|=(?!=)|\\[\\s*\\])|\\s+(?!instanceof\\b)\\w|(?<=(?:[^\\w\\s]|\\breturn)\\s*\\(\\s*${n})\\s*\\)\\s*[\\w(])`, 'gi'))) {
+    // A read of the property, also in :max and i<max: not its name as a type (Config c, List<Config>, a cast), nor a variable that the method declares.
+    const q = `(?:(?:this|${own})\\s*\\.\\s*)?`;
+    for (const m of code.matchAll(new RegExp(`(?<![\\w.]|\\b(?:new|instanceof)\\s+)(${q})${n}\\b(?!\\s*(?:[({]|=(?![=>])|\\[\\s*\\]|\\.\\s*class\\b)|(?<!:\\s*${q}${n})\\s+(?!instanceof\\b)\\w|(?<=\\w<[\\w\\s.,<>]*)\\s*[,>]|(?<=(?:[^\\w\\s]|\\breturn)\\s*\\(\\s*${q}${n})\\s*\\)\\s*[\\w(])`, 'gi'))) {
       const r = holder(ranges, m.index);
       const mine = !r || m[1] || ![...code.slice(r.head, r.close).matchAll(new RegExp(`([\\w>\\]]+)\\s+${n}\\s*[=;,):]`, 'gi'))].some((d) => !SKIP.has(d[1].toLowerCase()));
       if (mine) add(m.index, b.name);
