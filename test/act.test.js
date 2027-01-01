@@ -3845,10 +3845,10 @@ test('waitFor stays fails for a text that shows on, but on another page, no org'
   await page.route('http://org.test/**', (r) => r.fulfill({ contentType: 'text/html', body: '<main><p>On the board</p></main>' }));
   const at = (id, tail = 'view') => `http://org.test/lightning/r/Account/${id}/${tail}`;
   const [one, two] = ['001000000000001AAA', '001000000000002AAA'];
-  const stays = async (start, js) => {
-    await page.goto(start);
-    await page.evaluate((x) => { setTimeout(() => eval(x), 700); }, js);
-    return act.waitFor(page, { text: 'On the board', stays: true }).then(() => 'held', (e) => e);
+  const stays = async (start, js, on = page) => {
+    await on.goto(start);
+    await on.evaluate((x) => { setTimeout(() => eval(x), 700); }, js);
+    return act.waitFor(on, { text: 'On the board', stays: true }).then(() => 'held', (e) => e);
   };
   for (const [start, js, to] of [[at(one), `history.pushState(null, '', '${at(two)}')`, at(two)], [at(one), `location.href = '${at(two)}'`, at(two)], ['http://org.test/lightning/n/One', "history.pushState(null, '', '/lightning/n/Two')", 'http://org.test/lightning/n/Two']]) {
     const e = await stays(start, js);
@@ -3857,6 +3857,32 @@ test('waitFor stays fails for a text that shows on, but on another page, no org'
   }
   assert.equal(await stays(at(one), 'location.reload()'), 'held', 'the same page again');
   assert.equal(await stays(at(one, 'edit'), `history.pushState(null, '', '${at(one)}')`), 'held', 'its edit dialog closed');
+  // Each on a page of its own, all at once: an address that Lightning writes anew, or a dialog that closes, is the same page.
+  await page.context().route('http://org.test/**', (r) => r.fulfill({ contentType: 'text/html', body: '<main><p>On the board</p></main>' }));
+  const over = (path, back) => `${path}?count=1&backgroundContext=${encodeURIComponent(back)}`;
+  const [list, record] = ['/lightning/o/Account/list', `/lightning/r/Account/${one}/view`];
+  const moved = await Promise.all([
+    ['/lightning/o/Account/home', `${list}?filterName=__Recent`, 'held'],
+    [list, `${list}?filterName=__Recent`, 'held'],
+    [`${list}?filterName=AllAccounts`, `${list}?filterName=00B000000000001AAA`, 'held'],
+    ['/lightning/n/standard-Account', '/lightning/o/Account/home', 'held'],
+    ['/lightning/o/Account/new', list, 'held'],
+    [over('/lightning/o/Contact/new', record), record, 'held'],
+    [over('/lightning/o/Contact/new', `${list}?filterName=__Recent`), list, 'held'],
+    [over(`/lightning/r/Account/${one}/edit`, list), list, 'held'],
+    [`/lightning/r/Account/${one}/clone?count=1`, record, 'held'],
+    [over('/lightning/o/Contact/new', '/lightning/n/One?c__tab=1'), '/lightning/n/One', 'held'],
+    [over('/lightning/o/Contact/new', record), `/lightning/r/Account/${two}/view`],
+    [list, '/lightning/o/Contact/list'],
+    [list, record],
+    ['/lightning/cmp/c__One', '/lightning/cmp/c__Two'],
+    ['/lightning/setup/SetupOneHome/home', '/lightning/setup/ManageUsers/home'],
+  ].map(async ([from, to, held]) => {
+    const on = await page.context().newPage();
+    const r = await stays(`http://org.test${from}`, `history.pushState(null, '', '${to}')`, on);
+    return [from, to, r.code ?? r, held ?? 'TEXT_LEFT'];
+  }));
+  assert.deepEqual(moved.filter(([, , got, want]) => got !== want), []);
 });
 
 // No org: gone keeps its pass for text that never showed, and says so with neverSeen; text that left has none.

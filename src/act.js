@@ -1195,8 +1195,13 @@ async function waitFor(scope, { text, gone = false, exact = false, stays = false
   const wents = new Map(); // gone condition's index -> whether the last action took its text away, read once
   const went = async (c, index) => { if (!wents.has(index)) wents.set(index, await inTime(wentSince(page, c, began), 2_500, false)); return wents.get(index); };
   const done = async (h) => ({ ...(any ? { matched: { index: h.index, ...h.c, ...(typeOf(h.c) && { type: typeOf(h.c) }) }, toasts: raised(page) } : {}), ...(found.has(h.index) && { found: found.get(h.index) }), ...(inBox.has(h.index) && { inBox: true, ...(inBox.get(h.index) && { maybeUnsaved: true }) }), ...(h.c.gone && !seenOnce.has(h.index) && !(await went(h.c, h.index)) && await neverSeen(page, h.c, unshown.get(h.index).copies)), [AT]: { seen: h.seen } });
-  // The page by its address: a reload is the same page, and so is a record once its edit dialog, which has an address of its own, closed.
-  const pageAt = () => { const { recordIdOf, pageKey } = require('./nav'); return recordIdOf(page.url(), '(?:view|edit)') ?? pageKey(page.url()); };
+  // The page by its address, under a dialog the one it names: a record, an object (its home, lists and New dialog, which Lightning
+  // writes one for another), else the path.
+  const pageAt = () => {
+    const { pathname, searchParams } = new URL(page.url());
+    const [path] = (searchParams.get('backgroundContext') || pathname).split('?');
+    return (/\/lightning\/r\/(?:\w+\/)?(\w{15})/.exec(path) ?? /\/lightning\/(?:o\/|n\/standard-)(\w+)/.exec(path) ?? [path, path])[1];
+  };
   // Looks on at a text that showed, past the time limit too, until a poll begun STAYS_MS later tells. One poll without it is no
   // leaving, two in a row are; one that the page did not answer, or that a document swap crossed, says neither.
   const stay = async ({ c, index, seen }) => {

@@ -1466,7 +1466,7 @@ Some codes have cases that their message in the table does not show:
 - `found` in an `sf_wait` result is the text of the element that matched, cut to about 200 characters. It is the first copy that shows, and the text of a box only when no other text shows it. The check in `sf_scenario` keeps it.
 - `TEXT_LEFT` from `sf_wait` with `stays`: the text showed, but in the next 3 s it left, something covered it, or the page moved to a different page.
   `afterMs` tells how long it showed, `coveredBy` names the cover, and `movedTo` is the address of the other page. A text that also shows on the other page
-  is not "still there". A reload of the same page is no other page. The check in `sf_scenario` keeps all three. The 3 s are not a part of `timeoutMs`. If the page does not answer
+  is not "still there". A reload, a dialog of the page that closes, and the home and the lists of one object are no other page. The check in `sf_scenario` keeps all three. The 3 s are not a part of `timeoutMs`. If the page does not answer
   during the 3 s, the code is `TIMEOUT`.
 - A `gone` for a text that was not there takes 3 s, also in a replay. With `any`, a different condition can win before that.
 - `neverSeen`, `neverSeenSince`, `coverUnchecked` and `inBox` of an `sf_wait` are in the result, and in its check in `sf_scenario`. They do not
