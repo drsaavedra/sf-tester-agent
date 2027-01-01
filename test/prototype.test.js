@@ -173,6 +173,11 @@ test('compare refuses what a modal of Lightning covers, and takes what is in it,
   const modal = ['aria-modal="true"', '20% 30%'];
   assert.deepEqual([await on(html(...modal)), await on(html(...modal), 'main')], ['NOT_FOUND', 'NOT_FOUND']);
   assert.deepEqual([await on(html(...modal), '#in'), await on(html(...modal), () => lib.modal.find({ page }, { inModal: true }))], [1, 1], 'a component in the modal, and the modal');
+  const own = (...args) => `<x-crew>${html(...args)}</x-crew>`;
+  assert.deepEqual([await on(own(...modal), 'x-crew'), await on(own(...modal), 'main'), await on(own(...modal))], [1, 'NOT_FOUND', 'NOT_FOUND'], 'a component that holds the modal is compared whole, a part beside the modal and the page are not');
+  const both = await prototype.read(page.context().browser(), { path: folder(t)('both.html', '<button>Crew</button><p>Ask</p>') });
+  await page.setContent(own(...modal, 'Ask').replace('Go', 'Crew'));
+  assert.equal((await prototype.compare(page.locator('x-crew'), both.elements)).passed.length, 2, 'what is in the modal and what is behind it');
   assert.equal(await on(html('', 'auto 0 0 70%', 'Notes')), 1, 'control: a utility panel beside the page covers nothing');
   assert.equal(await on(html('aria-modal="true" hidden', '20% 30%')), 1, 'control: a modal that does not show');
   assert.equal(await on(`<main><button>Go</button></main><dialog open>Note</dialog>`), 1, 'control: a dialog that is no modal');

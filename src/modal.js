@@ -104,12 +104,13 @@ async function open(s, { timeout = 5_000, body = false } = {}) {
   return find(s, { timeout, body }).catch((e) => { if (e.code !== 'NO_DIALOG') throw e; return null; });
 }
 
-// Whether a true modal is open and el (a handle) is on the page itself and not in the dialog a user works in now.
+// Whether a true modal is open and el (a handle) is on the page itself and not in the dialog a user works in now. An element that holds the dialog, as
+// a component with its own in its template does, is not covered; body is, since it holds every dialog.
 async function covers(page, el) {
   if (await el.ownerFrame() !== page.mainFrame()) return false;
   const dialog = await open({ page }, { timeout: 0 });
   if (!dialog?.over) return false;
-  return Boolean(await dialog.evaluate(composed((d, inner) => !chain(inner).includes(d)), el, { timeout: 1_000 }).catch((e) => { if (e.name !== 'TimeoutError' && !lost(e)) throw e; })); // it closed
+  return Boolean(await dialog.evaluate(composed((d, el) => !chain(el).includes(d) && (el === document.body || !chain(d).includes(el))), el, { timeout: 1_000 }).catch((e) => { if (e.name !== 'TimeoutError' && !lost(e)) throw e; })); // it closed
 }
 
 // The dialog's name (composed.js labelOf), or NO_NAME, as for one that went.

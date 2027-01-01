@@ -1755,6 +1755,7 @@ Some codes have cases that their message in the table does not show:
   when `ids` or `only` name an element that the file does not have, or when `only` names an ignored element. No element left to compare gives it too.
 - `NOT_FOUND` from `sf_prototype`: `root`, a name in `press` or the `selector` of an `ignore` matches nothing, or the file draws no element. If the file needs the web to draw, the
   message tells you to save it as one file. It is also the answer when an open dialog is above `root`, or above the part of the page to compare: use `inModal` for the dialog, or close it.
+  A component that has the open dialog in its own template is compared whole. When that dialog is a `<dialog>` that is open as a modal, the tool reads only the dialog.
 - `AMBIGUOUS` from `sf_prototype`: more than one element of the file matches `root`. `TIMEOUT`: the file did not load in 30 s, or a `press` or a `text` took more than 5 s.
   It is also the answer when the page does not give its elements in 30 s. Then nothing was compared, and the call is not a check.
 - `AMBIGUOUS` for a component (`lwcApiName`): more than one copy shows. `copies` gives the text of each copy and the components that it is in. When the page
