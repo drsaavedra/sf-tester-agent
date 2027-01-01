@@ -61,9 +61,11 @@ async function inside(browser, file, viewport, timeout, run) {
   } finally { await context.close(); }
 }
 
-// Until nothing in the page has changed for a moment: each animation that ends is at its end, and one that does not end is left.
+// Until nothing in the page has changed for a moment: each animation that ends is at its end. One that does not end is left, and so is one that
+// waits for its start and shows nothing of itself yet: a message that fades out later is still there.
 const settle = (page) => page.evaluate(([quiet, limit]) => new Promise((ok) => {
-  const rest = () => { for (const a of document.getAnimations()) if (a.effect?.getComputedTiming().endTime !== Infinity) a.finish(); };
+  const waits = ({ localTime, delay, fill }) => localTime < delay && !/^(backwards|both)$/.test(fill);
+  const rest = () => { for (const a of document.getAnimations()) { const time = a.effect?.getComputedTiming(); if (time && time.endTime !== Infinity && !waits(time)) a.finish(); } };
   let timer;
   const end = Date.now() + limit;
   const again = () => { clearTimeout(timer); timer = setTimeout(() => { rest(); watch.disconnect(); ok(); }, Math.min(quiet, Math.max(0, end - Date.now()))); };
