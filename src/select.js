@@ -71,6 +71,7 @@ const TOOLS = {
   'src/lwc.js': ['sf_lwc_read', '.lwcApiName'],
   'src/modal.js': ['sf_modal', 'sf_launch_action', '.inModal'],
   'src/nav.js': ['sf_open_record', 'sf_open_tab', 'sf_open_list', 'sf_open_related_list', 'sf_search', 'sf_form_model', 'sf_page_snapshot'],
+  'src/semantics.js': ['sf_measure'],
   'src/watch.js': ['sf_watch'],
 };
 // Under every route (act.js is sf_click and sf_wait) or under none: the smoke slice alone.
