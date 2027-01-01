@@ -3128,12 +3128,6 @@ test('waitFor reads no box that the session typed in while it can be edited, no 
     const r = await look();
     assert.deepEqual([r.found, r.inBox, r.maybeUnsaved], ['Acme Corp Ltd', true, undefined], 'a locked box beside it proves more');
   });
-  await t.test('a typed box that the page words in another way, as a currency, is no more read than one it leaves', async () => {
-    await open(INPUT, "box.value = '1,000.00'");
-    await act.fill(page, { name: 'Name', value: '1000' });
-    await act.click(page, { name: 'Save' });
-    assert.deepEqual([await box().inputValue(), await look({ text: '1,000.00', timeout: 300 })], ['1,000.00', 'TIMEOUT']);
-  });
   await t.test('a box that may be unsaved ends a wait only after 3 s without something better', async () => {
     const timed = async (then, opts) => {
       await filled('');
@@ -3167,7 +3161,7 @@ test('waitFor reads no box that the session typed in while it can be edited, no 
     await open('<label>Name <input type="password"></label>');
     await page.locator('input').fill('Acme Corp');
     await page.evaluate(() => { box.type = 'text'; });
-    assert.deepEqual([await look(), await box().evaluate((e) => [e.value, e.sfUiTyped])], ['TIMEOUT', ['Acme Corp', true]]);
+    assert.deepEqual([await look(), await box().evaluate((e) => [e.value, e.sfUiTyped])], ['TIMEOUT', ['Acme Corp', undefined]]);
   });
   await t.test('a box that is typed in between the count and the read is hidden, not shown', async () => {
     await open(INPUT);
@@ -3175,6 +3169,46 @@ test('waitFor reads no box that the session typed in while it can be edited, no 
     const r = await box().evaluate(require('../src/layer').read, { covered: true, want: /Acme/ });
     assert.deepEqual([r.hidden, r.said, r.box], [true, undefined, undefined]);
   });
+});
+
+// No org: neither a pass nor a gone rests on a box that the session typed in and that is open to edits.
+test('what a wait and a gone take from a typed box, by what it holds and where else the text was, no org', { timeout: 120_000 }, async (t) => {
+  const page = await localPage(t);
+  // typed: in the box Name. onSave: what the page does at Save. read: the next action
+  // reads the page after Save. seen: a text that a wait looks for then, before the page does then.
+  const ask = async ({ html = '<label>Name <input></label>', typed = 'Acme', onSave = '', read, seen, then = '', ...cond }) => {
+    await page.goto(`data:text/html,${encodeURIComponent(`<main>${html}<button>Save</button><p></p></main><script>const box = document.querySelector('input'); const p = document.querySelector('p');
+      document.querySelector('button').onclick = () => { ${onSave} };</script>`)}`);
+    act.forgetTexts(page);
+    await act.armToasts(page);
+    await page.locator('input').fill(typed); // a combobox too
+    await act.click(page, { name: 'Save' });
+    if (read) await act.armToasts(page);
+    if (seen) await act.waitFor(page, { text: seen, timeout: 0 });
+    await page.evaluate((x) => { (0, eval)(x); }, then);
+    const from = Date.now();
+    const r = await act.waitFor(page, { timeout: 1_000, ...cond }).catch((e) => e);
+    if (r.code) return `${r.code}${/only a box that this session typed in holds/.test(r.message) ? ', typed box' : ''}`;
+    return `${['cutShort', 'neverSeen', 'maybeUnsaved'].filter((k) => r[k]).join(' ') || 'pass'}${Date.now() - from < 900 ? ' at once' : ''}`;
+  };
+  const gone = true;
+  const rows = [
+    ['as typed, to show', { text: 'Acme' }, 'TIMEOUT, typed box'],
+    ['as typed, gone: a search box keeps its term', { html: '<label>Name <input></label><b>Acme</b>', onSave: "document.querySelector('b').remove()", text: 'Acme', gone }, 'pass at once'],
+    ['the page words the amount, to show', { typed: '1000', onSave: "box.value = '1,000.00'", text: '1,000.00' }, 'TIMEOUT, typed box'],
+    ['the page words the amount, gone: a user reads it', { typed: '1000', onSave: "box.value = '1,000.00'", text: '1,000.00', gone }, 'TIMEOUT'],
+    ['the old value is put back, gone', { html: '<label>Name <input value="Old Corp"></label>', typed: 'New Corp', onSave: "box.value = 'Old Corp'", text: 'Old Corp', gone }, 'TIMEOUT'],
+    ['a lookup pick, to show', { html: '<label>Name <input role="combobox"></label>', onSave: "box.value = 'Acme Corp Ltd'; box.readOnly = true", text: 'Acme Corp Ltd' }, 'TIMEOUT, typed box'],
+    ['the next record in the same box, to show', { onSave: "box.value = 'Beta'", text: 'Beta' }, 'TIMEOUT, typed box'],
+    ['in no box, to show', { onSave: "box.value = 'Beta'", text: 'Gamma' }, 'TIMEOUT'],
+    ['what the page wrote was read, gone', { onSave: "box.value = 'Beta'", read: true, then: "box.value = 'Acme'", text: 'Beta', gone }, 'pass at once'],
+    ['a row that a wait saw left beside a search box, gone', { onSave: "p.textContent = 'Acme'", seen: 'Acme', then: "p.textContent = ''", text: 'Acme', gone }, 'pass at once'],
+    ['a wait saw it in the locked box, which opened again, gone', { onSave: 'box.disabled = true', seen: 'Acme', then: 'box.disabled = false', text: 'Acme', gone }, 'cutShort'],
+    ['a wait saw it, and the page still has it, cut off, gone', { typed: 'Beta', onSave: "p.textContent = 'Acme'", seen: 'Acme', then: "p.style.cssText = 'height:0;margin:0;overflow:hidden'", text: 'Acme', gone }, 'cutShort'],
+  ];
+  const got = [];
+  for (const [what, args] of rows) got.push([what, await ask(args)]);
+  assert.deepEqual(got, rows.map(([what, , want]) => [what, want]));
 });
 
 // No org, no browser: a page too busy for any cover read passes the text in its DOM; one that only boxes hold is possibly not saved.

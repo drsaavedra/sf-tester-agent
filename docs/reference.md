@@ -1468,6 +1468,7 @@ Some codes have cases that their message in the table does not show:
   `afterMs` tells how long it showed, `coveredBy` names the cover, and `movedTo` is the address of the other page. A text that also shows on the other page
   is not "still there". A reload, a dialog of the page that closes, and the home and the lists of one object are no other page. The check in `sf_scenario` keeps all three. The 3 s are not a part of `timeoutMs`. If the page does not answer
   during the 3 s, the code is `TIMEOUT`.
+- `TIMEOUT` from `sf_wait` says when only a box that this session typed in holds the text. Such a box proves no save: read the value with `sf_api` or `sf_assert_field`.
 - A `gone` for a text that was not there takes 3 s, also in a replay. With `any`, a different condition can win before that.
 - `neverSeen`, `neverSeenSince`, `coverUnchecked` and `inBox` of an `sf_wait` are in the result, and in its check in `sf_scenario`. They do not
   change the verdict, so read them before you trust a PASS.

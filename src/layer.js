@@ -362,7 +362,7 @@ const read = composed(function read(el, { centre = false, hit = true, styles = [
         return { covered: out, checked, drawn, hidden: !shows || (held ? !value.startsWith(shows) && !shows.includes(first) : less([], true).includes(value)) };
       }
       // A box that holds want no more, since it was found, is as good as hidden.
-      if (isBoxed) return { covered: out, checked, drawn, stopped, clipped, box: true, ...((el.sfUiTyped || !locked(el)) && { maybeUnsaved: true }), ...(want.test(held) && !undrawn.size ? { said: held } : { hidden: true }), ...(!el.isConnected && { detached: true }) };
+      if (isBoxed) return { covered: out, checked, drawn, stopped, clipped, box: true, ...((el.sfUiTyped !== undefined || !locked(el)) && { maybeUnsaved: true }), ...(want.test(held) && !undrawn.size ? { said: held } : { hidden: true }), ...(!el.isConnected && { detached: true }) };
       // said: what el draws, when that holds want. hidden: only with the texts that are not drawn does el hold it; cut: with those cut away.
       const holds = (...without) => { const text = drawnOf(el, new Set(without.flatMap((x) => [...x]))).text; return want.test(text) && text; };
       const said = want && holds(undrawn, cutAway);
