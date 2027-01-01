@@ -654,7 +654,7 @@ async function against(scope, elements, { ignore = [], only }, keep) {
   const mineOf = new Map([...counted].map(([p, q]) => [q, p]));
   for (const [e, expected] of moved(counted, asked, told, unread)) fail(e, 'position', expected, neighbours(counted.get(e), [...mineOf.keys()]).map(([r, q]) => `${r} ${mineOf.get(q).id}`));
 
-  if ([...asked].every((e) => gaps[e.id]?.presence)) throw new SfUiError('NOT_FOUND', `nothing was compared: ${hides}`, { unread: [...asked].map((e) => e.id) });
+  if ([...asked].every((e) => gaps[e.id]?.presence)) throw new SfUiError('NOT_FOUND', `nothing was compared: ${hides}`, first('unread', gaps, NOTES));
   const notCompared = [...open].filter((e) => !failures.has(e)).length;
   const answer = { passed: [...asked].filter((e) => !failures.has(e) && !open.has(e)).map((e) => e.id), ...(notCompared && { notCompared }), ...(ignored.size && { ignored: Object.fromEntries(ignored) }), ...(Object.keys(notes).length && { told: notes }), ...(Object.keys(gaps).length && { unread: gaps }) };
   if (!failures.size) return answer;

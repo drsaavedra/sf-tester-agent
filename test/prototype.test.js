@@ -270,7 +270,9 @@ test('a dialog that the page hides from assistive tech has controls that are unr
   const gone = await hold(at('gone.html', '<p>Add a person</p><p>And a role</p><button>Save</button>'), true);
   assert.deepEqual([gone.code, gone.failed.map((x) => x.id)], ['PROTOTYPE_MISMATCH', ['text:And a role']], 'control: a text that is missing still fails');
   const none = await hold(at('save.html', '<button>Save</button>'), true);
-  assert.deepEqual([none.code, /^NOT_FOUND: nothing was compared/.test(none.message), none.noCheck], ['NOT_FOUND', true, ['button:Save']]);
+  assert.deepEqual([none.code, /^NOT_FOUND: nothing was compared/.test(none.message), none.noCheck, Object.keys(none.unread), none.moreUnread], ['NOT_FOUND', true, ['button:Save'], ['button:Save'], undefined]);
+  const many = await hold(at('many.html', Array.from({ length: 25 }, (_, k) => `<button>Go ${k}</button>`).join('')), true);
+  assert.deepEqual([many.code, Object.keys(many.unread).length, many.moreUnread, Object.keys(many.unread['button:Go 0'])], ['NOT_FOUND', 10, 15, ['presence']]);
 });
 
 test('the end of a run lists of the whole file only what no compare read under any root, no org', { timeout: 30_000 }, async (t) => {

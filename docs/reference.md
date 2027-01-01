@@ -298,6 +298,7 @@ The answer of a `compare` has these parts:
   `noCheck`. The check record is then weak: it does not prove a PASS and does not remove an earlier FAIL. Do the step in `unread`, then compare again.
   An element that also has a different part is in `failed` and not in this number. When the page hides the dialog or the component from assistive technology, or an element that holds
   it (`aria-hidden`), the tool cannot read its controls: each one is in `unread`, is not in `passed`, and stays in `noCheck`. When no other element is left to compare, the answer is `NOT_FOUND`.
+  `unread` has the first 10 elements, and `moreUnread` is the number of the others, also in that `NOT_FOUND`.
 - `pictures` counts the images, the icons outside a control, the canvases and the iframes: the tool does not compare them. `blocked` of a `read` gives the
   addresses that the file asked for. `the file itself, again` is a form or a link that loads the file again: the tool does not let it, thus the state
   that a `press` brought stays. It has the first 10 addresses, and `moreBlocked` is the number of the others. Report these and `unread` as not checked.
