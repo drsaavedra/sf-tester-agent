@@ -308,10 +308,10 @@ route to run, `sf_save_route` when you have one to save.
    Only when the requirement, the brief or its prototype names a display density (Comfy or Compact), plan one scenario
    for each, named in the row. `sf_whoami` gives the user's own as `density`. In each, hold it on an element of the
    page, beside the layout check: `sf_measure` with `expect: { path: "density", value: "Compact" }`. On null, once more,
-   then report it not read. To test at the other, if no other run uses that user, first `sf_click` `View profile` (again
-   if no menu opens), then the density, then `Refresh Now` to save it, and `sf_wait` for that with `gone: true`. Put the
-   user's own back the same way before `end`, also on a FAIL, with 5 calls left; if you cannot, report the user and
-   their own density.
+   then report it not read. To test at the other, if no other run uses that user, first `sf_click` `View profile` (no
+   menu: `start` the scenario again and wait for its page first), then the density, then `Refresh Now` to save it, and
+   `sf_wait` for that with `gone: true`. Put the user's own back the same way before `end`, also on a FAIL, with 5 calls
+   left; if you cannot, report the user and their own density.
    For something that changes over time (a progress bar, a spinner, a result event), `sf_watch start` before the
    action and `sf_watch stop` after it: it returns each change with its time, and the events with their detail.
    A component result event usually does not reach window, so pass the component that fires it as `on`.
