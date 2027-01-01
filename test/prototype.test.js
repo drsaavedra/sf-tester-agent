@@ -317,6 +317,15 @@ test('the addresses a file asked for and the ids with no check are cut and count
   assert.ok(end.every((x) => x.noCheck.ids.length > 20) && JSON.stringify(end).length < 9_000, `${JSON.stringify(end).length} characters for the two states`);
   const lists = await prototype.show(run, browser, { path: write('lists.html', Array.from({ length: 12 }, (_, n) => `<ul>${Array.from({ length: 9 }, (_x, k) => `<li>${n} ${k}</li>`).join('')}</ul>`).join('')), viewport: at.viewport });
   assert.deepEqual([lists.rows.length, lists.moreRows], [10, 2]);
+  // Long lists one in the other, so that each has a long selector, in six states: the lists take their part of the room too.
+  const deep = Array.from({ length: 12 }, (_, n) => `${'<div>'.repeat(20)}<ul>${Array.from({ length: 9 }, (_x, k) => `<li>${n} ${k}</li>`).join('')}</ul>${'</div>'.repeat(20)}`).join('');
+  const six = new Map();
+  const names = ['A', 'B', 'C', 'D', 'E'];
+  const file = write('deep.html', `${names.map((x) => `<button onclick="this.after('${x}!')">${x}</button>`).join('')}${Array.from({ length: 60 }, (_, k) => `<p>${long(k)}</p>`).join('')}${deep}`);
+  for (const press of [undefined, ...names.map((x) => [x])]) await prototype.show(six, browser, { path: file, press, viewport: at.viewport });
+  const told = prototype.report(six).map((x) => x.noCheck);
+  assert.deepEqual([told.length, JSON.stringify(told).length < 9_000], [6, true], `${JSON.stringify(told).length} characters for the six states`);
+  for (const x of told) assert.deepEqual([x.ids.length > 5, x.more > 50, x.rows.length > 0, x.rows.length + x.moreRows], [true, true, true, 12], JSON.stringify(x));
   const none = await prototype.show(run, browser, { path: write('none.html', many.slice(many.indexOf('<img'), many.indexOf('<button'))), viewport: at.viewport }).catch((e) => e);
   assert.deepEqual([none.code, none.evidence.blocked.length, none.evidence.moreBlocked], ['NOT_FOUND', 10, 50]);
 });

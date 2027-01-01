@@ -702,12 +702,13 @@ function briefly(elements) {
   const left = new Set(counted.flatMap(({ all }) => all.filter((e) => rowOf(e).at !== rowOf(all[0]).at)));
   return { shown: elements.filter((e) => !left.has(e)), rows: counted.map(({ all, rows }) => ({ ...(rowOf(all[0]).selector && { selector: rowOf(all[0]).selector }), rows, elements: all.length })) };
 }
-// The ids of elements, as many as fit in room characters, and how many more there are.
+// The ids of elements and their long lists, as many as fit in room characters, and how many more there are. The lists take half of it at most.
 function idsOf(elements, room = READ_CHARS) {
   const { shown, rows } = briefly(elements);
-  let n = 0;
-  for (let used = 0; n < Math.min(shown.length, IDS) && (used += size(shown[n].id) + 1) <= room;) n += 1;
-  return { ids: shown.slice(0, n).map((e) => e.id), ...(shown.length > n && { more: shown.length - n }), ...first('rows', rows, NOTES) };
+  const fits = (all, most, chars) => { let n = 0; for (let used = 0; n < Math.min(all.length, most) && (used += size(all[n]) + 1) <= chars;) n += 1; return n; };
+  const lists = first('rows', rows, fits(rows, NOTES, room / 2));
+  const n = fits(shown.map((e) => e.id), IDS, room - size(lists));
+  return { ids: shown.slice(0, n).map((e) => e.id), ...(shown.length > n && { more: shown.length - n }), ...lists };
 }
 
 // What the prototype draws, short: the id holds the kind and the label, and a state that is off is left out.
@@ -718,8 +719,8 @@ async function show(run, browser, args) {
     const on = Object.entries(state ?? {}).filter(([, v]) => v !== false);
     return { id, ...(!id.includes(label) && { label }), ...(on.length && { state: Object.fromEntries(on) }), ...e };
   });
-  const more = { ...first('rows', rows, NOTES), ...(pictures && { pictures }), ...first('blocked', blocked, NOTES) };
-  if (size(full) <= READ_CHARS) return { viewport: of.viewport, count: elements.length, elements: full, ...more };
+  const more = { ...(pictures && { pictures }), ...first('blocked', blocked, NOTES) };
+  if (size(full) <= READ_CHARS) return { viewport: of.viewport, count: elements.length, elements: full, ...first('rows', rows, NOTES), ...more };
   return { viewport: of.viewport, count: elements.length, ...idsOf(elements), cut: 'ids only: too much to print whole, so give root one part of the screen for the rest', ...more };
 }
 
