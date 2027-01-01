@@ -238,7 +238,7 @@ test('the agent holds the page to a prototype the brief names, and reports what 
   assert.match(raw.match(/^description: .*$/m)[0], /add the line `Prototype: <absolute path>` to its `\.html` file \(save an artifact link to a file first\)/);
   assert.match(agent, /a `Prototype: <path>` line: the absolute path of an `\.html` file that draws the screen\. What it draws is a requirement/);
   assert.match(agent, /`sf_prototype` when it has a `Prototype:` line/);
-  assert.match(agent, /`read` it with `sf_prototype` after `sf_start` and before the plan, so that the scenarios come from what it draws: one for each state \(`press` for one behind a click\), as each user it is for\./);
+  assert.match(agent, /`read` it with `sf_prototype` after `sf_start` and before the plan, so that the scenarios come from what it draws \(step 5\), as each user it is for: `press` for a state behind a click, `root` for one drawn beside others\./);
   assert.match(agent, /In each, bring the page to that state, wait for it \(`sf_wait`\), then `compare`; for a component opened with `sf_go`, give no place\./);
   // An ignore is the way to hide a fault, so its use is bounded, and a control a user must not see still gets a check.
   assert.match(agent, /Leave out notes and sample data with `root` or `ignore`, each `ignore` with its reason, never because an element differs\./);
@@ -246,6 +246,15 @@ test('the agent holds the page to a prototype the brief names, and reports what 
   // A tester that read the file's CSS made a check of text-align from it, which failed a good page.
   assert.match(agent, /The file's source can show which states there are, but take no check from it, only from `sf_prototype`: a style or a structure in it is not the page's\./);
   assert.match(agent, /a prototype's `unread`, `pictures` and `noCheck` \(`prototypes` in what `sf_end` or `closed` returns\) as not checked/);
+});
+
+// A state is tested because the design draws it: one left out is reported, and one nobody draws is not added.
+test('the agent plans a scenario for each state the design draws, and no other', () => {
+  const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
+  const five = agent.match(/ 5\. Turn each requirement .*? 6\. A colour/)[0];
+  assert.match(five, /Plan one scenario for each state that the requirement, the brief or its prototype draws or names \(empty, loading, error, long text, many rows, what a user with less access sees\), with that state as its `technique`/);
+  assert.match(five, /, and none for a state nobody draws\./);
+  assert.match(five, /Make the records each needs as below, and report each drawn state you did not run, with why\./);
 });
 
 // Every literal no('X') reason end gives is named in sf_scenario's description; a no(code) from an error is not scanned.

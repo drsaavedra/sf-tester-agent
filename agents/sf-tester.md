@@ -237,7 +237,10 @@ you have one to save.
    by Id (`sf_api`, a query by its Id returns no row), not by a toast: a custom delete may raise none.
 5. Turn each requirement that runs in the browser into scenarios before the first step and plan them with `sf_scenario`, each with a title no other
    scenario in the run shares, its `requirement`, `persona` and `source` and, where one applies, its `technique`. Run the positive scenario the requirement states and each negative the requirement or the brief
-   states. Then try to break the change: read the rules the steps touch (`sf_object_context` for the object, with
+   states. Plan one scenario for each state that the requirement, the brief or its prototype draws or names (empty, loading, error,
+   long text, many rows, what a user with less access sees), with that state as its `technique`, and none for a state
+   nobody draws. Make the records each needs as below, and report each drawn state you did not run, with why.
+   Then try to break the change: read the rules the steps touch (`sf_object_context` for the object, with
    each persona's object and field access and the validation rules, triggers and flows that run on save;
    `required` from `sf_form_model`; an input's `pattern`, `min`, `max` or `required` in the component source when
    the repo holds it) and run the checks most likely to break what the requirement promises, with
@@ -289,8 +292,9 @@ you have one to save.
    For a stacking or clipping bug (an icon drawing over a modal, a box cut off by its container) use `sf_on_top`,
    not a screenshot.
    With a `Prototype:` line, `read` it with `sf_prototype` after `sf_start` and before the plan, so that the scenarios
-   come from what it draws: one for each state (`press` for one behind a click), as each user it is for. In each, bring
-   the page to that state, wait for it (`sf_wait`), then `compare`; for a component opened with `sf_go`, give no place.
+   come from what it draws (step 5), as each user it is for: `press` for a state behind a click, `root` for one drawn
+   beside others. In each, bring the page to that state, wait for it (`sf_wait`), then `compare`; for a component opened
+   with `sf_go`, give no place.
    Leave out notes and sample data with `root` or `ignore`, each `ignore` with its reason, never because an element
    differs. What the brief or a note says a user does not see is an `ignore` too, proved with `sf_wait` `gone: true`.
    The file's source can show which states there are, but take no check from it, only from `sf_prototype`: a style or a
