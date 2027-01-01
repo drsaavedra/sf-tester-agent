@@ -645,7 +645,7 @@ async function hover(scope, { name, role, text, selector, row, column, nth, focu
     await target.focus({ timeout });
     // :focus-within reads the real tree, so it holds under synthetic shadow too. A label standing in for a hidden input
     // passes focus to its control, so the control is what must hold it.
-    const landed = await target.evaluate((el) => ((el.localName === 'label' && el.control) || el).matches(':focus-within') || (document.activeElement || document.body).localName);
+    const landed = await target.evaluate(composed((el) => standsFor(el).matches(':focus-within') || (document.activeElement || document.body).localName));
     if (landed !== true) throw new SfUiError('NOT_FOCUSABLE', `the element took no focus (focus is on ${landed}); aim at the button or link that holds it`, { role, name: name instanceof RegExp ? String(name) : name, text, focusedTag: landed });
     await target.page().keyboard.press('Shift'); // keyboard modality, so a :focus-visible ring draws after a click
   }
@@ -711,12 +711,6 @@ async function press(page, { key }) {
   return { ...(!taken && { warning: `this browser does not act on ${key} itself, and it cannot be read that the page took it: no handler stopped it, and the focus and the address are as before; ${next}` }), [AT]: { pressed: new Date().toISOString() } };
 }
 
-// In the page: the control an aimed element stands for: a label's own, and for a text the button, link or label that holds it.
-const standsFor = composed((el, byText) => {
-  const own = (n) => (n.localName === 'label' && n.control) || n;
-  const holds = 'a, button, label, summary, [role=button], [role=link], [role=tab], [role=menuitem], [role=option], [role=checkbox], [role=switch], [role=radio]';
-  return own((byText && chain(el).find((n) => n.nodeType === 1 && n.matches(holds))) || el);
-});
 const MAX_TABS = 200;
 const STUCK_TABS = 10; // presses on one stop: a date box takes a few, one for each of its parts
 const TAB_MS = 200; // a frame of another site says a moment later that it took the focus or left it
@@ -727,7 +721,7 @@ const said = (c) => (c ? `${c.role}${c.named ? ` "${c.name}"` : ' with no name'}
 async function tabTo(page, scope, { key, to: { selector, nth, ...by }, timeout = 10_000 }) {
   const find = async () => {
     const el = selector ? await bySelector(scope, { selector, nth, timeout }) : await resolve(scope, { ...by, role: by.role ?? 'button', nth, timeout });
-    return el.evaluateHandle(standsFor, by.text != null, { timeout });
+    return el.evaluateHandle(composed((n, climb) => standsFor(n, climb)), by.text != null, { timeout });
   };
   const top = page.mainFrame();
   const walk = `w${(marks += 1)}`;
@@ -761,7 +755,7 @@ async function tabTo(page, scope, { key, to: { selector, nth, ...by }, timeout =
     // Drawn anew on the way, it is another element: found again.
     if (!await control.evaluate((e) => e.isConnected).catch(() => false)) control = await find();
     const mine = (await control.asElement().ownerFrame()) === here.frame;
-    if (n !== null && n !== last && mine && await control.evaluate(composed((el, at) => chain(at).includes(el)), here.at)) break;
+    if (n !== null && n !== last && mine && await control.evaluate(composed((el, [at, whole]) => el === at || (!whole && chain(at).includes(el))), [here.at, by.text != null])) break; // a text's own holder, not what else it holds
     if (n === null || n === last) {
       if (n === null) last = null; // it left that stop, so the same one again is a move
       stays += 1;

@@ -552,8 +552,9 @@ async function find(scope, { name, role, text, row, column, nth, selector, one, 
 const handlesOf = (els, timeout = 10_000) => Promise.all(els.map((el) => (el.elementHandle ? el.elementHandle({ timeout }) : el)));
 
 // A label stands for the control it is for: an aim at a checkbox SLDS hides ends on its label, which has no name or state of its own.
-async function controls(els) {
-  const own = await Promise.all(els.map((el) => el.evaluateHandle((e) => (e.localName === 'label' && e.control) || e)));
+// byText: so does a text for the control that holds it.
+async function controls(els, byText) {
+  const own = await Promise.all(els.map((el) => el.evaluateHandle(composed((e, climb) => standsFor(e, climb)), byText)));
   try { return await semantics.read(own); } finally { await Promise.all(own.map((el) => el.dispose())); }
 }
 
@@ -571,7 +572,7 @@ async function measureIn(scope, { styles = [], textBox = false, hidden = false, 
       if (!iframe) delete e.shown;
       elements.push(Object.assign(e, { drawnOpacity: Math.round(e.drawnOpacity * (iframe?.drawnOpacity ?? 1) * 100) / 100 }, iframe?.fading && { fading: true }, hidden && (hides || iframe?.hides) && { hidden: true }));
     }
-    for (const [key, on, tell] of [['control', control, controls], ['contrast', contrast, contrasts.read]]) {
+    for (const [key, on, tell] of [['control', control, (some) => controls(some, aim.text != null)], ['contrast', contrast, contrasts.read]]) {
       if (on) (await tell(els.slice(0, MAX_MEASURED))).forEach((told, i) => { elements[i][key] = told; });
     }
   } finally { if (asked || (aim.selector && !aim.one)) await Promise.all(els.map((el) => el.dispose())); }

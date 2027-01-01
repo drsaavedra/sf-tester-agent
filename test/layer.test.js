@@ -275,6 +275,14 @@ test('layer measure adds control and contrast only when asked, no org', { timeou
     assert.deepEqual(said(await read({ selector: 'button' })), ['button', 'Save', undefined], 'a control property of a component is its own affair');
   });
 
+  await t.test('of the control that holds a text, and of a text in none as itself', async () => {
+    await open(`<label><input type="checkbox" checked><span>Show inactive</span></label><button><b>Save</b></button>
+      <div role="tree"><div role="treeitem" tabindex="0"><span>Accounts</span></div></div><section role="dialog" aria-label="Box" tabindex="-1"><p>Words</p></section>`);
+    const said = async (text) => { const { elements: [{ tag, control }] } = await layer.measure(body, { text, control: true }); return [tag, control.role, control.name]; };
+    assert.deepEqual([await said('Show inactive'), await said('Save'), await said('Accounts')], [['span', 'checkbox', 'Show inactive'], ['b', 'button', 'Save'], ['span', 'treeitem', 'Accounts']]);
+    assert.deepEqual(await said('Words'), ['p', 'paragraph', ''], 'not the dialog round it');
+  });
+
   await t.test('beside a relation, for each match and not for the one it is held to', async () => {
     await open('<button>Save</button><button style="color:#ccc">Copy</button><p id="low">Under</p>');
     const r = await layer.relate(body, { selector: 'button', control: true, contrast: true }, body, { selector: '#low' });

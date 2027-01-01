@@ -2506,6 +2506,21 @@ test('press Tab to a control that has the focus already reaches it only when the
   assert.match((await missed({ selector: 'p' })).message, /the focus came round to button "First"/, 'a lap ends where it started');
 });
 
+test('press Tab to a text reaches what takes the focus round it, and not another control there, no org', { timeout: 60_000 }, async (t) => {
+  const { open, to, missed, here } = await reachOn(t);
+  for (const holder of ['<div id="it" role="treeitem" tabindex="0">', '<div id="it" tabindex="0">', '<div id="it" contenteditable>']) {
+    await open(`<button>First</button>${holder}<b><span>Accounts</span></b></div>`);
+    assert.deepEqual([(await to({ text: 'Accounts' })).presses, await here()], [2, 'it'], holder);
+  }
+  await open('<button>First</button><div role="tree"><div role="treeitem" tabindex="-1"><span>Accounts</span></div></div>');
+  assert.match((await missed({ text: 'Accounts' })).message, /its tabindex is -1; in a group of these Tab reaches one/);
+  await open('<section role="dialog" tabindex="-1"><p>Words</p><button>Save</button></section>');
+  assert.match((await missed({ text: 'Words' })).message, /it is no control that takes the focus/, 'a dialog takes the focus by script only');
+  await open('<section id="it" tabindex="0"><p>Words</p><button id="in">Save</button></section>');
+  assert.equal((await to({ text: 'Words' }), await here()), 'it');
+  assert.equal((await to({ text: 'Words' })).presses > 1 && await here(), 'it', 'the button in the same holder is no reach of it');
+});
+
 test('press Tab reaches a control in an iframe of another site, and passes none on the way in or out, no org', { timeout: 60_000 }, async (t) => {
   // A frame that works all the time answers the key late: a stop in it that is read too soon is passed unseen.
   const busy = '<script>setInterval(() => { for (const end = performance.now() + 90; performance.now() < end;); }, 1)</script>';

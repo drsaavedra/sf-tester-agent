@@ -20,6 +20,13 @@ const SHARED = `
     || (d.getAttribute('aria-labelledby') || '').split(' ').map((id) => id && d.getRootNode().querySelector('[id="' + id + '"]')?.textContent.trim()).filter(Boolean).join(' ')
     || d.querySelector('h1, h2')?.textContent.trim() || d.innerText).replace(/\\s+/g, ' ').trim().slice(0, 80);
   const ownLine = (n, css) => !/^(inline|contents)$/.test(css.display) || n.matches('button, br, svg *, [role=button], [role=cell], [role=gridcell], [role=rowheader]');
+  // The control an element stands for: a label's own. climb: first up from a text to what holds it, the nearest that takes the focus,
+  // is a label or has the role of a control. Not one with only tabindex -1: a dialog has that, and holds more than its text.
+  const standsFor = (n, climb) => {
+    const holds = 'a, button, label, summary, [contenteditable]:not([contenteditable=false]), ' + 'button link tab menuitem menuitemcheckbox menuitemradio option treeitem checkbox switch radio combobox'.split(' ').map((r) => '[role=' + r + ']');
+    const own = (climb && chain(n).find((e) => e.nodeType === 1 && (e.tabIndex >= 0 || e.matches(holds)))) || n;
+    return (own.localName === 'label' && own.control) || own;
+  };
   const below = (n) => {
     const out = [];
     tree.currentNode = n.shadowRoot?.nodeType === 11 && !n.shadowRoot.synthetic ? n.shadowRoot : n;
