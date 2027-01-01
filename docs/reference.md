@@ -1621,9 +1621,11 @@ Some codes have cases that their message in the table does not show:
   - `alignedLeft`, `alignedRight`, `alignedTop` and `alignedBottom` compare one edge. `centredX` and `centredY` compare the centres. To check that an
     element is in the centre of a box, give the box as `to`.
   - `tolerance` is 1 px when you do not give it, because a browser rounds. It does not apply to `sameRow`.
-  - `to` takes the keys that aim the element, and `selector`. Without a place of its own, the tool looks for it where the element is. When more than
-    one element matches `to`, the answer is `AMBIGUOUS`: give `nth`. When `to` is the element itself,
-    or names no element and no place, the answer is `BAD_ARGS`.
+  - `to` takes the keys that aim the element, and `selector`. Without a place of its own, the tool looks for it where the element is. No key names the
+    page around an iframe, a component or a modal. To compare with an element there, swap the two aims and use the opposite relation: aim the
+    call at the element on the page, and `to` at the one inside. A `selector` cannot then compare each match, because `to` is one element.
+  - When more than one element matches `to`, the answer is `AMBIGUOUS`: give `nth`. When `to` is the element itself, or names no element and no
+    place, the answer is `BAD_ARGS`.
   - With a `selector`, each match must have all the relations. No match gives `MEASURE_MISMATCH`. When more than 50 match and the first 50 pass, the
     answer is `BAD_ARGS`, because the tool did not read the others. When one of the first 50 fails, the message also tells how many it did not read.
   - `MEASURE_MISMATCH` gives the two boxes in `actual`, and the relations that are not true in `failed`. An element that has no box, or that CSS hides, has no relation.
