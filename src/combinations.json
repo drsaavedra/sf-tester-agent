@@ -21873,6 +21873,101 @@
       "notes": "Clear and Add crew show only to a user with the custom permission SfUi_See_More, which the permission set SfUi_Probe gives"
     },
     {
+      "id": "accessibility@custom-component",
+      "component": "custom LWC with a toolbar, a status and a checkbox (sfUiCrew)",
+      "container": "component opened by its own URL",
+      "interaction": "check the keyboard, a name and the text contrast",
+      "task": "Open the sfUiCrew component and check that the status text meets WCAG AA contrast, that Tab reaches Add crew and its focus shows, that the button has its name, that Enter opens the form, and that Space turns Show inactive on.",
+      "needs": [],
+      "route": [
+        {
+          "tool": "sf_go",
+          "args": {
+            "to": "component",
+            "name": "c__sfUiCrew"
+          }
+        },
+        {
+          "tool": "sf_measure",
+          "args": {
+            "selector": "c-sf-ui-crew .crew-status",
+            "expect": {
+              "path": "elements.0.contrast.ok",
+              "value": true
+            }
+          }
+        },
+        {
+          "tool": "sf_press",
+          "args": {
+            "key": "Tab",
+            "to": {
+              "role": "button",
+              "name": "Add crew"
+            },
+            "focusShows": true
+          }
+        },
+        {
+          "tool": "sf_measure",
+          "args": {
+            "selector": "c-sf-ui-crew [data-id=\"add\"] button",
+            "expect": {
+              "path": "elements.0.control.name",
+              "value": "Add crew"
+            }
+          }
+        },
+        {
+          "tool": "sf_press",
+          "args": {
+            "key": "Enter"
+          }
+        },
+        {
+          "tool": "sf_wait",
+          "args": {
+            "text": "Cancel",
+            "timeoutMs": 10000
+          }
+        },
+        {
+          "tool": "sf_press",
+          "args": {
+            "key": "Shift+Tab",
+            "to": {
+              "role": "checkbox",
+              "name": "Show inactive"
+            },
+            "focusShows": true
+          }
+        },
+        {
+          "tool": "sf_press",
+          "args": {
+            "key": "Space"
+          }
+        },
+        {
+          "tool": "sf_measure",
+          "args": {
+            "role": "checkbox",
+            "name": "Show inactive",
+            "expect": {
+              "path": "elements.0.control.checked",
+              "value": true
+            }
+          }
+        }
+      ],
+      "status": "tested",
+      "verified": {
+        "on": "2027-01-01",
+        "by": "replay on a scratch org; it fails with a pale status text, and with Add crew out of the Tab order"
+      },
+      "notes": "Add crew shows only to a user with the custom permission SfUi_See_More, which the permission set SfUi_Probe gives"
+    },
+    {
       "id": "back@record-page",
       "component": "record page",
       "container": "record page",

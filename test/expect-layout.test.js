@@ -3,7 +3,8 @@
 // expect on a layout reading, against the fixture's probe modal and clip card. Green on the fixture as it ships; two
 // patches in test/fixture/red-proofs each turn one test red, modal-clipped (94 px above the window) and hover-card-cropped:
 // git apply one, deploy that component to a scratch org, run this file, then git apply -R it and deploy again.
-// crew-button-moved there turns no test here red: it fails the saved route layout-relations@custom-component.
+// The three crew- patches turn no test here red: crew-button-moved fails the saved route layout-relations@custom-component,
+// crew-low-contrast and crew-unreachable fail accessibility@custom-component.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
