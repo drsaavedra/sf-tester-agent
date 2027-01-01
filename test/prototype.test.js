@@ -333,6 +333,8 @@ test('the addresses a file asked for and the ids with no check are cut and count
   assert.ok(end.every((x) => x.noCheck.ids.length > 20) && JSON.stringify(end).length < 9_000, `${JSON.stringify(end).length} characters for the two states`);
   const lists = await prototype.show(run, browser, { path: write('lists.html', Array.from({ length: 12 }, (_, n) => `<ul>${Array.from({ length: 9 }, (_x, k) => `<li>${n} ${k}</li>`).join('')}</ul>`).join('')), viewport: at.viewport });
   assert.deepEqual([lists.rows.length, lists.moreRows], [10, 2]);
+  const nested = await prototype.show(run, browser, { path: write('nested.html', Array.from({ length: 10 }, (_, n) => `${'<div>'.repeat(40)}<ul>${Array.from({ length: 9 }, (_x, k) => `<li>${n} ${k}</li>`).join('')}</ul>${'</div>'.repeat(40)}`).join('')), viewport: at.viewport });
+  assert.deepEqual([nested.elements, nested.ids?.length, nested.rows.length + nested.moreRows, JSON.stringify(nested).length < 9_000], [undefined, 10, 10, true], `few elements, with ${JSON.stringify(nested).length} characters for their long lists`);
   // Long lists one in the other, so that each has a long selector, in six states: the lists take their part of the room too.
   const deep = Array.from({ length: 12 }, (_, n) => `${'<div>'.repeat(20)}<ul>${Array.from({ length: 9 }, (_x, k) => `<li>${n} ${k}</li>`).join('')}</ul>${'</div>'.repeat(20)}`).join('');
   const six = new Map();

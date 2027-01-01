@@ -740,7 +740,8 @@ async function show(run, browser, args) {
     return { id, ...(!id.includes(label) && { label }), ...(on.length && { state: Object.fromEntries(on) }), ...e };
   });
   const more = { ...(pictures && { pictures }), ...first('blocked', blocked, NOTES) };
-  if (size(full) <= READ_CHARS) return { viewport: of.viewport, count: elements.length, elements: full, ...first('rows', rows, NOTES), ...more };
+  const lists = first('rows', rows, NOTES);
+  if (size(full) + size(lists) <= READ_CHARS) return { viewport: of.viewport, count: elements.length, elements: full, ...lists, ...more };
   return { viewport: of.viewport, count: elements.length, ...idsOf(elements), cut: 'ids only: too much to print whole, so give root one part of the screen for the rest', ...more };
 }
 

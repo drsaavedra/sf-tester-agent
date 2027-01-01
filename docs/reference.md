@@ -315,6 +315,7 @@ entry gives the number of `elements`, and how many of them a check `compared` or
 An element that two states draw the same needs one check. In one state the tool tells an element by its place in the file, thus an element that you
 compared with one `root` is not in the `noCheck` of a read with a different `root` or with none. When the file changes, the entries of the older file
 go. An element that one user compared is not in `noCheck`, also when a different user did not compare it. The `user` of each check record shows who did.
+When the elements and the `rows` of a `read` are together too long for one answer, it gives `ids` in place of the elements, and `cut` says so.
 For a list of more than 8 rows, `rows` gives the number of rows, and only the first row has its `ids` in the answer. When the `ids` and the `rows` of all the
 entries are too long for one answer, each entry gives its first ones, and `more` and `moreRows` are the numbers of the others.
 
