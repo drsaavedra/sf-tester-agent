@@ -709,88 +709,107 @@ test('compare: a page held to the prototype, no org', { timeout: 120_000 }, asyn
     assert.deepEqual((await localFailed(html, html.replace('13.33px', '13.6px')))[0].style, { expected: { fontSize: 13.3 }, page: { fontSize: 13.6 } });
   });
 
-  await t.test('a colour that differs under the mouse or in focus is unread, and one on its way fails and says so', async () => {
+  await t.test('a look that the focus may have changed is unread, one under the mouse is read at rest, and one on its way fails and says so', async () => {
     const html = '<style>button{color:#111111} button:hover{color:#222222}</style><button>Go</button>';
-    const look = async (css, act = () => {}, [from, built] = [html, html]) => {
-      const [e] = (await readAt(from)).elements;
+    const look = async (css, act = () => {}) => {
+      const [e] = (await readAt(html)).elements;
       await page.mouse.move(600, 600);
-      await open(built.replace('button:hover{color:#222222}', css));
+      await open(html.replace('button:hover{color:#222222}', css));
       await act();
       const r = await prototype.compare(page.locator('body'), [e]).catch((x) => x.evidence);
       return r.failed?.[0].style.during ?? (r.failed ? 'fails' : r.unread?.[e.id].style ?? 'passes');
     };
     const go = page.getByRole('button');
-    const hover = { color: 'rgb(34, 34, 34) now, but the mouse is over it: sf_hover another element, then compare again' };
     const focus = { color: 'rgb(34, 34, 34) now, but it has the focus: sf_press Tab to move the focus, then compare again' };
-    assert.deepEqual(await look('button:hover{color:#222222}', () => go.hover()), hover);
+    assert.equal(await look('button:hover{color:#222222}', () => go.hover()), 'passes');
+    assert.equal(await look('button:hover{color:#222222} button{transition:color .3s}', () => go.hover().then(() => page.waitForTimeout(400))), 'passes', 'past its transition');
     assert.deepEqual(await look('button:focus{color:#222222}', () => go.focus()), focus);
-    assert.deepEqual(await look('button:is(:hover,:focus){color:#222222}', () => go.click()), hover, 'just clicked: the mouse first');
-    await page.mouse.move(600, 600);
-    assert.deepEqual(await look('button:focus{color:#222222}', () => go.click().then(() => page.mouse.move(600, 600))), focus, 'then the focus');
-    assert.equal(await look('button:hover{color:#111111}', () => go.hover()), 'passes', 'no difference, so nothing is unread');
+    assert.deepEqual(await look('button:is(:hover,:focus){color:#222222}', () => go.click()), focus, 'just clicked: only the focus is left');
+    assert.equal(await look('button:focus{color:#111111}', () => go.focus()), 'passes', 'no difference, so nothing is unread');
     assert.equal(await look('button{animation:x 60s} @keyframes x{from,to{color:#222222}}'), 'an animation');
     assert.equal(await look('button{color:#222222}'), 'fails');
-    const pill = '<style>div{width:200px;height:60px;background:#abcdef} div:hover{background:#123456}</style><div><b>Here</b></div>';
-    const padded = [pill.replace('<div><b>Here</b></div>', '<div>Here</div>'), pill];
-    assert.match((await look('', () => page.mouse.move(150, 50), padded)).backgroundColor, /^rgb\(18, 52, 86\) now, but the mouse/, 'over the box that paints it, beside its text');
+    // The known limits: a look that only the focus makes right, and a rule of an element round the one with the focus or round what is compared.
+    assert.equal(await look('button{color:#222222} button:focus{color:#111111}', () => go.focus()), 'passes');
+    const ada = (await readAt('<style>p{color:#111111}</style><p>Ada</p>')).elements;
+    for (const [css, act] of [['section:focus-within p', () => go.focus()], ['section:hover p', () => page.getByText('Beside').hover()]]) {
+      await open(`<style>p{color:#111111} ${css}{color:#222222}</style><section><main><p>Ada</p></main><button>Go</button><b>Beside</b></section>`);
+      await act();
+      await assert.rejects(prototype.compare(page.locator('main'), ada), { code: 'PROTOTYPE_MISMATCH' }, css);
+    }
+    const label = (await readAt('<style>label{color:#111111}</style><label><input type="checkbox"> Active</label>')).elements;
+    await open('<label style="color:#222222"><input type="checkbox"> Active</label>');
+    await page.getByRole('checkbox').focus();
+    assert.deepEqual(await prototype.compare(page.locator('body'), label).then((r) => [r.passed, r.notCompared]), [['checkbox:Active'], 1], 'a text that stands in a control');
   });
 
-  await t.test('what a rule gives under the mouse or in focus is not compared, for a neighbour too, and nothing else is let off', async () => {
-    const row = '<table><tr><td>Ada</td><td>Crew <button>Edit</button></td></tr></table><p>Far</p>';
-    const own = `<style>td{color:#111111;background:#eeeeee} button,p{color:#111111}</style>${row}`;
-    const { elements } = await readAt(own);
-    const look = async (css, act = () => go.hover(), built = row) => {
+  await t.test('what the mouse gives is no look of the page: each part is read at rest, for a match and for a difference', async () => {
+    const row = '<table><tr><td>Ada</td><td>Crew <button>Edit</button></td><td><i style="display:block;width:20px;height:20px"></i></td></tr></table><p>Far</p>';
+    const base = 'td{color:#111111;background:#eeeeee} button,p{color:#111111}';
+    const { elements } = await readAt(`<style>${base}</style>${row}`);
+    const ada = () => page.getByText('Ada').hover();
+    const failed_ = async (css, act = ada, built = row, its = elements) => {
       await page.mouse.move(600, 600);
       await open(`<style>${css}</style>${built}`);
       await act();
-      const r = await prototype.compare(page.locator('body'), elements).catch((x) => x.evidence);
-      const said = { passed: r.passed, failed: r.failed?.map((x) => [x.id, Object.keys(x.style.page)]), unread: Object.fromEntries(Object.entries(r.unread ?? {}).map(([id, { style }]) => [id, style])) };
-      assert.equal(said.passed.length + (r.failed?.length ?? 0) + (r.notCompared ?? 0), 4, 'each element is counted once');
-      return said;
+      const r = await prototype.compare(page.locator('body'), its).catch((x) => { assert.equal(x.code, 'PROTOTYPE_MISMATCH', x.stack); return x.evidence; });
+      assert.equal(r.notCompared, undefined, 'nothing is left open for the mouse');
+      return (r.failed ?? []).map((x) => [x.id, Object.keys(x.style.page)]);
     };
-    const go = page.getByRole('button');
-    const base = 'td{color:#111111;background:#eeeeee} button,p{color:#111111}';
-    const ADA = 'text:Ada';
-    const outside = (colour) => `${colour} now, but the mouse is over an element that its CSS names: sf_hover one outside that, then compare again`;
-    const grey = 'rgb(243, 243, 243)';
-    assert.deepEqual((await look(base)).passed.length, 4, 'control: no rule for the mouse');
-    const neighbour = await look(`${base} tr:hover td{background:#f3f3f3}`);
-    assert.deepEqual([neighbour.passed.includes(ADA), neighbour.failed, neighbour.unread[ADA]], [false, undefined, { backgroundColor: outside(grey) }]);
-    assert.ok(neighbour.passed.includes('text:Far'), 'what the rule does not reach passed');
-    const again = await look(`${base} tr:hover td{background:#f3f3f3}`, () => {});
-    assert.deepEqual([again.passed.length, again.unread], [4, {}], 'with the mouse away it is compared');
+    const ADA = [['text:Ada', ['backgroundColor']]]; // Crew shares its box with a button, so its background is not compared
     for (const [name, css] of Object.entries({
-      'a nested rule': 'tr:hover{td{background:#f3f3f3}}', 'a shorthand with a variable': 'tr{--b:#eeeeee} tr:hover{--b:#f3f3f3} td{background:var(--b) none}', 'the focus in the row': 'tr:focus-within td{background:#f3f3f3}', 'one of two selectors that both need it': 'tr:hover td, table:hover td{background:#f3f3f3}',
-    })) assert.match((await look(`${base} ${css}`, () => go.click())).unread[ADA]?.backgroundColor ?? 'compared', /^rgb\(243, 243, 243\) now, but/, name);
-    const either = await look(`${base} tr:is(:hover,:focus-within) td{background:#f3f3f3}`, () => go.click());
-    assert.match(either.unread[ADA].backgroundColor, /the mouse is over .* and an element that its CSS names has the focus: sf_hover one outside that and sf_press Tab/, 'both steps, since either one alone changes nothing');
-    const held = await look(`${base} td:active{background:#f3f3f3}`, async () => { await page.getByText('Ada').hover(); await page.mouse.down(); });
-    await page.mouse.up();
-    assert.match(held.unread[ADA]?.backgroundColor ?? 'compared', /the mouse is over it/);
-    const inherits = await look('td{background:#eeeeee} button,p,tr{color:#111111} tr:hover{color:#222222}');
-    assert.deepEqual(inherits.unread[ADA], { color: outside('rgb(34, 34, 34)') }, 'a colour that it inherits');
+      'no rule for the mouse': '', 'the row': 'tr:hover td{background:#f3f3f3}', 'a nested rule': 'tr:not(.a,.b):hover{td{background:#f3f3f3}}', 'a variable': 'tr{--b:#eeeeee} tr:hover{--b:#f3f3f3} td{background:var(--b) none}', 'a transition': 'td{transition:background .3s} tr:hover td{background:#f3f3f3}',
+    })) assert.deepEqual(await failed_(`${base} ${css}`), [], name);
+    assert.deepEqual(await failed_(`${base} tr:is(:hover,.selected) td{background:#f3f3f3}`, () => page.mouse.move(600, 600), row.replace('<tr>', '<tr class="selected">')), ADA, 'a selected row, the mouse elsewhere');
+    assert.deepEqual(await failed_(`${base} tr:is(:hover,.selected) td{background:#f3f3f3}`, ada, row.replace('<tr>', '<tr class="selected">')), ADA, 'and with the mouse on it');
+    assert.deepEqual(await failed_('td{color:#111111;background:#ffffff} tr:hover td{background:#eeeeee} button,p{color:#111111}'), ADA, 'wrong at rest, right under the mouse');
+    assert.deepEqual(await failed_('td{color:#111111;background:#ffffff} tr:hover td{background:#eeeeee} button,p{color:#111111}', () => page.locator('i').hover()), ADA, 'the mouse on a part of the row that no check is for');
+    const onEnter = `${row}<style>.on td{background:#f3f3f3}</style><script>const r = document.querySelector('tr'); r.onmouseenter = () => r.classList.add('on'); r.onmouseleave = () => r.classList.remove('on');</script>`;
+    assert.deepEqual(await failed_(base, async () => { await ada(); assert.equal(await page.locator('tr.on').count(), 1, 'control: the class is there'); }, onEnter), [], 'a class that a script adds');
 
-    // A rule for the page at rest, one that loses to the element's own, one that a second selector meets at rest, and no rule at all.
-    for (const [name, css] of Object.entries({
-      'a wrong colour': 'td{color:#333333;background:#eeeeee}', 'its own colour over the row\'s': 'td{color:#333333;background:#eeeeee} tr:hover{color:#222222}', 'a rule with :not(:hover)': 'td{background:#eeeeee} td:not(p:hover){color:#333333}', 'a selector that needs no mouse': 'td{background:#eeeeee} td, tr:hover td{color:#333333}',
-      'another part under the mouse': `${base} td{color:#333333} td:hover{outline:1px solid red}`,
-    })) assert.deepEqual((await look(`${css} button,p{color:#111111}`, () => page.getByText('Ada').hover())).failed, [[ADA, ['color']], ['text:Crew', ['color']]], name);
-    const some = await look('td{color:#333333;background:#eeeeee} button,p{color:#111111} tr:hover td{background:#f3f3f3}');
-    assert.deepEqual([some.failed[0], Object.keys(some.unread[ADA])], [[ADA, ['color']], ['backgroundColor']], 'one part fails, the other is not compared');
-
-    // With no rule: a script can answer the mouse on a control, and on nothing else.
-    const script = (on) => `${row}<script>document.querySelector('${on}').style.color = '#222222';</script>`;
-    assert.deepEqual((await look(base, () => go.hover(), script('button'))).unread, { 'button:Edit': { color: 'rgb(34, 34, 34) now, but the mouse is over it: sf_hover another element, then compare again' } });
-    assert.deepEqual((await look(base, () => page.mouse.move(600, 600), script('button'))).failed, [['button:Edit', ['color']]], 'control: the mouse is elsewhere');
-    assert.deepEqual((await look(base, () => page.getByText('Ada').hover(), script('td'))).failed, [[ADA, ['color']]]);
+    const card = '<p>Card</p>';
+    for (const [name, css, hover] of [['a transform', 'p{width:200px}', 'transform:scale(1.1)'], ['a padding', 'p{width:200px}', 'padding:0 8px'], ['currentcolor', 'p{color:#111111;border:1px solid #111111}', 'color:#222222;border-color:currentcolor']]) {
+      const its = (await readAt(`<style>${css}</style>${card}`)).elements;
+      assert.deepEqual(await failed_(`${css} p:hover{${hover}}`, () => page.locator('p').hover(), card, its), [], name);
+      assert.equal((await failed_(`${css} p{${hover}}`, () => {}, card, its)).length, 1, `control: ${name} that stays fails`);
+    }
+    const slotted = '<x-card>Here</x-card><script>document.querySelector("x-card").attachShadow({ mode: "open" }).innerHTML = "<slot></slot>";</script>';
     const bare = (await readAt('<style>body{color:#111111}</style>Here')).elements;
-    await open('<style>body{color:#ff0000}</style>Here');
-    await page.mouse.move(300, 300);
-    await assert.rejects(prototype.compare(page.locator('body'), bare), { code: 'PROTOTYPE_MISMATCH' }, 'a text right in body has the mouse over it always');
-    const label = (await readAt('<style>label{color:#111111}</style><label><input type="checkbox"> Active</label>')).elements;
-    await open('<label style="color:#222222"><input type="checkbox"> Active</label>');
-    await page.getByText('Active').hover();
-    assert.deepEqual(await prototype.compare(page.locator('body'), label).then((r) => [r.passed, r.notCompared]), [['checkbox:Active'], 1], 'a text that stands in a control');
+    assert.deepEqual(await failed_('x-card{display:block;color:#222222} x-card:hover{color:#111111}', () => page.locator('x-card').hover({ position: { x: 5, y: 8 } }), slotted, bare), [['text:Here', ['color']]], 'a text in a slot, which has no box');
+    assert.deepEqual(await failed_('body{color:#ff0000}', () => page.mouse.move(310, 45), 'Here', bare), [['text:Here', ['color']]], 'a text right in body');
+
+    // A panel that shows only under the mouse, hidden or taken away without it, is compared as it is under it.
+    const tip = (await readAt('<style>b{color:#111111}</style><p>Crew</p><b>Tip</b>')).elements;
+    const gone = `<div><p>Crew</p></div><script>const d = document.querySelector('div'); d.onmouseenter = () => d.insertAdjacentHTML('beforeend', '<b>Tip</b>'); d.onmouseleave = () => d.querySelector('b').remove();</script>`;
+    for (const [name, css, built] of [['hidden', 'b{visibility:hidden} div:hover b{visibility:visible}', '<div><p>Crew</p><b>Tip</b></div>'], ['faded', 'b{opacity:0} div:hover b{opacity:1}', '<div><p>Crew</p><b>Tip</b></div>'], ['taken away', '', gone]]) {
+      const crew_ = () => page.getByText('Crew').hover();
+      assert.deepEqual(await failed_(`${css} b{color:#111111}`, crew_, built, tip), [], name);
+      assert.deepEqual(await failed_(`${css} b{color:#222222}`, crew_, built, tip), [['text:Tip', ['color']]], `${name}, in a wrong colour`);
+    }
+  });
+
+  await t.test('the mouse is back where it was after a compare, also one that fails, and stays when it is not on what is compared', async () => {
+    const html = '<style>button{color:#111111}</style><main><button>Go</button></main><p style="margin-top:80px">Far</p>';
+    const { elements } = await readAt(html, { root: 'main' });
+    const track = '<script>window.out = 0; document.addEventListener("mouseout", () => { window.out += 1; });</script>';
+    const on = async (built, over, scope = page) => {
+      await page.mouse.move(600, 600);
+      await open(`${built}${track}`);
+      if (scope !== page) await scope.locator('main').waitFor();
+      await scope.locator(over).hover();
+      await page.evaluate(() => { window.out = 0; });
+      const code = await prototype.compare(scope.locator('main'), elements).then(() => 'passes', (e) => e.code);
+      return [code, await page.evaluate(() => window.out > 0), await scope.locator(over).evaluate((n) => n.matches(':is(:hover)'))];
+    };
+    assert.deepEqual(await on(html, 'button'), ['passes', true, true]);
+    assert.deepEqual(await on(html.replace('#111111', '#222222'), 'button'), ['PROTOTYPE_MISMATCH', true, true]);
+    assert.deepEqual(await on(html, 'p'), ['passes', false, true], 'the mouse beside what is compared');
+    assert.deepEqual(await on(html.replace('#111111', '#222222'), 'p'), ['PROTOTYPE_MISMATCH', false, true]);
+    const slotted = html.replace('<button>', '<x-card><button>').replace('</button>', '</button></x-card>') + '<style>x-card{display:block;width:500px}</style><script>document.querySelector("x-card").attachShadow({ mode: "open" }).innerHTML = "<slot></slot>";</script>';
+    assert.deepEqual(await on(slotted, 'button'), ['passes', true, true], 'in a slot');
+    const tall = (act) => { const own = Object.create(page); own.locator = (q) => (q === 'i' ? { hover: act, evaluate: (f) => page.locator('i').evaluate(f) } : page.locator(q)); return own; };
+    assert.deepEqual(await on(html.replace('<main>', '<main><i style="display:block;height:4000px;width:300px"></i>'), 'i', tall(() => page.mouse.move(100, 300))), ['passes', true, true], 'on one whose middle is off the window');
+    const framed = `<iframe style="margin:50px" srcdoc='${html}<p>In</p>'></iframe>`;
+    assert.deepEqual(await on(framed, 'button', page.frameLocator('iframe')), ['passes', true, true], 'in a frame');
   });
 
   await t.test('a long list in another order, or with some rows gone, takes no long time', async () => {
@@ -904,16 +923,16 @@ test('on a run: a short answer, and what no compare reached, no org', { timeout:
     assert.deepEqual([u.compared, u.passed, Object.keys(u.unread).length, u.moreUnread], [25, 25, 10, 15]);
   });
 
-  await t.test('an element not compared as the mouse is on it has no check, until a compare with the mouse away', async () => {
-    const html = '<style>button{color:#111111} button:hover{color:#222222}</style><h1>Crew</h1><button>Add</button>';
-    const [run, at] = [new Map(), write('hovered.html', html)];
+  await t.test('an element not compared as it has the focus has no check, until a compare with the focus away', async () => {
+    const html = '<style>button{color:#111111} button:focus{color:#222222}</style><h1>Crew</h1><button>Add</button>';
+    const [run, at] = [new Map(), write('focused.html', html)];
     await open(html);
-    await page.getByRole('button').hover();
+    await page.getByRole('button').focus();
     const r = await held(run, { path: at });
     assert.deepEqual([r.code, r.compared, r.passed, r.notCompared, Object.keys(r.unread), prototype.report(run)[0].noCheck], [undefined, 1, 1, 1, ['button:Add'], { ids: ['button:Add'] }]);
     const alone = await held(run, { path: at }, { only: ['button:Add'] });
     assert.deepEqual([alone.code, alone.compared, alone.notCompared], [undefined, 0, 1]);
-    await page.mouse.move(600, 600);
+    await page.getByRole('button').blur();
     assert.deepEqual(await held(run, { path: at }), { compared: 2, passed: 2 });
     assert.equal(prototype.report(run)[0].noCheck, undefined);
   });

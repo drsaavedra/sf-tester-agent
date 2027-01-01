@@ -219,8 +219,8 @@ test('sf_prototype records a compare and no read: what was ignored is beside the
   const part = checks.map('sf_prototype', { ...args, only: ['text:B'] }, { compared: 1, passed: 1 });
   assert.deepEqual([checks.latest([bad, good]).length, checks.latest([bad, part]).length], [1, 2]);
 
-  // One that the mouse, the focus or a hidden dialog kept from being compared: the rest passed, but the whole is not proved.
-  const some = checks.map('sf_prototype', args, { compared: 1, passed: 1, notCompared: 1, unread: { 'text:A': { style: 'the mouse' } } });
+  // One that the focus or a hidden dialog kept from being compared: the rest passed, but the whole is not proved.
+  const some = checks.map('sf_prototype', args, { compared: 1, passed: 1, notCompared: 1, unread: { 'text:A': { style: 'the focus' } } });
   assert.deepEqual([some.pass, some.weak, some.actual.notCompared, /^notCompared: 1 /.test(some.reason)], [true, true, 1, true]);
   assert.deepEqual([checks.weak('PASS', [some]), checks.decide([bad, some], 'positive', 'PASS'), checks.decide([bad, some, good], 'positive', 'PASS')], [true, 'FAIL', 'PASS'], 'it proves no PASS and clears no fail');
   assert.equal(checks.map('sf_prototype', args, { compared: 0, passed: 0, notCompared: 1 }).pass, null, 'nothing passed');

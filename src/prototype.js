@@ -237,49 +237,6 @@ async function matched(els, pick) {
   });
 }
 
-// What a press leaves that a selector asks for: mouse (:hover, :active), focus. One inside :not() asks for the page at rest.
-const askedBy = (selector) => {
-  const bare = selector.replace(/:not\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)/gi, '');
-  return [/:(hover|active)\b/i.test(bare) && 'mouse', /:focus\b/i.test(bare) && 'focus'].filter(Boolean);
-};
-// The rules that say something of each element, then of each that it inherits from, the nearest first: [[{ said, by }]]. by: what a press leaves that
-// the rule needs, when it matches only with that.
-const levelsOf = (els) => matched(els, (own) => [own, ...(own.inherited ?? [])].map(({ matchedCSSRules, inlineStyle }) => [
-  ...matchedCSSRules.map(({ rule, matchingSelectors }) => {
-    const ways = (selectors) => { const all = selectors.map(askedBy); return all.every((a) => a.length) ? all.flat() : []; };
-    return { said: said(rule.style), by: [...ways(matchingSelectors.map((k) => rule.selectorList.selectors[k].text)), ...(rule.nestingSelectors ?? []).flatMap((s) => ways(s.split(',')))] };
-  }),
-  ...(inlineStyle ? [{ said: said(inlineStyle), by: [] }] : []),
-]));
-// The name of each declaration that can set a part of a style, a shorthand too.
-const setBy = (part) => {
-  const [, side] = part.match(/^border(Top|Right|Bottom|Left)?Color$/) ?? [];
-  if (/^border.*Color$/.test(part)) return new RegExp(`^(all|border(-(${side ?? 'top|right|bottom|left'}|block|inline)(-(start|end))?)?(-(color|width|style))?)$`, 'i');
-  if (/Radius$/.test(part)) return /^(all|border(-\w+-\w+)?-radius)$/;
-  return { color: /^(all|color)$/, fontSize: /^(all|font|font-size)$/, backgroundColor: /^(all|background|background-color)$/, width: /^(all|(min-|max-)?(width|inline-size))$/, height: /^(all|(min-|max-)?(height|block-size))$/ }[part];
-};
-// What a press leaves that changes a part now: of the rules that set it, on the element or, when it inherits it, on what it inherits from. A var() is looked up too.
-function pressed(levels, name, inherits, seen = new Set()) {
-  for (const rules of inherits ? levels : levels.slice(0, 1)) {
-    const sets = rules.flatMap(({ said: all, by }) => all.filter(([n]) => name.test(n)).map(([, value]) => ({ value, by })));
-    const found = sets.flatMap((x) => x.by);
-    for (const [, v] of sets.flatMap(({ value }) => [...value.matchAll(/var\(\s*(--[^\s,()]+)/g)])) {
-      if (!seen.has(v)) found.push(...pressed(levels, { test: (n) => n === v }, true, seen.add(v)));
-    }
-    if (found.length || sets.some(({ value }) => !/^(inherit|unset)$/i.test(value))) return [...new Set(found)];
-  }
-  return [];
-}
-// Why a part that the mouse or the focus changes is not compared, and the step that lifts it. on: whether the element itself has them.
-function resting(by, on) {
-  const all = by.length > 1 && by.some((k) => on[k]) ? [on.mouse ? 'mouse' : 'focus'] : ['mouse', 'focus'].filter((k) => by.includes(k));
-  const [why, step] = [0, 1].map((n) => all.map((k) => ({
-    mouse: on.mouse ? ['the mouse is over it', 'sf_hover another element'] : ['the mouse is over an element that its CSS names', 'sf_hover one outside that'],
-    focus: [on.focus ? 'it has the focus' : 'an element that its CSS names has the focus', 'sf_press Tab to move the focus'],
-  }[k][n])).join(' and '));
-  return `${why}: ${step}, then compare again`;
-}
-
 // The look of an element that its rules set: a colour as the page computes it, a size in px. more: its box is not its text's alone.
 // ponytail: a logical property (inline-size), a layer's !important and an elliptical corner are not followed.
 const look = (el, { rules, more }) => {
@@ -427,9 +384,8 @@ async function read(browser, { path: file, root = 'body', press = [], text, sele
   }).catch(timedOut('the prototype was not read', { path: file }));
 }
 
-// What the page draws for each part of a style (want): { differs: { part: [expected, page] }, unread: { part: why }, during, up, on, control }. more: el
-// holds other texts too. The box of a text is the nearest element round it that paints one and holds nothing else, up steps above el. on: whether the
-// mouse and the focus are on either of the two. control: the same of the control that el is or stands in.
+// What the page draws for each part of a style (want): { differs: { part: [expected, page] }, unread: { part: why }, during, shows, focus }, the last of el, its
+// box or the control it stands in. more: el holds other texts too. The box of a text is the nearest element round it that paints one and holds nothing else.
 const lookAgainst = composed((el, { want, kind, more, px }) => {
   const text = kind === 'text';
   const pen = new OffscreenCanvas(1, 1).getContext('2d');
@@ -473,11 +429,40 @@ const lookAgainst = composed((el, { want, kind, more, px }) => {
     if (sizes.some((v) => Math.abs(v - meant) > off)) differs[part] = [expected, sizes.length > 1 && new Set(sizes).size > 1 ? sizes.map((v) => Math.round(v * 10) / 10).join(' ') : Math.round(sizes[0] * 10) / 10];
   }
   const moving = [el, holder].some((n) => n.getAnimations().some((a) => a.playState === 'running' && a.effect.getComputedTiming().endTime !== Infinity));
-  // The name is given because a page with no doctype takes :hover alone for links only.
-  const has = (...all) => ({ mouse: all.some((n) => n.matches(`${n.localName}:hover`)), focus: all.some((n) => n.matches(':focus')) });
-  const control = kind === 'control' ? el : standsFor(el, 'control');
-  return { differs, unread, during: moving ? 'an animation' : undefined, up: chain(el).indexOf(holder), on: has(el, holder), control: kind === 'control' || control !== el ? has(control) : {} };
+  const boxed = chain(el).find((n) => n.nodeType === 1 && getComputedStyle(n).display !== 'contents');
+  return { differs, unread, during: moving ? 'an animation' : undefined, shows: el.isConnected && boxed.checkVisibility({ opacityProperty: true, visibilityProperty: true }),
+    focus: [el, holder, standsFor(el, 'control')].some((n) => n.matches(':focus')) };
 });
+
+// The innermost element under root that the mouse is on and that has a box, if any. :is(): a page with no doctype takes :hover alone for links only.
+const underMouse = composed((root) => {
+  let on = null;
+  for (let n = root; n; n = (n.localName === 'slot' && n.assignedNodes().length ? n.assignedNodes() : below(n)).find((c) => c.nodeType === 1 && c.matches(':is(:hover)'))) {
+    if (!n.matches(':is(:hover)')) return null;
+    if (n.getClientRects().length) on = n;
+  }
+  return on;
+});
+// Reads each look again with the mouse off the page when it was on what is compared, then puts it back: a look that only the mouse gives is not the
+// page's. One that does not show without the mouse keeps its first look.
+async function atRest(page, root, looks, keep) {
+  const on = looks.length && keep(await root.evaluateHandle(underMouse)).asElement();
+  const box = on && await on.boundingBox();
+  if (!box) return;
+  const [x, y] = await on.evaluate((n) => { // the middle of its part in the window, from its corner
+    const r = n.getBoundingClientRect();
+    return [(Math.max(r.left, 0) + Math.min(r.right, innerWidth)) / 2 - r.left, (Math.max(r.top, 0) + Math.min(r.bottom, innerHeight)) / 2 - r.top];
+  });
+  try {
+    await page.mouse.move(-10, -10);
+    await root.evaluate(composed(async (_, els) => {
+      const all = [...new Set(els.flatMap(chain))].filter((n) => n.nodeType === 1);
+      const moves = (n) => n.getAnimations().some((a) => a instanceof CSSTransition && a.playState === 'running');
+      for (const end = Date.now() + 1_000; all.some(moves) && Date.now() < end;) await new Promise((ok) => { setTimeout(ok, 50); });
+    }), looks.map((l) => l.el));
+    for (const l of looks) { const seen = await l.el.evaluate(lookAgainst, l.args); if (seen.shows) l.seen = seen; }
+  } finally { await page.mouse.move(box.x + x, box.y + y).catch((e) => { if (!lost(e)) throw e; }); }
+}
 
 // Each element of the prototype (mine) with the page's (theirs) of its role and label, as a Map: several pair up in order or, when the page has more or fewer,
 // where they stand as drawn. Last, any other of that label, but no text for a control. What is not asked now gets only what the asked ones leave.
@@ -581,9 +566,7 @@ function moved(pairs, asked, told, unread) {
   return out;
 }
 
-// Holds what read returned (elements) to what scope (a locator) draws. ignore: [{ ids, reason }], what is not the design. only: the ids to hold now. Returns
-// { passed, ignored, told, unread, notCompared }, or throws PROTOTYPE_MISMATCH with these and failed: [{ id, <what>: { expected, page } }]. told is no
-// failure. notCompared: how many elements are in neither passed nor failed, since something that a step can change kept them from being read.
+// Holds what read returned (elements) to what scope draws, or throws PROTOTYPE_MISMATCH: docs/reference.md has the shape of both answers. ignore: [{ ids, reason }].
 // Lightning can draw a component anew in the middle of a read: all of it is then read again, with nothing kept, until the deadline.
 function compare(scope, elements, { timeout = READ_MS, ...options } = {}) {
   const until = Date.now() + timeout;
@@ -623,7 +606,7 @@ async function against(scope, elements, { ignore = [], only }, keep) {
   const unread = (e, what, why) => { (gaps[e.id] ??= {})[what] = why; };
   const hider = await root.evaluate(composed((n) => { const by = hiderOf(n); return by && tagOf(by); }));
   const hides = hider && `${hider} hides this part of the page from assistive tech, so no control or heading of it can be read: check it with sf_wait`;
-  const [off, open] = [[], new Set()]; // off: each element whose look differs. open: those not compared
+  const [looks, open] = [[], new Set()]; // looks: each element with a style to compare. open: those not compared
   for (const e of asked) {
     const q = pairs.get(e);
     if (!q && hides && e.kind !== 'text') { unread(e, 'presence', hides); open.add(e); continue; }
@@ -645,23 +628,15 @@ async function against(scope, elements, { ignore = [], only }, keep) {
     if (!e.style) continue;
     const k = theirs.indexOf(q);
     if (!els[k]) { unread(e, 'style', 'the page draws it with another element'); continue; }
-    const seen = await els[k].evaluate(lookAgainst, { want: e.style, kind: q.kind, more: more[k], px: RELATION_PX });
-    if (Object.keys(seen.differs).length) off.push({ e, el: els[k], ...seen });
-    else if (Object.keys(seen.unread).length) unread(e, 'style', seen.unread);
+    const args = { want: e.style, kind: q.kind, more: more[k], px: RELATION_PX };
+    looks.push({ e, el: els[k], args, seen: await els[k].evaluate(lookAgainst, args) });
   }
-  // A look that the mouse or the focus changes, by a rule or as it is on a control whose script can answer it, is no failure, and no pass.
-  const boxes = [];
-  for (const x of off) boxes.push(x.up ? keep(await x.el.evaluateHandle(composed((n, up) => chain(n)[up]), x.up)) : x.el);
-  const levels = await levelsOf([...off.map((x) => x.el), ...boxes]);
-  for (const [n, { e, differs, unread: gap, during, on, control }] of off.entries()) {
-    const parts = [];
-    for (const [part, v] of Object.entries(differs)) {
-      const own = /^(color|fontSize)$/.test(part);
-      const by = pressed(levels[own ? n : off.length + n], setBy(part), own);
-      const has = by.length ? by : ['mouse', 'focus'].filter((k) => control[k]);
-      if (has.length) { gap[part] = `${v[1]} now, but ${resting(has, by.length ? on : control)}`; open.add(e); } else parts.push([part, v]);
-    }
-    if (parts.length) fail(e, 'style', ...[0, 1].map((i) => Object.fromEntries(parts.map(([part, v]) => [part, v[i]]))), during && { during });
+  await atRest(scope.page(), root, looks, keep);
+  for (const { e, seen: { differs, unread: gap, during, focus } } of looks) {
+    const parts = Object.entries(differs);
+    // The focus stays where it is, so what it may have changed is no failure, and no pass.
+    if (focus && parts.length) { for (const [part, v] of parts) gap[part] = `${v[1]} now, but it has the focus: sf_press Tab to move the focus, then compare again`; open.add(e); }
+    else if (parts.length) fail(e, 'style', ...[0, 1].map((i) => Object.fromEntries(parts.map(([part, v]) => [part, v[i]]))), during && { during });
     if (Object.keys(gap).length) unread(e, 'style', gap);
   }
   const counted = new Map([...pairs].filter(([p]) => !ignored.has(p.id)));

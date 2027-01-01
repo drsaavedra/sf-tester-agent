@@ -272,6 +272,9 @@ The tester uses `sf_prototype`, which has two actions:
 - `compare` holds each element to the component, the modal or the page. It compares the label, the state, the position and the
   `style`. Sizes and positions have a tolerance of 1 px, and a font size has 0.1 px. It uses no page coordinates, thus the screen can be at a different
   position on the page.
+  When the mouse is on the part that the tool compares, the tool moves it off the page and reads each `style` again. That second read counts, thus a
+  style that only the mouse gives does not pass and does not fail. An element that shows only under the mouse keeps its first read. Then the tool moves the
+  mouse back to the middle of the element that it was on. A panel that closes when the mouse leaves it can be closed after a `compare`.
 
 The tool draws a file one time in a run for each `root`, state and page size, and again only after the file changes or for a new `selector` of `ignore`.
 Thus a date or a random value that a script of the file draws stays the same in the run.
@@ -289,12 +292,10 @@ The answer of a `compare` has these parts:
 - `PROTOTYPE_MISMATCH` fails the check. `failed` gives each element that is different, with the expected value and the value of the page. When no
   element has the label, `failed` names the element in its place: one of the same role with the same neighbours. If there is none, it is `not shown`.
 - `told` is a difference that is not a failure: a different role, more elements with the same label, or a label on a different side of its control.
-- `unread` gives each part that the tool could not compare, with the reason. A style that is different because of the mouse or the focus is also in
-  `unread`. This is so when a CSS rule that sets the style matches only with `:hover`, `:active` or `:focus`, on the element or on an element in its
-  selector (`tr:hover td`). It is also so for a control that has the mouse or the focus, and for a text in it, because a script can change them. For all
-  other elements, the style fails. The cause can be the last click of the tester. The reason tells how to compare again: `sf_hover` on another
-  element, or `sf_press` with `Tab`.
-- `notCompared` is the number of elements that the mouse, the focus or a hidden dialog kept from the check. They are not in `passed` and stay in
+- `unread` gives each part that the tool could not compare, with the reason. A style that is different on an element that has the focus, or on a text or
+  a box in a control that has it, is also in `unread`, because the focus can change a style. The cause can be the last click of the tester. Press `Tab`
+  with `sf_press` to move the focus, then compare again. The tool does not move the focus.
+- `notCompared` is the number of elements that the focus or a hidden dialog kept from the check. They are not in `passed` and stay in
   `noCheck`. The check record is then weak: it does not prove a PASS and does not remove an earlier FAIL. Do the step in `unread`, then compare again.
   An element that also has a different part is in `failed` and not in this number. When the page hides the dialog or the component from assistive technology, or an element that holds
   it (`aria-hidden`), the tool cannot read its controls: each one is in `unread`, is not in `passed`, and stays in `noCheck`. When no other element is left to compare, the answer is `NOT_FOUND`.
