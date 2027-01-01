@@ -11,13 +11,13 @@ This page holds the detail that the [README](../README.md) leaves out. Start wit
 - [Experience Cloud sites](#experience-cloud-sites): why a site cannot be tested yet
 - [What is in the repo](#what-is-in-the-repo)
 - [Setup](#setup): what the install commands rely on
-- [Running a test](#running-a-test): the brief, headed runs and production orgs
+- [Running a test](#running-a-test): the brief, headed runs, production orgs and prototypes
 - [Explain a FAIL](#explain-a-fail): the likely cause of a FAIL, its five families and its line format
 - [Verify a metadata change with no browser](#verify-a-metadata-change-with-no-browser): the nine check kinds, `--matrix`, `--cascade` and the cascade map
   - [Tested versions](#tested-versions)
 - [Replay in CI](#replay-in-ci): the replay flags, `--since`, `validity`, personas, `--baseline` and placeholders
   - [This repo's validation org](#this-repos-validation-org)
-- [All tools](#all-tools): the 52 tools with their safety class, and the `sf_start` parameters
+- [All tools](#all-tools): the 53 tools with their safety class, and the `sf_start` parameters
 - [Error codes](#error-codes)
 - [Environment variables](#environment-variables)
 - [Tests](#tests)
@@ -255,6 +255,45 @@ the first text of each new record with the brief's prefix (`SMOKE TEST` by defau
 and the ones the brief names, and saves no route unless the brief asks. It leaves what it made in the org unless the
 brief says to delete it. Its tools still write through the UI, so saves fire real flows, triggers and emails. Use test
 accounts that can edit only test records.
+
+### Check a page against a prototype
+
+When the screen has a prototype, add the line `Prototype: <absolute path>` to the brief. The path is that of an `.html` file on your disk. If the
+prototype is an artifact, save it to a file first. Save it as one file: the tool gives it no network, thus a script or a style from the web does not load.
+
+The tester uses `sf_prototype`, which has two actions:
+
+- `read` draws the file in a separate browser page, at the size of the tested page. It lists each control, each heading, and each text that no control
+  holds. An element has an `id`, its label and its state. It also has the nearest element on its left (`rightOf`) and above it (`below`). `style` has
+  only the colours and the sizes that a CSS rule of the file sets on that element. An inherited value or a rule for `*` does not count.
+- `compare` draws the file again and holds each element to the component, the modal or the page. It compares the label, the state, the position and the
+  `style`. Sizes and positions have a tolerance of 1 px. It uses no page coordinates, thus the screen can be at a different position on the page.
+
+These parameters tell the tool what to compare:
+
+- `root`: a CSS selector of the one part of the file that is the screen, when the file also holds notes.
+- `press`: the names of the buttons to click in the prototype first, for a state behind a click. `text`: a text to wait for after that.
+- `ignore`: the elements that are not the design, such as sample data, by `ids` or by a `selector` of the prototype. Each one must have a `reason`.
+- `only`: the `ids` to compare now, when the page shows the other elements in a different state.
+
+The answer of a `compare` has these parts:
+
+- `PROTOTYPE_MISMATCH` fails the check. `failed` gives each element that is different, with the expected value and the value of the page. When no
+  element has the label, `failed` names the element in its place: one of the same role with the same neighbours. If there is none, it is `not shown`.
+- `told` is a difference that is not a failure: a different role, more elements with the same label, or a label on a different side of its control.
+- `unread` gives each part that the tool could not compare, with the reason. `pictures` counts the images, the icons outside a control, the canvases and
+  the iframes: the tool does not compare them. `blocked` of a `read` gives the addresses that the file asked for. Report all of these as not checked.
+
+A `compare` is a check of its scenario and a step of its saved route. The route has no `read` step, because each `compare` draws the file. The
+catalogue keeps the path of the file relative to its own folder, thus keep the two together. A replay compares the page with the file as it is at that time.
+
+`sf_end` returns `prototypes`, and `sf_scenario` `end` with `close: true` returns it in `closed`. It has one entry for each file, state and page size. An
+entry gives the number of `elements`, and how many of them a check `compared` or an `ignore` named (`ignored`). `noCheck` gives the `ids` with neither.
+An element that two states draw the same needs one check. An element that one user compared is not in `noCheck`, also when a different user did not
+compare it. The `user` of each check record shows who did.
+For a list of more than 8 rows, `rows` gives the number of rows, and only the first row has its `ids` in the answer.
+
+What a `compare` does not see is in [known limits](known-limits.md#prototypes).
 
 ## Explain a FAIL
 
@@ -1281,7 +1320,7 @@ why it holds the routes between pushes. One-time setup, for whoever owns the org
 
 ## All tools
 
-The server has 52 tools. This table comes from `src/server.js` and `src/tool-limits.js`. The text is the start of each tool's own description, and `...` marks a cut. The full description is what the agent reads, in `src/server.js`.
+The server has 53 tools. This table comes from `src/server.js` and `src/tool-limits.js`. The text is the start of each tool's own description, and `...` marks a cut. The full description is what the agent reads, in `src/server.js`.
 
 The safety class says what a tool can do to the org and the disk. The classes are defined in [tool-guidelines.md](tool-guidelines.md):
 
@@ -1420,13 +1459,13 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `ACTION_NOT_AVAILABLE` | 8 | `action.js`, `form.js`, `modal.js`, `nav.js` | no {label} action on this record as this user |
 | `ACTION_NOT_OPENED` | 1 | `list.js` | {button} opened no dialog and no page |
 | `ALREADY_REPLACED` | 1 | `combinations.js` | {...} was retired by {by.id}: run the remap again against that route, or leave this draft |
-| `AMBIGUOUS` | 18 | `act.js`, `action.js`, `assert.js`, `discover.js`, `files.js`, `form.js`, `layer.js`, `lwc.js`, `nav.js`, `preflight.js`, `session.js` | {n} {label} buttons on this record |
+| `AMBIGUOUS` | 19 | `act.js`, `action.js`, `assert.js`, `discover.js`, `files.js`, `form.js`, `layer.js`, `lwc.js`, `nav.js`, `preflight.js`, `prototype.js`, `session.js` | {n} {label} buttons on this record |
 | `AMBIGUOUS_ROW` | 3 | `act.js`, `list.js` | {count} of {of} rows contain "{row}" |
 | `API_ERROR` | 11 | `api.js`, `errors.js`, `list.js`, `replay.js`, `session.js`, `verify.js` | {path} answered {res.status} |
 | `APP_NOT_OPENED` | 2 | `session.js` | {name} did not open in {...} s: the page shows app {...} at {...} |
 | `APP_UNAVAILABLE` | 1 | `session.js` | {name} is not a Lightning app this user can open |
 | `AUTH_UNREADABLE` | 1 | `session.js` | {alias} has auth, but it could not be read (keychain or file access); try sf org display -o {alias} |
-| `BAD_ARGS` | 86 | `access.js`, `act.js`, `checks.js`, `combinations.js`, `drag.js`, `form.js`, `go.js`, `improvements.js`, `layer.js`, `list.js`, `lwc.js`, `nav.js`, `navmap.js`, `replay.js`, `server.js`, `watch.js` | give a name ("" for an unnamed icon button), a text, or a row for a role alone |
+| `BAD_ARGS` | 94 | `access.js`, `act.js`, `checks.js`, `combinations.js`, `drag.js`, `form.js`, `go.js`, `improvements.js`, `layer.js`, `list.js`, `lwc.js`, `nav.js`, `navmap.js`, `prototype.js`, `replay.js`, `server.js`, `watch.js` | give a name ("" for an unnamed icon button), a text, or a row for a role alone |
 | `BUDGET_SPENT` | 1 | `server.js` | this session used its budget of {led.budget} tool calls: end an open scenario with a reason that starts "not tested:", then call sf_end |
 | `CANCELLED` | 2 | `server.js` | the caller cancelled sf_start, so {id} was closed |
 | `CANNOT_TELL` | 2 | `checks.js` | {path} cannot be told for "{text}": {unknown}. This is no pass and no fail: report it as not measured |
@@ -1466,7 +1505,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `NOT_ADMIN_ALIAS` | 1 | `preflight.js` | {org} connects as {user}, who lacks View All Data: these reads need an admin, as a user's own access hides objects and apps from them; give an admin's alias |
 | `NOT_DELETED` | 1 | `list.js` | {recordId} still answers {st} |
 | `NOT_FOCUSABLE` | 1 | `act.js` | the element took no focus (focus is on {landed}); aim at the button or link that holds it |
-| `NOT_FOUND` | 17 | `act.js`, `combinations.js`, `discover.js`, `files.js`, `improvements.js`, `layer.js`, `list.js`, `lwc.js`, `navmap.js`, `semantics.js` | no candidate {id} in {file} |
+| `NOT_FOUND` | 22 | `act.js`, `combinations.js`, `discover.js`, `files.js`, `improvements.js`, `layer.js`, `list.js`, `lwc.js`, `navmap.js`, `prototype.js`, `semantics.js` | no candidate {id} in {file} |
 | `NOT_MOVED` | 1 | `list.js` | no picklist of {recordId} took the value {to} |
 | `NOT_ON_LIST` | 2 | `list.js` | no list view is open: open one with sf_open_list first |
 | `NOT_ON_PAGE` | 5 | `lwc.js` | {lwcApiName} is not placed on {page} and no component showing now renders it; a parent on a closed tab is not searched, so open the parent first (sf_lwc_read it) |
@@ -1525,7 +1564,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `TARGET_MOVED` | 2 | `act.js`, `layer.js` | "{...}" moved during the click ({...} px {...}), so the release missed it and no click reached it: a layout shift, such as a validation line opening or closing when the click took focus from a field |
 | `TEXT_COVERED` | 1 | `act.js` | "{c.text}" is on the page but covered by {...} |
 | `TEXT_LEFT` | 1 | `act.js` | "{text}" showed, but left after {ms} ms: with stays it must still show there after {STAYS_MS} ms |
-| `TIMEOUT` | 10 | `act.js`, `action.js`, `form.js` | "{text}" did not {...} within {timeout} ms |
+| `TIMEOUT` | 11 | `act.js`, `action.js`, `form.js`, `prototype.js` | "{text}" did not {...} within {timeout} ms |
 | `TOO_MANY_SESSIONS` | 1 | `server.js` | {MAX_SESSIONS} sessions are open ({...}); sf_end one, or raise SF_TESTER_MAX_SESSIONS |
 | `UNEXPECTED` | 1 | `form.js` | {field.label}: {e.message} |
 | `UNREAD` | 1 | `form.js` | no user id or no Subject to find the new Task by |
@@ -1696,6 +1735,11 @@ Some codes have cases that their message in the table does not show:
   When the control does not have the focus at the end, for example because the page moved it, the evidence has `focusLost: true`, and the next key goes to a different place. The saved route does not keep such a press, as for an action that failed.
 - `TARGET_MOVED` from `sf_measure` with `relations`: one of the two elements continued to move for 5 s, thus the tool did not read the two boxes together.
   Wait until it stops, then measure again.
+- `BAD_ARGS` from `sf_prototype`: the path is not the absolute path of an `.html` file that exists, or an `ignore` has no `reason`. It is also the answer
+  when `ids` or `only` name an element that the file does not have, or when `only` names an ignored element. No element left to compare gives it too.
+- `NOT_FOUND` from `sf_prototype`: `root`, a name in `press` or the `selector` of an `ignore` matches nothing, or the file draws no element. If the file needs the web to draw, the
+  message tells you to save it as one file. It is also the answer when an open dialog is above `root`, or above the part of the page to compare.
+- `AMBIGUOUS` from `sf_prototype`: more than one element of the file matches `root`. `TIMEOUT`: the file did not load in 30 s, or a `press` or a `text` took more than 5 s.
 - `AMBIGUOUS` for a component (`lwcApiName`): more than one copy shows. `copies` gives the text of each copy and the components that it is in. When the page
   has the component in more than one place, `places` gives them. Give `lwcNth`, a number from 1. `nth` counts the elements in the component, not
   the components. An `lwcNth` with no `lwcApiName` is `BAD_ARGS`.
@@ -1770,6 +1814,7 @@ Two records are the same check when all of these are the same:
   same condition in a different component is the same check. A wait that passes with `lwcNth` also removes an earlier FAIL of the same condition without
   `lwcNth`. A pass without `lwcNth` does not remove a FAIL with one, because it does not tell which copy passed.
   The target of an `sf_press` with `to` is the `key` and `to`. A call with `focusShows: true` and a call without it are two checks.
+  The target of an `sf_prototype` `compare` is the file, `root`, `press`, `text`, `only` and the place on the page. `ignore` is not in it.
 - The user, in `user`. An `sf_api` read with `as: "admin"` has the owner of the org alias as its user.
 - The page size, in `viewport`, when the check reads the page. An `sf_wait` in a popup has the size of the first page. After `sf_viewport` resizes a popup
   that opened with its own size, a wait in it has the size of the popup and `popup: true`, thus it is a different check. An `sf_api` check and an `sf_assert_field` with `via: "api"` have no `viewport`.
