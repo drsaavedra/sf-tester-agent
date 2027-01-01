@@ -235,6 +235,9 @@ function checkExpect({ expect, ...aim }) {
   const { path, value, relations, to } = expect ?? {};
   oneAim(aim, { nth: !!relations }); // with any expect or none: a row beside a selector would be left out in silence
   if (aim.selector && aim.nth != null && !relations) throw new SfUiError('BAD_ARGS', `a selector reads every match, so nth picks none: read match ${aim.nth} at elements.${aim.nth - 1} in expect.path. nth picks one only with expect.relations`, { selector: aim.selector, nth: aim.nth });
+  for (const [who, x] of [['the call', aim], ...(to ? [['expect.to', to]] : [])]) {
+    if (x.selector === '' || (x.name == null && x.text == null && !x.selector && !['lwcApiName', 'inModal', 'frame'].some((k) => x[k]))) throw new SfUiError('BAD_ARGS', `${who} names no element: give it a name, a text or a selector, or the component, modal or iframe to measure`, { selector: x.selector, expect });
+  }
   if (!expect) return;
   const related = relations || to;
   if (related ? !relations || !to || path !== undefined || value !== undefined : path === undefined || value === undefined) throw new SfUiError('BAD_ARGS', 'give expect.path with value, or expect.relations with to', { expect });
@@ -242,7 +245,6 @@ function checkExpect({ expect, ...aim }) {
   for (const [who, x] of related ? [['the call', aim], ['expect.to', to]] : []) {
     if (x.name == null && x.text == null && !x.selector && ['role', 'row', 'column', 'nth'].some((k) => x[k] != null)) throw new SfUiError('BAD_ARGS', `${who} gives role, row, column or nth with no name, text or selector, which aims at the whole component: give one`, { expect });
   }
-  if (related && to.name == null && to.text == null && !['selector', 'lwcApiName', 'inModal', 'frame'].some((k) => to[k])) throw new SfUiError('BAD_ARGS', 'expect.to names no element: give it a name, a text or a selector, or the component, modal or iframe to compare with', { expect });
 }
 
 // Every match held to all the relations, each to the one element at out.to. One with no box, or that CSS hides, holds none.

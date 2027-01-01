@@ -1343,7 +1343,7 @@ const expectZ = z.object({
 }).optional().describe('take value from the requirement, the design or a reading a person approved, never from this run: a copied one makes the check weak');
 
 // The one other element of a call, aimed with the keys of its own aim and place.
-const otherZ = (...more) => z.object(Object.fromEntries(['name', 'role', 'text', 'row', 'column', 'lwcApiName', 'flexiPageApiName', 'frame', ...more].map((k) => [k, z.string().optional()]).concat([['nth', aim.nth.describe('')], ['lwcNth', lwcNth.describe('')], ['inModal', z.boolean().optional()]]))).strict().optional();
+const otherZ = (...more) => z.object(Object.fromEntries(['name', 'role', 'text', 'row', 'column', 'lwcApiName', 'flexiPageApiName', 'frame'].map((k) => [k, z.string().optional()]).concat([['nth', aim.nth.describe('')], ['lwcNth', lwcNth.describe('')], ['inModal', z.boolean().optional()], ...more]))).strict().optional();
 
 tool('sf_on_top', 'Stacking and clipping check on a target: an element by role and name (default button; name "" for an unnamed icon button) or by exact text, narrowed by row and column, in a component (recordId + lwcApiName), the newest modal (inModal) or the page, or with no name the component or modal itself. Returns onTop, the topmost element at its centre and inset corners (through shadow roots, with tag, label and host components), modalOpen, and visible: the share of its box inside the viewport and not cut off by an overflow ancestor (clippedBy), 0 when CSS hides it. Reaches elements an open modal hides. visible and box are the page as it is; an element past the viewport edge is scrolled to the centre for the points only, as a user scrolls to it (scrolled gives the px it moved), and the page is scrolled back, except around an iframe from another domain (a Visualforce page), after sf_wait too: open the page again before you read visible there. With expect, throws MEASURE_MISMATCH unless the value at expect.path (dotted keys into this result, e.g. onTop, visible, box.y) is expect.value.',
   { name: z.string().optional(), role: z.string().optional(), text: z.string().optional(), expect: expectZ, ...aim, ...where },
@@ -1378,7 +1378,7 @@ tool('sf_viewport', 'Resize the page viewport in CSS px so the layout reflows (a
 const measureExpectZ = z.object({
   path: z.string().optional(), value: expectZ.unwrap().shape.value.optional(),
   relations: z.array(z.enum(Object.keys(checks.RELATIONS))).min(1).optional().describe('in place of path and value: every match must hold them all to the one element at to. sameRow: at least half the shorter one\'s height is shared. Centred in a box: the box as to'),
-  to: otherZ('selector').describe('aimed with the same keys; looked for where the element is unless it names a place of its own; a place alone is that component or modal. No key names the page around the call\'s own place: for an element there, swap the aims and the relation'),
+  to: otherZ(['selector', z.string().min(1).optional()]).describe('aimed with the same keys; looked for where the element is unless it names a place of its own; a place alone is that component or modal. No key names the page around the call\'s own place: for an element there, swap the aims and the relation'),
   tolerance: expectZ.unwrap().shape.tolerance.describe('px that a number at x, y, width, height, left, top, right or bottom may differ by, default 0; any other value compares exactly. For relations but sameRow, default 1'),
 }).optional().describe(expectZ.description);
 const limitMeasure = (args) => { checks.checkExpect(args); if (args.expect?.to) lib.drag.check({ to: args.expect.to }); };
@@ -1387,7 +1387,7 @@ tool('sf_measure', 'Layout readings in CSS px of the viewport, for one element b
   {
     expect: measureExpectZ,
     name: z.string().optional(), role: z.string().optional(), text: z.string().optional(),
-    selector: z.string().optional().describe('CSS selector, e.g. lightning-helptext or .slds-modal__container; nth picks one match only with expect.relations, else read elements.<n-1>'),
+    selector: z.string().min(1).optional().describe('CSS selector, e.g. lightning-helptext or .slds-modal__container; nth picks one match only with expect.relations, else read elements.<n-1>'),
     styles: z.array(z.string()).optional().describe('computed CSS properties to read, e.g. grid-template-columns, z-index'),
     textBox: z.boolean().optional().describe('also return textLines: the box of the text on each line'),
     ...aim, ...where,
@@ -1396,7 +1396,7 @@ tool('sf_measure', 'Layout readings in CSS px of the viewport, for one element b
   },
   async ({ name, role, text, selector, styles, textBox, frame, expect, row, column, nth, ...at }) => {
     const own = { name, role, text, selector, styles, textBox, frame, row, column, nth };
-    limitMeasure({ expect, ...own });
+    limitMeasure({ expect, ...own, ...at });
     const scope = await scopeOf(need(), at);
     if (expect?.relations) {
       const { toScope, target, placed } = await otherEnd(scope, at.recordId, expect.to, { enter: false }); // measure opens the frame, for rects in page px
