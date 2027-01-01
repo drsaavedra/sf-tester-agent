@@ -1619,7 +1619,9 @@ Some codes have cases that their message in the table does not show:
   users can see two layouts of the same page. `MEASURE_MISMATCH` gives it in the evidence. `sf_whoami` gives it for the first page of the session.
   - `density` is `null` when the page does not tell it: a page that is not Lightning, or a page that did not load fully. `null` does not mean `Comfy`.
   - No tool sets the density. A user changes it in the user menu (`View profile`), and `Refresh Now` saves it and loads the page again. Immediately after
-    that click, `density` can be the old value. Do an `sf_wait` for `Refresh Now` with `gone: true`, then read `sf_whoami`. If `density` is `null`, read it again.
+    that click, `density` can be the old value. Do an `sf_wait` for `Refresh Now` with `gone: true` first.
+  - To make a saved route check its density, do an `sf_measure` with `expect: { "path": "density", "value": "Compact" }` on an element of the page. A replay at a
+    different density then fails, and `null` also fails. Do the layout check also: the density alone does not show the layout.
 - `sf_measure` with a `selector` takes no `name`, `role`, `text`, `row` or `column`: the answer is `BAD_ARGS`. It reads each match, thus it also refuses `nth` without `relations`. Match 2 is `elements.1` in `expect.path`.
   A saved route with such a step also stops with `BAD_ARGS`, before its first step. Earlier versions ignored these keys, thus remove them from the step.
   An empty `selector`, or a call that names no element, component, modal or iframe, is also `BAD_ARGS`, before the first step of a route.

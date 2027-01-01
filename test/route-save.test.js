@@ -2319,6 +2319,22 @@ test('end save: under auto, a stays wait that passed only after its text left ke
   }
 });
 
+test('a check of the density is kept in the route, and a replay at another density, or on a page that does not say, fails on it', { timeout: 30_000 }, async (t) => {
+  const held = { selector: 'x', expect: { path: 'density', value: 'Compact' } };
+  const tall = { selector: 'x', expect: { path: 'elements.0.rect.height', value: 200 } };
+  const { call, saved } = await serve(t, { env: { STUB_DENSITY: 'Compact' } });
+  const end = await run(call, 'Drawn at Compact', 'PASS', [open, ['sf_measure', held], ['sf_measure', tall]]);
+  assert.deepEqual(end.body.checks.map((c) => [c.pass, c.weak]), [[true, undefined], [true, undefined]], JSON.stringify(end.body)); // the density check is no look that the next one copies
+  const [{ route: steps }] = saved();
+  assert.deepEqual(steps.filter((s) => s.tool === 'sf_measure').map((s) => s.args), [held, tall]);
+  assert.equal((await call('sf_run_route', { steps })).isError, false);
+  for (const [env, actual] of [[{ STUB_DENSITY: 'Comfy' }, 'Comfy'], [{}, null]]) {
+    const { isError, body } = await (await serve(t, { env })).call('sf_run_route', { steps });
+    assert.deepEqual([isError, body.code, body.evidence.failedAt, body.evidence.code], [true, 'ROUTE_STEP_FAILED', 2, 'MEASURE_MISMATCH'], `${actual}: ${JSON.stringify(body)}`);
+    assert.match(body.message, new RegExp(`density is ${JSON.stringify(actual)}, not "Compact"`));
+  }
+});
+
 // The switch is saved on the user, and its put-back is a later step that a replay which fails never reaches.
 test('end save: a route that switches the display density stays a candidate and says why; a click on one of its words alone does not', { timeout: 30_000 }, async (t) => {
   const { call } = await serve(t, { env: { SF_TESTER_PROMOTE: 'auto', STUB_DENSITY: 'Compact' } });

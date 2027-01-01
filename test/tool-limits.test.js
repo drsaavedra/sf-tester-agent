@@ -203,13 +203,13 @@ test('the agent ends a scenario before sf_start or sf_login_as', () => {
   assert.match(agent, /`end` the scenario before `sf_start` or `sf_login_as`, since both clear its steps/);
 });
 
-// Density is the user's own saved setting. Switched and put back inside the scenario, its route replays alone and leaves the user as found.
+// Density is the user's own saved setting, so it is switched and put back inside the scenario. Held by a check, a saved route fails at another.
 test('the agent tests a display density only when asked, one scenario each, and puts the user\'s own back', () => {
   const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
-  assert.match(agent, /Only when the requirement, the brief or its prototype names a display density \(Comfy or Compact\), plan one scenario for each density it names, and say in the row which one it ran at\./);
-  assert.match(agent, /open the scenario's page, `sf_click` `View profile` \(again if no menu opens\), then the density under Density Options \(the current one is disabled\), then `Refresh Now`, which saves it\./);
-  // Read at once, the density is the old one; right after the dialog left, it can be null.
-  assert.match(agent, /`sf_wait` for `Refresh Now` with `gone: true`, then read it back with `sf_whoami`; null means that the page still loads, so read it again\./);
+  assert.match(agent, /Only when the requirement, the brief or its prototype names a display density \(Comfy or Compact\), plan one scenario for each density it names, and name it in the row\./);
+  assert.match(agent, /In each, beside the layout check, hold it on an element of the open page: `sf_measure` with `expect: \{ path: "density", value: "Compact" \}`\. On null, once more, then report it as not read\./);
+  // Read at once, the density is the old one.
+  assert.match(agent, /To test at the other, first `sf_click` `View profile` \(again if no menu opens\), then the density, then `Refresh Now` to save it, and `sf_wait` for that with `gone: true`\./);
   assert.match(agent, /Put the user's own back the same way before `end`, also on a FAIL or when the run stops early;/);
   assert.match(agent, /if you cannot \(`BUDGET_SPENT`\), the report names the user and the density to put back\./);
 });
