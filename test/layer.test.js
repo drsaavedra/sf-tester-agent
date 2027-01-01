@@ -303,6 +303,17 @@ test('layer relate reads two elements in one state of the page, no org', { timeo
     await assert.rejects(held({ name: 'Clear' }, { name: 'Add' }, ['leftOf']), code('TARGET_MOVED', /still moved after 5 s/));
   });
 
+  await t.test('matches that leave after the first read are no match, not a move', async () => {
+    await open();
+    await page.evaluate(() => {
+      const add = document.querySelector('#add');
+      const box = add.getBoundingClientRect.bind(add);
+      add.getBoundingClientRect = () => { setTimeout(() => document.querySelectorAll('.c').forEach((e) => e.remove())); return box(); };
+    });
+    // The wait for a match is longer than the 5 s the two have to stand still.
+    await assert.rejects(held({ selector: '.c', timeout: 5_200 }, { name: 'Add' }, ['leftOf']), code('MEASURE_MISMATCH', /no element matches, so none is leftOf to button "Add"/));
+  });
+
   // Add goes to each place in turn, once per read of it, or every 60 ms from the first read.
   const sliding = async (places, every) => {
     await open();

@@ -596,7 +596,7 @@ async function relate(scope, aim, toScope, toAim) {
       } finally { await Promise.all(held.map((h) => h.dispose())); }
       break;
     }
-    if (Date.now() >= end) throw new SfUiError('TARGET_MOVED', `one of the two elements still moved after ${STILL_MS / 1_000} s, so the two boxes were never read together: wait for it to stop, then measure again`, { boxes: out.elements.map((e) => e.rect), to: out.to.rect });
+    if (out.count && Date.now() >= end) throw new SfUiError('TARGET_MOVED', `one of the two elements still moved after ${STILL_MS / 1_000} s, so the two boxes were never read together: wait for it to stop, then measure again`, { boxes: out.elements.map((e) => e.rect), to: out.to.rect });
   }
   return out;
 }
