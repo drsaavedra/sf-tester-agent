@@ -102,3 +102,17 @@ test('a --since that starts with - is bad usage in verify and replay, and git wr
     }
   }
 });
+
+test('replay --since selects the route whose prototype changed, from the folder of the catalogue', { timeout: 60_000 }, async (t) => {
+  const r = repo(t, 'app');
+  const step = (file) => ({ tool: 'sf_prototype', args: { action: 'compare', path: file } });
+  r.put('routes/own.json', JSON.stringify({ combinations: [{ ...ROUTE, route: [...ROUTE.route, step('../design/crew.html')] }, { ...ROUTE, id: 'other@x', route: [...ROUTE.route, step('../design/other.html')] }] }));
+  r.put('design/crew.html', '<h1>Crew</h1>');
+  r.put('design/other.html', '<h1>Other</h1>');
+  const base = r.commit();
+  const plan = () => run(r, ['replay', '--plan', '--catalogue', path.join(r.root, 'routes/own.json'), `--since=${base}`]);
+  assert.equal((await plan()).out.at(-1), 'total 0', 'control: nothing changed');
+  r.put('design/crew.html', '<h1>Crew list</h1>');
+  const { out } = await plan();
+  assert.deepEqual([out.find((l) => l.includes('catalogue 1')), out.at(-1)], ['  catalogue 1: app/design/crew.html', 'total 1'], 'the other route names another file');
+});

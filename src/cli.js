@@ -26,14 +26,15 @@ function affected(ref, file, git, warn) {
   const top = git(['rev-parse', '--show-toplevel']).trim();
   const files = verify.changedFiles(ref, top, git); // first: it refuses a ref git would read as an option
   const base = git(['merge-base', ref, 'HEAD']).trim();
-  const rel = path.relative(fs.realpathSync(top), fs.realpathSync(file));
+  const [root, own] = [top, file].map((p) => fs.realpathSync(p));
+  const rel = path.relative(root, own);
   let then = '{}';
   try { then = git(['show', `${base}:${rel}`]); } catch (e) {
     // Not in the base, so every entry is new; any other git failure is reported.
     if (!/does not exist in|exists on disk, but not in/.test(String(e.stderr))) throw e;
   }
   const dirs = packages(top, git, warn);
-  return { ref, base, files, ...select(files, JSON.parse(then), combinations.catalogue({ file }), tabLabels(files, base, git, top, dirs), dirs) };
+  return { ref, base, files, ...select(files, JSON.parse(then), combinations.catalogue({ file }), tabLabels(files, base, git, top, dirs), dirs, (p) => path.relative(root, path.resolve(path.dirname(own), p))) };
 }
 
 // The package directories of every sfdx-project.json in the repo (tracked, or new and not ignored), each prefixed with

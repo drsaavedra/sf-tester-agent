@@ -4,6 +4,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const path = require('node:path');
 const { select, names, smoke, FIXTURE } = require('../src/select');
 const real = require('../src/combinations.json');
 
@@ -41,6 +42,15 @@ test('the catalogue rule selects a tested entry that is new or changed, never a 
   assert.deepEqual(run([]).ids, [], 'control: the same catalogue selects nothing');
   const promoted = { combinations: [NOW.combinations[0]], candidates: [{ ...NOW.combinations[1], status: 'candidate' }] };
   assert.deepEqual(by(run([], { ...promoted, combinations: [...promoted.combinations, NOW.combinations[2], NOW.combinations[3]] })).catalogue, ['b@rec'], 'a candidate marked tested is changed');
+});
+
+test('a changed file that a step names selects its route, by its cleanup too, and no other', () => {
+  const route = (id, tool, args, where = 'route') => ({ ...entry(id, 'record page', 'Draw it'), [where]: [{ tool, args }] });
+  const cat = { combinations: [...NOW.combinations, route('p@rec', 'sf_prototype', { action: 'compare', path: '../design/crew.html' }), route('v@rec', 'sf_verify_checks', { checksFile: '../checks.json', project: '..' }), route('x@rec', 'sf_prototype', { path: '../design/crew.html' }, 'cleanup'), route('c@rec', 'sf_click', { path: '../design/crew.html' })], candidates: [] };
+  const at = (p) => path.posix.join('routes', p);
+  const out = select(['Design/crew.html'], cat, cat, {}, [], at);
+  assert.deepEqual([out.ids, out.reasons[0].from], [['p@rec', 'x@rec'], ['Design/crew.html']]);
+  assert.deepEqual(select(['checks.json', 'design/other.html', 'docs/a.md'], cat, cat, {}, [], at).ids, ['v@rec']);
 });
 
 test('a changed persona selects its route: it changes who runs it', () => {

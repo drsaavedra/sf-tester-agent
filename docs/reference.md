@@ -1124,7 +1124,8 @@ request is measured from where it branched. In a local checkout, it also reads t
 new files that git does not ignore. A renamed file counts under both names. It reads every `sfdx-project.json`
 in the repo, tracked or new, a project in a subfolder too, and takes each one's package directories under its folder.
 
-- A new or changed catalogue entry selects itself. A changed placeholder selects every route whose `needs` reach it.
+- A new or changed catalogue entry selects itself. A changed placeholder selects every route whose `needs` reach it. A changed file that a step names
+  (the prototype of `sf_prototype`, the `checksFile` of `sf_verify_checks`) selects the routes with that step. `catalogue` prints its path.
 - A changed file under the fixture's `force-app/main/default/`, or under a package directory's `main/default/` (or
   `<folder>/main/default/`), selects the routes that name its component as a whole word: an LWC folder, a flow, a quick
   action, a list view, else its object. A field, validation rule or record type also adds the smoke slice, because

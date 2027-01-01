@@ -209,7 +209,7 @@ A passing run's tool calls are saved as a route. `cli.js replay` runs them with 
 - **A route starts with its access check.** Flip that check and the route fails at step 0.
 - **Expected values come from the requirement,** never from the first run's screen, so a renamed tab fails the replay.
 - **The agent is held to a known route.** When a tested route matches a positive scenario, the page tools are refused with `ROUTE_FIRST` until the agent replays it.
-- **A PR replays what it can reach.** `--since <ref>` picks routes by component, catalogue change, tool file and renamed label, plus a smoke slice of about 36. It errs toward more routes, never fewer.
+- **A PR replays what it can reach.** `--since <ref>` picks routes by component, catalogue change, prototype file, tool file and renamed label, plus a smoke slice of about 36. It errs toward more routes, never fewer.
 - **Flakes are counted.** A failed route runs once more on fresh records. A pass there counts as `passed on rerun`, and a route that fails twice stays failed.
 - **A person approves three kinds of route before CI runs them:** a route saved as a logged-in persona, a remap (the route the agent saves to replace a stale one), and a doubtful route. That's one that edits a record it didn't make, met an error toast, waited for any of several results and got something other than a success toast, had a blocked save put right along the way, or holds a save that a replay would refuse. A replay counts the routes still waiting.
 - **Measured.** 356 routes on a scratch org: 353 passed, 0 failed, 3 skipped (routes marked `sideEffects`, which replay runs only when asked), 56 min ([measured](bench/README.md#other-measurements-the-readme-quotes)).

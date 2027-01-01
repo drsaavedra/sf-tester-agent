@@ -22,6 +22,8 @@ function checkPaths(route, file, store = false) {
   return route.map((s) => (!Object.hasOwn(FILES, s.tool) ? s : {
     ...s, args: Object.fromEntries(Object.entries(s.args || {}).map(([k, v]) => [k, FILES[s.tool].includes(k) && typeof v === 'string' ? to(v) : v])) }));
 }
+// The local files that steps name, as the catalogue holds them.
+const filesOf = (steps) => steps.flatMap((s) => (Object.hasOwn(FILES, s.tool) ? FILES[s.tool].map((k) => s.args?.[k]).filter((v) => typeof v === 'string') : []));
 // Read on every call, so a route saved since the server started is listed.
 const filled = (doc) => ({ placeholders: {}, combinations: [], candidates: [], ...doc });
 function catalogue({ file = defaultFile() } = {}) {
@@ -212,4 +214,4 @@ function baseline(reads, { file }) {
   return carried;
 }
 
-module.exports = { list, index, afford, fill, describe, save, promote, literalIds, argStrings, holdsName, literalMessage, refuseLiterals, baseline, catalogue, own, ownFile, bundled, readOwn, slug, BUNDLED };
+module.exports = { list, index, afford, fill, describe, save, promote, literalIds, argStrings, holdsName, literalMessage, refuseLiterals, baseline, catalogue, own, ownFile, bundled, readOwn, slug, filesOf, BUNDLED };
