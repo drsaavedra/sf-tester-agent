@@ -54,13 +54,14 @@ async function contrastOf(els) {
     let near; // whether the point's answer hangs on its exact place, and not only on its layers
     const holds = (b, x, y) => x >= b.left && x <= b.right && y >= b.top && y <= b.bottom;
 
-    // The painting ::before and ::after of n that have a place of their own, each with its box, or null when that is not known.
+    // The painting ::before and ::after of n that have a place of their own, by style, which holds for the whole read.
+    const drawnPseudos = memo((n) => ['::before', '::after'].map((name) => [name, getComputedStyle(n, name)]).filter(([, c]) => !['none', 'normal'].includes(c.content) && c.display !== 'none'
+      && c.visibility === 'visible' && Number(c.opacity) !== 0 && ['absolute', 'fixed'].includes(c.position) && shown(n)
+      && (rgba(c.backgroundColor)[3] || c.backgroundImage !== 'none' || c.content.includes('url('))));
+    // Each with its box, which a scroll moves, or null when that is not known.
     const pseudosOf = (n) => {
       const out = [];
-      for (const name of ['::before', '::after']) {
-        const c = getComputedStyle(n, name);
-        if (['none', 'normal'].includes(c.content) || c.display === 'none' || c.visibility !== 'visible' || Number(c.opacity) === 0 || !['absolute', 'fixed'].includes(c.position) || !shown(n)) continue;
-        if (!rgba(c.backgroundColor)[3] && c.backgroundImage === 'none' && !c.content.includes('url(')) continue;
+      for (const [name, c] of drawnPseudos(n)) {
         const px = (...names) => names.reduce((sum, k) => sum + (parseFloat(c[k]) || 0), 0);
         const r = n.getBoundingClientRect();
         const left = r.left + n.clientLeft - n.scrollLeft + px('left', 'marginLeft');

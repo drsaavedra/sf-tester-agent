@@ -326,3 +326,21 @@ test('the contrast of 50 texts beside 300 inert elements takes no long time, no 
   t.diagnostic(`${Math.round(performance.now() - from)} ms`);
   assert.deepEqual([got.length, got.every((c) => c.ok)], [50, true]);
 });
+
+test('the contrast of 20 lines reads the ::before and ::after of each inert element once, no org', { timeout: 60_000 }, async (t) => {
+  // The reader with a count in the page, since it runs in a world that no test can reach.
+  const shared = require('../src/composed');
+  const [file, { composed }] = [require.resolve('../src/contrast'), shared];
+  const kept = require.cache[file];
+  delete require.cache[file];
+  shared.composed = (fn) => composed(`(el, arg) => {
+    const getComputedStyle = (n, pseudo) => { if (pseudo && n.closest('[inert]')) document.body.dataset.reads = Number(document.body.dataset.reads ?? 0) + 1; return window.getComputedStyle(n, pseudo); };
+    return (${fn})(el, arg);
+  }`);
+  let counted;
+  try { counted = require(file); } finally { shared.composed = composed; require.cache[file] = kept; }
+  const page = await localPage(t);
+  await page.setContent(`<div inert>${'<b>Off</b> '.repeat(9)}</div><main>${'<p>Words</p>'.repeat(20)}</main>`);
+  const [got] = await counted.read(await page.locator('main').elementHandles());
+  assert.deepEqual([got.ok, await page.evaluate(() => document.body.dataset.reads)], [true, '20'], 'two for each of 10 elements');
+});
