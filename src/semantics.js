@@ -13,8 +13,6 @@ async function sessionOf(frame) {
   }
 }
 
-// A clean-up that fails since the page went or closed has nothing left to clean; any other failure surfaces.
-const unlessLost = (e) => { if (!lost(e)) throw e; };
 const gone = () => new SfUiError('NOT_FOUND', 'the element left the page while it was read: measure again', { detached: true });
 
 // A name of only spaces, format characters or icon-font glyphs (private use) says nothing.
@@ -35,6 +33,10 @@ async function held(els, run) {
   const frame = await els[0].ownerFrame();
   const key = `__sfUiSemantics${reads++}`;
   const cdp = await sessionOf(frame);
+  let failed = false;
+  const fail = (e) => { failed = true; throw e; };
+  // A clean-up that fails since the page went or closed has nothing left to clean; any other failure surfaces, but never in place of the reading's own.
+  const clean = (job) => job.catch((e) => { if (!failed && !lost(e)) throw e; });
   try {
     const worlds = [];
     cdp.on('Runtime.executionContextCreated', ({ context }) => { worlds.push(context); });
@@ -56,8 +58,8 @@ async function held(els, run) {
       // Read last: one that left before its turn reads as not rendered, which is no reading of it.
       if (!await frame.evaluate((all) => all.every((e) => e.isConnected), els)) throw gone();
       return out;
-    } finally { await frame.evaluate((k) => { delete globalThis[k]; }, key).catch(unlessLost); }
-  } finally { await cdp.detach().catch(unlessLost); }
+    } catch (e) { return fail(e); } finally { await clean(frame.evaluate((k) => { delete globalThis[k]; }, key)); }
+  } catch (e) { return fail(e); } finally { await clean(cdp.detach()); }
 }
 
 // The role, name and states of each element (handles of one frame), in their order.

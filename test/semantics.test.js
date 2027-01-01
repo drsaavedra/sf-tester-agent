@@ -94,9 +94,10 @@ test('in an iframe of the same process, of another site, and one inside that, no
 // The worlds are those of every frame in the process, so one that closes during the read is often not the element's.
 test('a world that went is passed over, and with none left the element is gone, no org', async () => {
   const held = { 2: 'list' };
-  const els = (worlds, { clean, detach } = {}) => { // the errors of the two clean-ups
+  const els = (worlds, { clean, detach, enable } = {}) => { // the errors of the two clean-ups
     let tell;
     const send = async (method, { contextId, objectId } = {}) => {
+      if (enable) throw new Error(enable);
       if (method === 'Runtime.enable') worlds.forEach((id) => tell({ context: { id } }));
       if (method === 'Runtime.evaluate' && !held[contextId]) throw new Error('Cannot find context with specified id');
       if (method === 'Runtime.evaluate') return { result: { objectId: held[contextId] } };
@@ -111,4 +112,7 @@ test('a world that went is passed over, and with none left the element is gone, 
   const went = 'Target page, context or browser has been closed';
   assert.equal((await semantics.read(els([2], { clean: went, detach: went })))[0].name, 'list[0]', 'a page that closed needs no clean-up');
   for (const key of ['clean', 'detach']) await assert.rejects(semantics.read(els([2], { [key]: 'a bug' })), /a bug/, `any other error of ${key} is told`);
+  for (const key of ['clean', 'detach']) await assert.rejects(semantics.read(els([1], { [key]: 'a bug' })), { code: 'NOT_FOUND' }, `the error of the reading stands over that of ${key}`);
+  await assert.rejects(semantics.read(els([2], { clean: 'a bug', detach: 'a second' })), /a bug/, 'and the first clean-up over the second');
+  await assert.rejects(semantics.read(els([], { enable: 'no worlds', detach: 'a bug' })), /no worlds/, 'nor in place of one before the reading');
 });
