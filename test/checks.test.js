@@ -674,6 +674,10 @@ test('a selector with a name, role, text, row or column is refused, whatever the
   const given = (aim, expect) => { try { checks.checkExpect({ selector: 'td', ...aim, expect }); } catch (e) { return e.code; } };
   const forms = [undefined, { path: 'count', value: 1 }, { relations: ['leftOf'], to: { name: 'Add' } }];
   for (const key of ['name', 'role', 'text', 'row', 'column']) assert.deepEqual(forms.map((f) => given({ [key]: 'x' }, f)), ['BAD_ARGS', 'BAD_ARGS', 'BAD_ARGS'], key);
+  const said = (args) => { try { checks.checkExpect(args); } catch (e) { return e.message; } };
+  assert.match(said({ selector: 'td', row: 'Ada', column: 'Name' }), /the call gives a selector and row, column, .* give the selector alone, or leave it out$/, 'nth picks none here');
+  assert.match(said({ selector: 'td', role: 'cell', expect: forms[2] }), /the call gives a selector and role, .* with nth for one match/);
+  assert.match(said({ name: 'Clear', expect: { ...forms[2], to: { selector: 'b', text: 'x' } } }), /expect\.to gives a selector and text, .* with nth for one match/);
 });
 
 test('nth beside a selector is refused unless the call has relations, and the message says where that match is', () => {

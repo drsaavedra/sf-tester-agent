@@ -621,9 +621,10 @@ async function pastOwnChart(target, timeout) {
   }), null, { timeout });
 }
 
-// A route checks this before its first step too.
-function oneAim({ selector, ...by }) {
-  if (selector && ['name', 'role', 'text', 'row', 'column'].some((k) => by[k] != null)) throw new SfUiError('BAD_ARGS', 'aim by selector and nth, or by name or text, not both', { selector });
+// A route checks this before its first step too. who: the aim at fault. nth: whether it picks one match of the selector there.
+function oneAim({ selector, ...by }, { who = 'the call', nth = true } = {}) {
+  const beside = ['name', 'role', 'text', 'row', 'column'].filter((k) => by[k] != null);
+  if (selector && beside.length) throw new SfUiError('BAD_ARGS', `${who} gives a selector and ${beside.join(', ')}, which a selector does not take: give the selector ${nth ? 'with nth for one match' : 'alone'}, or leave it out`, { selector, beside });
 }
 
 // Puts the mouse over the element, so a tooltip opens or a hover style applies, and with focus also focuses it (a

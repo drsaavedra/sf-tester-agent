@@ -232,13 +232,13 @@ const RELATION_PX = 1; // the default tolerance: a browser rounds
 
 // The rules of an sf_measure aim and its expect, which a route meets before its first step.
 function checkExpect({ expect, ...aim }) {
-  oneAim(aim); // with any expect or none: a row beside a selector would be left out in silence
   const { path, value, relations, to } = expect ?? {};
+  oneAim(aim, { nth: !!relations }); // with any expect or none: a row beside a selector would be left out in silence
   if (aim.selector && aim.nth != null && !relations) throw new SfUiError('BAD_ARGS', `a selector reads every match, so nth picks none: read match ${aim.nth} at elements.${aim.nth - 1} in expect.path. nth picks one only with expect.relations`, { selector: aim.selector, nth: aim.nth });
   if (!expect) return;
   const related = relations || to;
   if (related ? !relations || !to || path !== undefined || value !== undefined : path === undefined || value === undefined) throw new SfUiError('BAD_ARGS', 'give expect.path with value, or expect.relations with to', { expect });
-  if (related) oneAim(to);
+  if (related) oneAim(to, { who: 'expect.to' });
   for (const [who, x] of related ? [['the call', aim], ['expect.to', to]] : []) {
     if (x.name == null && x.text == null && !x.selector && ['role', 'row', 'column', 'nth'].some((k) => x[k] != null)) throw new SfUiError('BAD_ARGS', `${who} gives role, row, column or nth with no name, text or selector, which aims at the whole component: give one`, { expect });
   }
