@@ -296,7 +296,8 @@ The answer of a `compare` has these parts:
   a box in a control that has it, is also in `unread`, because the focus can change a style. The cause can be the last click of the tester. Press `Tab`
   with `sf_press` to move the focus, then compare again. The tool does not move the focus.
 - `notCompared` is the number of elements that the focus or a hidden dialog kept from the check. They are not in `passed` and stay in
-  `noCheck`. The check record is then weak: it does not prove a PASS and does not remove an earlier FAIL. Do the step in `unread`, then compare again.
+  `noCheck`. The check record is then weak: it does not prove a PASS and does not remove an earlier FAIL. Do the step in `unread`, then compare again. A replay
+  does not stop on such a check. When all the elements are in this number, the answer is `CANNOT_TELL`, and a replay stops there and fails.
   An element that also has a different part is in `failed` and not in this number. When the page hides the dialog or the component from assistive technology, or an element that holds
   it (`aria-hidden`), the tool cannot read its controls: each one is in `unread`, is not in `passed`, and stays in `noCheck`. When no other element is left to compare, the answer is `NOT_FOUND`.
   `unread` has the first 10 elements, and `moreUnread` is the number of the others, also in that `NOT_FOUND`.
@@ -1493,7 +1494,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `BAD_ARGS` | 94 | `access.js`, `act.js`, `checks.js`, `combinations.js`, `drag.js`, `form.js`, `go.js`, `improvements.js`, `layer.js`, `list.js`, `lwc.js`, `nav.js`, `navmap.js`, `prototype.js`, `replay.js`, `server.js`, `watch.js` | give a name ("" for an unnamed icon button), a text, or a row for a role alone |
 | `BUDGET_SPENT` | 1 | `server.js` | this session used its budget of {led.budget} tool calls: end an open scenario with a reason that starts "not tested:", then call sf_end |
 | `CANCELLED` | 2 | `server.js` | the caller cancelled sf_start, so {id} was closed |
-| `CANNOT_TELL` | 2 | `checks.js` | {path} cannot be told for "{text}": {unknown}. This is no pass and no fail: report it as not measured |
+| `CANNOT_TELL` | 3 | `checks.js`, `prototype.js` | {path} cannot be told for "{text}": {unknown}. This is no pass and no fail: report it as not measured |
 | `CLICK_MISSED` | 2 | `act.js` | "{...}" took the press, but the release did not reach it, so no click did: {why} |
 | `COLUMN_NOT_FOUND` | 1 | `list.js` | the list has no column {label} |
 | `CONTROL_DISABLED` | 1 | `act.js` | "{...}" is disabled, and stayed so for {...} s, so it was not pressed: a user cannot press it either until the page enables it |
@@ -1758,6 +1759,8 @@ Some codes have cases that their message in the table does not show:
   `pass: null` and `weak: true`. It does not remove an earlier FAIL. A saved route that gets it stops there and fails.
   After a `CANNOT_TELL` from `sf_press`, the focus is usually on the control. Thus the saved route of a PASS keeps that press, without `focusShows`, and the next key goes to the same control.
   When the control does not have the focus at the end, for example because the page moved it, the evidence has `focusLost: true`, and the next key goes to a different place. The saved route does not keep such a press, as for an action that failed.
+- `CANNOT_TELL` from `sf_prototype`: the tool compared no element, because of the focus or a hidden dialog. Do the step in `unread`, then compare again. The check record and a saved
+  route are as for the other `CANNOT_TELL`.
 - `TARGET_MOVED` from `sf_measure` with `relations`: one of the two elements continued to move for 5 s, thus the tool did not read the two boxes together.
   Wait until it stops, then measure again.
 - `BAD_ARGS` from `sf_prototype`: the path is not the absolute path of an `.html` file that exists, `root` or a `selector` is not a CSS selector, or an `ignore` has no `reason`. It is also the answer

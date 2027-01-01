@@ -978,7 +978,7 @@ test('on a run: a short answer, and what no compare reached, no org', { timeout:
     const r = await held(run, { path: at });
     assert.deepEqual([r.code, r.compared, r.passed, r.notCompared, Object.keys(r.unread), prototype.report(run)[0].noCheck], [undefined, 1, 1, 1, ['button:Add'], { ids: ['button:Add'] }]);
     const alone = await held(run, { path: at }, { only: ['button:Add'] });
-    assert.deepEqual([alone.code, alone.compared, alone.notCompared], [undefined, 0, 1]);
+    assert.deepEqual([alone.code, alone.unknown, alone.compared, alone.notCompared, Object.keys(alone.unread)], ['CANNOT_TELL', 'nothing was compared, as unread says', 0, 1, ['button:Add']]);
     await page.getByRole('button').blur();
     assert.deepEqual(await held(run, { path: at }), { compared: 2, passed: 2 });
     assert.equal(prototype.report(run)[0].noCheck, undefined);
@@ -1071,6 +1071,15 @@ test('sf_prototype on a session: its record, its route and the end of the run, n
     assert.deepEqual([end.verdict, end.checks[0].actual.failed[0].id, end.checks[0].viewport.width], ['FAIL', 'text:Draft', 1200]);
   });
 
+  await t.test('a compare that compared nothing stops a route, and one that compared some does not', async () => {
+    const file = write('focused.html', swap(CREW, ['</style>', '#export { color: #123456 }</style>']));
+    const steps = (only) => [{ tool: 'sf_open_tab', args: { tab: 'Crew' } }, { tool: 'sf_click', args: { name: 'Export' } }, { tool: 'sf_prototype', args: { action: 'compare', ...crew, path: file, only } }];
+    const some = await call('sf_run_route', { steps: steps(['button:Export', 'button:Clear']) });
+    assert.deepEqual([some.code, some.last?.compared, some.last?.notCompared], [undefined, 1, 1], JSON.stringify(some));
+    const none = await call('sf_run_route', { steps: steps(['button:Export']) });
+    assert.deepEqual([none.code, none.evidence.code, none.evidence.failedAt], ['ROUTE_STEP_FAILED', 'CANNOT_TELL', 2], JSON.stringify(none));
+  });
+
   await t.test('it looks in a frame, in the dialog, or on the page', async () => {
     await call('sf_open_tab', { tab: 'First' });
     const button = (name) => ({ action: 'compare', path: write(`${name}.html`, `<button>${name}</button>`) });
@@ -1084,7 +1093,7 @@ test('sf_prototype on a session: its record, its route and the end of the run, n
   await t.test('the end of the run lists each element with no check, and a start on another org begins again', async () => {
     await call('sf_prototype', { action: 'read', ...crew, press: ['Add crew'] });
     const { prototypes } = await call('sf_end');
-    assert.deepEqual(prototypes.map((x) => [path.basename(x.path), x.viewport, x.elements, x.compared]), [['crew.html', '1000x700', 15, 15], ['seeded.html', '1200x700', 15, 15], ['Inner.html', '1200x700', 1, 1], ['Go late.html', '1200x700', 1, 1], ['Ask late.html', '1200x700', 1, 1], ['crew.html', '1200x700', 21, 0]]);
+    assert.deepEqual(prototypes.map((x) => [path.basename(x.path), x.viewport, x.elements, x.compared]), [['crew.html', '1000x700', 15, 15], ['seeded.html', '1200x700', 15, 15], ['focused.html', '1200x700', 15, 1], ['Inner.html', '1200x700', 1, 1], ['Go late.html', '1200x700', 1, 1], ['Ask late.html', '1200x700', 1, 1], ['crew.html', '1200x700', 21, 0]]);
     assert.equal(prototypes.at(-1).noCheck.ids.length, 21);
     const after = async (again) => {
       await call('sf_start', { org: 'stub' });

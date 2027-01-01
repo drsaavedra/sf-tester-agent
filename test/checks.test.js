@@ -223,7 +223,9 @@ test('sf_prototype records a compare and no read: what was ignored is beside the
   const some = checks.map('sf_prototype', args, { compared: 1, passed: 1, notCompared: 1, unread: { 'text:A': { style: 'the focus' } } });
   assert.deepEqual([some.pass, some.weak, some.actual.notCompared, /^notCompared: 1 /.test(some.reason)], [true, true, 1, true]);
   assert.deepEqual([checks.weak('PASS', [some]), checks.decide([bad, some], 'positive', 'PASS'), checks.decide([bad, some, good], 'positive', 'PASS')], [true, 'FAIL', 'PASS'], 'it proves no PASS and clears no fail');
-  assert.equal(checks.map('sf_prototype', args, { compared: 0, passed: 0, notCompared: 1 }).pass, null, 'nothing passed');
+  const none = checks.map('sf_prototype', args, null, Object.assign(new Error('x'), { code: 'CANNOT_TELL', evidence: { unknown: 'nothing was compared', compared: 0, passed: 0, notCompared: 1, unread: { 'text:A': { style: 'the focus' } }, ignored } }));
+  assert.deepEqual([none.pass, none.weak, none.reason, none.actual.notCompared, none.ignored], [null, true, 'cannot tell: nothing was compared', 1, ignored]);
+  assert.equal(checks.decide([bad, none], 'positive', 'PASS'), 'FAIL', 'it clears no fail');
   const both = checks.map('sf_prototype', args, null, Object.assign(new Error('x'), { code: 'PROTOTYPE_MISMATCH', evidence: { compared: 1, passed: 0, notCompared: 1, failed: [{ id: 'text:B' }] } }));
   assert.deepEqual([both.pass, both.weak], [false, undefined], 'a fail is a fail');
 });

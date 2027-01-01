@@ -9,7 +9,7 @@ const { SfUiError, lost } = require('./errors');
 const { composed } = require('./composed');
 const { gone, held, read: controlsOf } = require('./semantics');
 const { newContext, resolve } = require('./act');
-const { RELATIONS, RELATION_PX } = require('./checks');
+const { CANNOT_TELL, RELATIONS, RELATION_PX } = require('./checks');
 const { READ_CHARS, size } = require('./fit');
 const modal = require('./modal');
 const { VIEWPORT, browserChannel, byDeadline, distance, end, keepChrome, left } = require('./session');
@@ -651,6 +651,7 @@ async function against(scope, elements, { ignore = [], only }, keep, left) {
   if ([...asked].every((e) => gaps[e.id]?.presence)) throw new SfUiError('NOT_FOUND', `nothing was compared: ${hides}`, first('unread', gaps, NOTES));
   const notCompared = [...open].filter((e) => !failures.has(e)).length;
   const answer = { passed: [...asked].filter((e) => !failures.has(e) && !open.has(e)).map((e) => e.id), ...(notCompared && { notCompared }), ...(ignored.size && { ignored: Object.fromEntries(ignored) }), ...(Object.keys(notes).length && { told: notes }), ...(Object.keys(gaps).length && { unread: gaps }) };
+  if (notCompared === asked.size) throw new SfUiError(CANNOT_TELL, 'nothing was compared: do what unread says, then compare again. This is no pass and no fail: report it as not checked', { unknown: 'nothing was compared, as unread says', ...answer });
   if (!failures.size) return answer;
   const failed = [...asked].filter((e) => failures.has(e)).map((e) => ({ id: e.id, ...failures.get(e) }));
   const said = failed.slice(0, 5).map(({ id, ...what }) => `${id} (${Object.entries(what).map(([k, v]) => (k === 'presence' ? 'not shown' : `${k} ${JSON.stringify(v.page)}, not ${JSON.stringify(v.expected)}`)).join('; ')})`);
@@ -746,9 +747,9 @@ async function hold(run, browser, scope, { ignore = [], only, ...args }) {
     keep(out);
     return brief(out);
   } catch (e) {
-    if (e.code !== 'PROTOTYPE_MISMATCH') throw e;
+    if (!['PROTOTYPE_MISMATCH', CANNOT_TELL].includes(e.code)) throw e;
     keep(e.evidence);
-    e.evidence = brief(e.evidence);
+    e.evidence = { ...(e.evidence.unknown && { unknown: e.evidence.unknown }), ...brief(e.evidence) };
     throw e;
   }
 }

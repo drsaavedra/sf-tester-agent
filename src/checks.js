@@ -349,9 +349,9 @@ function map(tool, args, out, err) {
   }
   if (tool === 'sf_prototype') {
     // ignored rides outside the key, as more sample data named is the same check; only is in it, so a part never replaces the whole.
-    // An element that the focus or a hidden dialog kept from being compared leaves the whole not proved, and with none compared nothing passed.
-    const open = pass && got.notCompared && { weak: true, reason: `notCompared: ${got.notCompared} elements were not compared, as unread says`, ...(!got.compared && { pass: null }) };
-    return make('prototype', 'as the prototype draws it', pick(got, ['compared', 'passed', 'notCompared', 'failed', 'moreFailed', 'unread', 'moreUnread']), pick(args, ['path', 'root', 'press', 'text', 'only', ...AIM]), { ...pick(got, ['ignored']), ...open });
+    // An element that the focus or a hidden dialog kept from being compared leaves the whole not proved.
+    const open = pass && got.notCompared && { weak: true, reason: `notCompared: ${got.notCompared} elements were not compared, as unread says` };
+    return make('prototype', 'as the prototype draws it', pick(got, ['compared', 'passed', 'notCompared', 'failed', 'moreFailed', 'unread', 'moreUnread']), pick(args, ['path', 'root', 'press', 'text', 'only', ...AIM]), { ...pick(got, ['ignored']), ...doubt, ...open });
   }
   if (tool === 'sf_wait') {
     const cond = waited(args);
