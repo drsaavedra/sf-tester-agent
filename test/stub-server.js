@@ -108,6 +108,9 @@ lib.lwc.locate = async (s, recordId, lwcApiName, { nth } = {}) => {
   await new Promise(setImmediate); // after the slow call has stored its foundBy
   return { host: { locator() { return this; }, ariaSnapshot: async () => { fastRead.resolve(); return 'fast'; }, evaluate: none }, foundBy: { via: 'fast' } };
 };
+let looked; // the arguments of the last look for a component
+const locate = lib.lwc.locate;
+lib.lwc.locate = (s, ...args) => { looked = args; return locate(s, ...args); };
 
 // A click answers with its moment only, a fill with nothing.
 let moves = 0;
@@ -256,7 +259,7 @@ lib.layer.measure = async (scope, { styles = [] } = {}) => ({ count: 1, elements
 // Two boxes side by side, the first 40 px high and named as it was aimed; "Low" sits under the other. given: what the tool passed on.
 lib.layer.relate = async (scope, aim, toScope, to) => {
   const box = (x, y) => ({ x, y, width: 100, height: 40, right: x + 100, bottom: y + 40 });
-  return { count: 1, elements: [{ tag: 'button', label: aim.name, rect: box(0, aim.name === 'Low' ? 50 : 0) }], to: { tag: 'button', label: to.name, rect: box(110, 0) }, given: { to, placed: toScope !== scope } };
+  return { count: 1, elements: [{ tag: 'button', label: aim.name, rect: box(0, aim.name === 'Low' ? 50 : 0) }], to: { tag: 'button', label: to.name, rect: box(110, 0) }, given: { to, placed: toScope !== scope, ...(toScope !== scope && { looked }) } };
 };
 lib.layer.onTop = async () => ({ onTop: true, visible: 0.5, box: { y: 40 } });
 // sf_map_feature maps one page with one card and the help it renders; seconds counts the builds.

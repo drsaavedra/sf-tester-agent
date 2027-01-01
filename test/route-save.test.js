@@ -221,7 +221,9 @@ test('a layout relation decides a scenario, is captured with its to, and is chec
   // to is looked for where the element is, its frame included, unless it names a place of its own.
   const given = async (args) => (await call('sf_measure', args)).body.given;
   assert.deepEqual(await given({ ...beside('Clear'), frame: 'iframe' }), { to: { name: 'Add', frame: 'iframe' }, placed: false });
-  assert.deepEqual(await given({ ...beside('Clear', { to: { name: 'Add', lwcApiName: 'copy' } }), frame: 'iframe' }), { to: { name: 'Add' }, placed: true });
+  const elsewhere = beside('Clear', { to: { name: 'Add', lwcApiName: 'copy', lwcNth: 2, flexiPageApiName: 'Page' } });
+  assert.deepEqual(await given({ ...elsewhere, recordId: '001STUB0000000A', lwcApiName: 'deep', frame: 'iframe' }),
+    { to: { name: 'Add' }, placed: true, looked: ['001STUB0000000A', 'copy', { flexiPageApiName: 'Page', nth: 2 }] }, 'on the same record');
   for (const expect of [{ relations: ['leftOf'] }, { relations: ['leftOf'], to: { role: 'img' } }, { relations: ['leftOf'], to: { name: 'Add', lwcNth: 2 } }, { relations: ['nextTo'], to: { name: 'Add' } }, { relations: [], to: { name: 'Add' } }, { relations: ['leftOf'], to: { nmae: 'Add' } }, { path: 'count' }]) {
     const { body } = await call('sf_run_route', { steps: [{ tool: 'sf_open_record', args: { recordId: '001STUB0000000A' } }, { tool: 'sf_measure', args: { name: 'Clear', expect } }] });
     assert.deepEqual([body.code, body.evidence?.step, body.ran], ['BAD_ARGS', 1, undefined], JSON.stringify(body));
