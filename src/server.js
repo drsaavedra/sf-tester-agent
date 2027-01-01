@@ -1058,12 +1058,15 @@ tool('sf_start', 'Start a browser session logged into Lightning as the owner of 
       // The default session can be another tester's next run, so its old fails go, and the answer lists them. A named id is one run's.
       const accessDropped = sameUser && !live && id === 'default' ? (led.access ?? []).map((f) => f.line) : [];
       if (accessDropped.length) led.access = undefined;
+      // What it compared to a prototype goes too, or the next run's noCheck would leave out what only the last one checked.
+      const prototypesDropped = sameUser && !live && id === 'default' ? [...new Set((led.prototypes ?? []).map((p) => p.path))] : [];
+      if (prototypesDropped.length) Object.assign(led, { drawn: undefined, prototypes: undefined });
       // Only a start that succeeded sets it; one that leaves it out keeps the session's on the same org, and another org is a new run.
       const ownCatalogue = catalogue ?? (sameUser ? led.catalogue : undefined);
       // The run's start, which a record's CreatedDate is read against; a restart on the same org is the same run.
       if (!sameUser || !led.started) led.started = Date.now() + (entry.s.serverSkewMs ?? 0);
       Object.assign(led, { catalogue: ownCatalogue, user, headed: show, budget: limit, routesAsked, saveRoutes: routes, explain: explaining, org, steps: [], lastEntry: undefined, app: app && (appLabel ?? app), noApp: false }); // a started session has a ledger, so a check never has to make one; app as asked (or its quoted label), for the route's entry
-      return { session: id, ...(accessDropped.length && { accessDropped }), headed: show, ...(entry.s.production && { production: true }), saveRoutes: routes, ...(!explaining && { explain: false }), userId: entry.s.tokenUserId, ...inApp, apiVersion: entry.s.apiVersion, loginAsEnabled: policy.loginAs, ...(policy.unread && { loginAsUnread: policy.unread }), serverSkewMs: entry.s.serverSkewMs, timings: sw.ms };
+      return { session: id, ...(accessDropped.length && { accessDropped }), ...(prototypesDropped.length && { prototypesDropped }), headed: show, ...(entry.s.production && { production: true }), saveRoutes: routes, ...(!explaining && { explain: false }), userId: entry.s.tokenUserId, ...inApp, apiVersion: entry.s.apiVersion, loginAsEnabled: policy.loginAs, ...(policy.unread && { loginAsUnread: policy.unread }), serverSkewMs: entry.s.serverSkewMs, timings: sw.ms };
     } catch (e) {
       // A failed start says where its time went too: failed is the stage that threw, marked before the cleanup.
       sw.mark('failed');

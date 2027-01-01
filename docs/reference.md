@@ -1453,6 +1453,7 @@ A restart of the session on the same org keeps the `headed`, `budget`, `saveRout
 leaves out, but not `app`. A restart on another org keeps only `headed` and `budget`. Only a restart of a live browser
 on the same org keeps the access check that leads saved routes, so run `sf_verify_checks` again after any other start. A start on the
 same org keeps the failed access checks, but the default session drops them when its browser was gone, and lists them in `accessDropped`.
+It then also drops what `sf_prototype` compared, because that can be the work of another tester, and lists the files in `prototypesDropped`.
 
 ## Error codes
 

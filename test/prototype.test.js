@@ -682,5 +682,17 @@ test('sf_prototype on a session: its record, its route and the end of the run, n
     };
     assert.equal(await after({ org: 'stub' }), 1, 'control: a restart on the same org keeps it');
     assert.equal(await after({ org: 'other', session: 'default' }), undefined);
+    // With its browser gone, the default session can be another tester's next run.
+    const lost = async (session) => {
+      const { session: id } = await call('sf_start', { org: 'stub', session });
+      await call('sf_prototype', { action: 'read', ...crew, session: id });
+      await call('sf_open_tab', { tab: 'First', session: id });
+      await call('sf_click', { name: 'Close all', session: id });
+      await new Promise((ok) => { setTimeout(ok, 1_000); });
+      const { prototypesDropped } = await call('sf_start', { org: 'stub', session: id });
+      return [prototypesDropped, (await call('sf_end', { session: id })).prototypes?.length];
+    };
+    assert.deepEqual(await lost('default'), [[crew.path], undefined]);
+    assert.deepEqual(await lost('new'), [undefined, 1], "a named session is one run's");
   });
 });
