@@ -11,7 +11,6 @@ async function contrastOf(els) {
   const [STEP, MAX_ACROSS] = [8, 200]; // px between two points of a line, and the most points along it
   const COVERED = 'a layer over it';
   const unsure = (why) => { throw Object.assign(new Error(why), { unsure: true }); };
-  const holderOf = (n) => { do n = up(n); while (n && n.nodeType !== 1); return n; }; // the parent as drawn
   const kids = (n) => (n.shadowRoot ? [...n.shadowRoot.childNodes] : n.localName === 'slot' && n.assignedNodes().length ? n.assignedNodes() : [...n.childNodes]);
   const drawnIn = (n) => [n, ...kids(n).filter((k) => k.nodeType === 1).flatMap(drawnIn)]; // through shadow roots and slots
   const html = document.documentElement;

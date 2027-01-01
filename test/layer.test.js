@@ -259,6 +259,16 @@ test('layer measure adds control and contrast only when asked, no org', { timeou
     assert.doesNotMatch(under, /4111|4222/);
   });
 
+  await t.test('with the label of a component whose template holds a text of its own', async () => {
+    await open('<x-own>Hello <b>you</b></x-own><x-dots style="-webkit-text-security: disc">4111</x-dots><div id="over" style="position:fixed;inset:0;background:#eee"></div>');
+    // As LWC's synthetic shadow: the parent of a text at the root of a template is the shadow root, which is no element.
+    await page.evaluate(() => { for (const host of document.querySelectorAll('x-own, x-dots')) Object.defineProperty(host.firstChild, 'parentElement', { get: () => null }); });
+    const labels = async (selector) => (await layer.measure(body, { selector })).elements.map((e) => e.label);
+    assert.deepEqual([await labels('x-own'), await labels('x-dots')], [['Hello you'], ['password']]);
+    await page.evaluate(() => document.querySelector('#over').replaceWith(Object.assign(document.querySelector('x-own'), { style: 'position:fixed;inset:0;background:#eee' })));
+    assert.equal((await layer.onTop(page.locator('x-dots'))).points[0].top.label, 'Hello you', 'the layer on top');
+  });
+
   await t.test('of the control itself when its label stands for it, and the rest of what is drawn', async () => {
     // As SLDS draws them: a checkbox hidden beside its label, a toggle hidden inside it.
     await open(`<style>input.off { position: absolute; width: 1px; height: 1px; opacity: 0 }</style>

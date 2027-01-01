@@ -11,6 +11,7 @@ const SHARED = `
   const up = (n) => { tree.currentNode = n; return n.assignedSlot || tree.parentNode() || (n.nodeType === 11 ? n.host : null); };
   const parentOf = (n) => { tree.currentNode = n; return tree.parentNode() || (n.nodeType === 11 ? n.host : null); };
   const chain = (n) => { const out = []; for (; n; n = up(n)) out.push(n); return out; };
+  const holderOf = (n) => { do n = up(n); while (n && n.nodeType !== 1); return n; }; // the parent as drawn
   // holders: the elements that hold n, itself first. effectOf: what n does to all that is drawn in it: its opacity (fade), or why its
   // colours cannot be worked out. An element with no box does neither. mixers: the holders that do, but none outside a modal dialog or a popover.
   const holders = (n) => chain(n).filter((e) => e.nodeType === 1);
@@ -59,6 +60,13 @@ const SHARED = `
   const secret = (n, css = getComputedStyle(n)) => {
     if (n.type === 'password') n.setAttribute('data-sf-ui-password', '');
     return n.hasAttribute('data-sf-ui-password') || !/^(none)?$/.test(css.webkitTextSecurity ?? '');
+  };
+  // The text in n, each part that CSS draws as dots as the word password. A text right in an LWC template has no parentElement.
+  const wordsIn = (n) => {
+    const texts = document.createTreeWalker(n, NodeFilter.SHOW_TEXT);
+    const parts = [];
+    for (let t = texts.nextNode(); t; t = texts.nextNode()) parts.push(/\\S/.test(t.data) && secret(holderOf(t)) ? 'password' : t.data);
+    return parts.includes('password') ? parts.join('') : n.textContent || '';
   };
   // The text a user reads in a box (an input or a textarea), null for any other element or a secret. boxText: not one just as typed.
   const heldIn = (n, css = getComputedStyle(n)) => (n.matches('textarea, input') && !secret(n, css)
