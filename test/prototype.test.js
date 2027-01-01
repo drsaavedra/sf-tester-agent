@@ -133,14 +133,22 @@ test('a state behind a press, no org', { timeout: 90_000 }, async (t) => {
     await launched[1].close();
     assert.deepEqual(ids(await read('<p>Here</p>')), ['text:Here'], 'one that went is started again');
     assert.equal(launched.length, 3);
+    const make = launched[2].newContext;
+    const gone = async () => { throw new Error('browserContext.close: Target page, context or browser has been closed'); }; // as it can answer when its browser goes
+    launched[2].newContext = async (...args) => Object.assign(await make.apply(launched[2], args), { close: gone });
+    const reading = read('<p>Here</p><script>setTimeout(() => document.body.append("Later"), 1500)</script>', { text: 'Later' });
+    await new Promise((ok) => { setTimeout(ok, 800); });
+    const drawing = launched[2].contexts().length;
+    await launched[2].close();
+    assert.deepEqual([drawing, ids(await reading), launched.length], [2, ['text:Here', 'text:Later'], 4], 'one that went in the middle of a read too');
     // It quits as the read opens its page, and is seen closed only then.
     quits = (b) => { b.newContext = async () => { await b.close(); throw new Error('browser.newContext: Target page, context or browser has been closed'); }; };
-    quits(launched[2]);
+    quits(launched[3]);
     assert.deepEqual(ids(await read('<p>Here</p>')), ['text:Here']);
-    assert.equal(launched.length, 4);
+    assert.equal(launched.length, 5);
     await browser.close();
-    for (const until = Date.now() + 10_000; launched[3].isConnected() && Date.now() < until;) await new Promise((ok) => { setTimeout(ok, 50); });
-    assert.equal(launched[3].isConnected(), false);
+    for (const until = Date.now() + 10_000; launched[4].isConnected() && Date.now() < until;) await new Promise((ok) => { setTimeout(ok, 50); });
+    assert.equal(launched[4].isConnected(), false);
   });
 
   await t.test('a browser that does not start, or gives no page, is a TIMEOUT in the time of the read, and the next read starts another', async () => {
@@ -827,6 +835,10 @@ test('compare leaves nothing of the page behind, no org', { timeout: 30_000 }, a
   for (let k = 0; k < 3; k += 1) { await prototype.compare(page.locator('body'), elements); await draw(); }
   const after = await nodes();
   assert.ok(after - before < 200, `${before} nodes, then ${after}`);
+  const wrong = (await prototype.read(page.context().browser(), { path: folder(t)('wrong.html', '<style>b{background:#abcdef}</style><button>Row 1</button><button>Gone</button><p><b>Row 2</b></p>') })).elements;
+  for (let k = 0; k < 3; k += 1) { await assert.rejects(prototype.compare(page.locator('body'), wrong), { code: 'PROTOTYPE_MISMATCH' }); await draw(); }
+  const failed = await nodes();
+  assert.ok(failed - before < 200, `${before} nodes, then ${failed} after three that failed`);
 });
 
 test('a compare reads again when the page draws an element anew in the middle of it, no org', { timeout: 30_000 }, async (t) => {

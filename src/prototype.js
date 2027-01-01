@@ -5,7 +5,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
-const { SfUiError } = require('./errors');
+const { SfUiError, lost } = require('./errors');
 const { composed } = require('./composed');
 const { held, read: controlsOf } = require('./semantics');
 const { newContext, resolve } = require('./act');
@@ -75,7 +75,7 @@ async function inside(browser, file, viewport, deadline, run, again = true) {
     const quit = /has been closed/.test(e.message);
     if (!page || quit) drop(browser, drawer);
     if (!again || !quit) throw e;
-  } finally { if (page) await context.close(); }
+  } finally { if (page) await context.close().catch((e) => { if (!lost(e)) throw e; }); } // one that went with its browser is closed
   return inside(browser, file, viewport, deadline, run, false);
 }
 
