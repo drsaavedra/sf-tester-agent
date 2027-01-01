@@ -559,7 +559,7 @@ async function controls(els, byText) {
 }
 
 // iframe: the reading of the one the scope is in, whose fade reaches what it holds. hidden: say which elements CSS hides.
-// control and contrast are read only when asked, since they take a CDP session and up to 600 ms for 50 elements.
+// control and contrast are read only when asked, since they take a CDP session, and contrast up to a second more while a colour changes.
 async function measureIn(scope, { styles = [], textBox = false, hidden = false, control = false, contrast = false, ...aim } = {}, iframe) {
   const asked = control || contrast;
   const found = await find(scope, aim);

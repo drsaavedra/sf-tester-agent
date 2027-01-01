@@ -209,6 +209,16 @@ test('the contrast of a text over what is under it, no org', { timeout: 120_000 
     for (const [label, html, css] of tidy) { await set(html, css); assert.deepEqual(await one(page), { ratio: 21, needs: 4.5, ok: true, text: 'Words' }, label); }
   });
 
+  await t.test('colours on their way are waited for once, for all the elements', async () => {
+    await set(`<p>Still</p><p class="soon">Soon</p>${'<p class="never">Never</p>'.repeat(5)}`, '@keyframes a { from { color: #fff } } @keyframes b { to { color: #fff } } .soon { animation: a .5s } .never { animation: b 3s infinite }');
+    const from = performance.now();
+    const got = await readIn(page, 'p');
+    const took = performance.now() - from;
+    const plain = { ratio: 21, needs: 4.5, ok: true };
+    assert.deepEqual(got, [{ ...plain, text: 'Still' }, { ...plain, text: 'Soon' }, ...Array(5).fill({ unknown: 'its colours are changing', text: 'Never' })]);
+    assert.ok(took > 900 && took < 2_500, `${Math.round(took)} ms`);
+  });
+
   await t.test('a text out of view is read where a user scrolls it to, and the page goes back', async () => {
     await set('<div id="bar" style="position:fixed;top:0;left:0;right:0;height:60px;background:#000"></div><p id="under" style="position:absolute;top:20px">Under the bar</p><div style="height:3000px"></div><div id="box" style="height:60px;overflow:auto"><div style="height:500px"></div><p id="t" style="color:#ccc">Words</p></div><div style="height:2000px"></div>');
     await page.evaluate(() => scrollTo(0, 15));

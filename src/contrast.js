@@ -6,7 +6,7 @@ const { held } = require('./semantics');
 
 // Runs in a world of its own, where LWC's synthetic shadow has not changed the page's reads, so its walk needs nothing from composed.js.
 // ponytail: not seen: another element's own text or outer shadow under the text, a pseudo element in the flow, a closed shadow root.
-async function contrastOf(el) {
+async function contrastOf(els) {
   const MAX_LINES = 300;
   const COVERED = 'a layer over it';
   const unsure = (why) => { throw Object.assign(new Error(why), { unsure: true }); };
@@ -29,7 +29,8 @@ async function contrastOf(el) {
   const light = (px) => { const [r, g, b] = px.map((v) => Math.round(v * 255) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
   const ratioOf = (a, b) => { const [hi, lo] = [light(a), light(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
 
-  const pass = () => {
+  // One element, on a page whose roots, open dialogs and inert parts are known.
+  const pass = (el, { modals, inert }) => {
     const memo = (fn) => { const seen = new Map(); return (n) => { if (!seen.has(n)) seen.set(n, fn(n)); return seen.get(n); }; };
     const moving = new Set(); // running changes of what was read
     const css = memo((n) => getComputedStyle(n));
@@ -122,12 +123,6 @@ async function contrastOf(el) {
       for (let m = n; m && !own.has(m); m = up(m)) if (css(m).position !== 'static') return true;
       return own.has(n) ? false : chain(n).includes(q);
     };
-
-    const roots = [document];
-    for (const r of roots) for (const n of r.querySelectorAll('*')) if (n.shadowRoot) roots.push(n.shadowRoot);
-    const all = (selector) => roots.flatMap((r) => [...r.querySelectorAll(selector)]);
-    const modals = all(':modal');
-    const inert = all('[inert]').flatMap((n) => [n, ...n.querySelectorAll('*')]);
 
     // Each layer over the one before it. A faded element is painted on its own first, then at its opacity over what is under it.
     const paint = (layers) => {
@@ -296,22 +291,34 @@ async function contrastOf(el) {
       return worst && !worst.found.ok ? worst.found : doubt ?? worst?.found ?? exempt ?? { unknown: 'no text drawn' };
     };
 
+    return { found: judge(), moving };
+  };
+
+  const passes = (list) => {
+    const roots = [document];
+    for (const r of roots) for (const n of r.querySelectorAll('*')) if (n.shadowRoot) roots.push(n.shadowRoot);
+    const all = (selector) => roots.flatMap((r) => [...r.querySelectorAll(selector)]);
+    const page = { modals: all(':modal'), inert: all('[inert]').flatMap((n) => [n, ...n.querySelectorAll('*')]) };
     // A layer that takes no clicks still paints, so for the read, which is over before the page runs again, every layer takes them.
     const sheet = new CSSStyleSheet();
     sheet.replaceSync('@layer { *, ::before, ::after { pointer-events: auto !important } }');
     const sheets = roots.map((r) => [r, [...r.adoptedStyleSheets]]);
     try {
       for (const [r, was] of sheets) r.adoptedStyleSheets = [...was, sheet];
-      return { found: judge(), moving };
+      return list.map((el) => pass(el, page));
     } finally { for (const [r, was] of sheets) r.adoptedStyleSheets = was; }
   };
 
-  const first = pass();
-  if (!first.moving.size) return first.found;
-  // A colour on its way is read once it is there: a second at most.
-  await Promise.race([Promise.allSettled([...first.moving].map((a) => a.finished)), new Promise((ok) => { setTimeout(ok, 1000); })]);
-  const last = pass();
-  return last.moving.size ? { unknown: 'its colours are changing', ...(last.found.text && { text: last.found.text }) } : last.found;
+  const first = passes(els);
+  const moves = first.filter((f) => f.moving.size);
+  if (!moves.length) return first.map((f) => f.found);
+  // A colour on its way is read once it is there: a second at most, for all the elements together.
+  await Promise.race([Promise.allSettled(moves.flatMap((f) => [...f.moving]).map((a) => a.finished)), new Promise((ok) => { setTimeout(ok, 1000); })]);
+  const again = passes(els.filter((_, i) => first[i].moving.size));
+  return first.map((f) => {
+    const { moving, found } = f.moving.size ? again.shift() : f;
+    return moving.size ? { unknown: 'its colours are changing', ...(found.text && { text: found.text }) } : found;
+  });
 }
 
 // The contrast of each element (handles of one frame), in their order: { ratio, needs, ok, text } of its text with the lowest margin,
@@ -320,15 +327,13 @@ async function read(els) {
   if (!els.length) return [];
   return held(els, async (cdp, ids, world) => {
     const { executionContextId } = await cdp.send('Page.createIsolatedWorld', { frameId: world.auxData.frameId, worldName: 'sfUi' });
-    const out = [];
-    for (const objectId of ids) {
+    const args = await Promise.all(ids.map(async (objectId) => {
       const { node } = await cdp.send('DOM.describeNode', { objectId });
-      const { object } = await cdp.send('DOM.resolveNode', { backendNodeId: node.backendNodeId, executionContextId });
-      const { result, exceptionDetails } = await cdp.send('Runtime.callFunctionOn', { objectId: object.objectId, functionDeclaration: `function () { return (${composed(contrastOf)})(this); }`, returnByValue: true, awaitPromise: true });
-      if (exceptionDetails) throw new Error(`the contrast read failed: ${exceptionDetails.exception?.description ?? exceptionDetails.text}`);
-      out.push(result.value);
-    }
-    return out;
+      return { objectId: (await cdp.send('DOM.resolveNode', { backendNodeId: node.backendNodeId, executionContextId })).object.objectId };
+    }));
+    const { result, exceptionDetails } = await cdp.send('Runtime.callFunctionOn', { executionContextId, arguments: args, functionDeclaration: `function (...els) { return (${composed(contrastOf)})(els); }`, returnByValue: true, awaitPromise: true });
+    if (exceptionDetails) throw new Error(`the contrast read failed: ${exceptionDetails.exception?.description ?? exceptionDetails.text}`);
+    return result.value;
   });
 }
 
