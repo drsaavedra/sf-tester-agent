@@ -206,12 +206,12 @@ test('the agent ends a scenario before sf_start or sf_login_as', () => {
 // Density is the user's own saved setting, so it is switched and put back inside the scenario. Held by a check, a saved route fails at another.
 test('the agent tests a display density only when asked, one scenario each, and puts the user\'s own back', () => {
   const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
-  assert.match(agent, /Only when the requirement, the brief or its prototype names a display density \(Comfy or Compact\), plan one scenario for each density it names, and name it in the row\./);
-  assert.match(agent, /In each, beside the layout check, hold it on an element of the open page: `sf_measure` with `expect: \{ path: "density", value: "Compact" \}`\. On null, once more, then report it as not read\./);
+  assert.match(agent, /Only when the requirement, the brief or its prototype names a display density \(Comfy or Compact\), plan one scenario for each, named in the row\./);
+  assert.match(agent, /In each, hold it on an element of the page, beside the layout check: `sf_measure` with `expect: \{ path: "density", value: "Compact" \}`\. On null, once more, then report it not read\./);
   // Read at once, the density is the old one.
-  assert.match(agent, /To test at the other, first `sf_click` `View profile` \(again if no menu opens\), then the density, then `Refresh Now` to save it, and `sf_wait` for that with `gone: true`\./);
+  assert.match(agent, /To test at the other, if no other run uses that user, first `sf_click` `View profile` \(again if no menu opens\), then the density, then `Refresh Now` to save it, and `sf_wait` for that with `gone: true`\./);
   assert.match(agent, /Put the user's own back the same way before `end`, also on a FAIL or when the run stops early;/);
-  assert.match(agent, /if you cannot \(`BUDGET_SPENT`\), the report names the user and the density to put back\./);
+  assert.match(agent, /if you cannot \(`BUDGET_SPENT`\), report the user and their own density\./);
 });
 
 // Every literal no('X') reason end gives is named in sf_scenario's description; a no(code) from an error is not scanned.

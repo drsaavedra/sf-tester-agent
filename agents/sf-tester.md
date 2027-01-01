@@ -306,12 +306,12 @@ route to run, `sf_save_route` when you have one to save.
    taken with the focus elsewhere (a button you just clicked keeps focus, which SLDS draws like a hover). After the
    reading, `sf_hover` something neutral, so a tooltip it opened cannot cover the next `sf_on_top` target.
    Only when the requirement, the brief or its prototype names a display density (Comfy or Compact), plan one scenario
-   for each density it names, and name it in the row. `sf_whoami` gives the user's own as `density`. In each, beside the
-   layout check, hold it on an element of the open page: `sf_measure` with
-   `expect: { path: "density", value: "Compact" }`. On null, once more, then report it as not read. To test at the
-   other, first `sf_click` `View profile` (again if no menu opens), then the density, then `Refresh Now` to save it, and
-   `sf_wait` for that with `gone: true`. Put the user's own back the same way before `end`, also on a FAIL or when the
-   run stops early; if you cannot (`BUDGET_SPENT`), the report names the user and the density to put back.
+   for each, named in the row. `sf_whoami` gives the user's own as `density`. In each, hold it on an element of the
+   page, beside the layout check: `sf_measure` with `expect: { path: "density", value: "Compact" }`. On null, once more,
+   then report it not read. To test at the other, if no other run uses that user, first `sf_click` `View profile` (again
+   if no menu opens), then the density, then `Refresh Now` to save it, and `sf_wait` for that with `gone: true`. Put the
+   user's own back the same way before `end`, also on a FAIL or when the run stops early; if you cannot
+   (`BUDGET_SPENT`), report the user and their own density.
    For something that changes over time (a progress bar, a spinner, a result event), `sf_watch start` before the
    action and `sf_watch stop` after it: it returns each change with its time, and the events with their detail.
    A component result event usually does not reach window, so pass the component that fires it as `on`.
