@@ -373,6 +373,14 @@ async function resize(s, size) {
 // The size a saved route sets on its first page; a popup opens with its own again. front: the page in front, a popup too.
 const viewportOf = (s, { front = false } = {}) => (front ? s.page : windows.base(s)).viewportSize();
 
+// The display density a page was drawn at; null when it does not say or cannot be read (a page with no Lightning has no $A).
+// The config that Lightning starts a page with comes first: $Global.density is empty on most loads, and can go empty again.
+const DENSITY = { VIEW_ONE: 'Comfy', VIEW_TWO: 'Compact' };
+async function density(page) {
+  const view = await page.evaluate(() => Object.values(window.$A).find((v) => v?.oneConfig?.densitySetting)?.oneConfig.densitySetting || window.$A?.get?.('$Global.density')).catch(() => null);
+  return DENSITY[view] ?? null;
+}
+
 // Chrome exits, but the GoogleUpdater it woke (its own process group) holds Chrome's stdout and stderr, so close()
 // waits until the updater quits, minutes later, and keeps this process alive. Give it 5 s first.
 async function end(s) {
@@ -385,4 +393,4 @@ async function end(s) {
   await Promise.race([closed, sleep(5_000)]);
 }
 
-module.exports = { LOGIN_PAGE, START_MS, startTimeout, byDeadline, left: wait.left, sfCore, browserChannel, fromAlias, aliasUsername, latestVersion, ORG_QUERY, VIEW_ALL_DATA_QUERY, readAs, isProduction, hear, start, whoAmI, assertIs, loginAsEnabled, loginAs, apps, pickApp, nameWins, fold, distinct, distance, controlsOf, lastClickOf, settledCount, currentApp, openApp, requireEnglish, pageErrors, resize, viewportOf, keepChrome, end, skewFrom, VIEWPORT };
+module.exports = { LOGIN_PAGE, START_MS, startTimeout, byDeadline, left: wait.left, sfCore, browserChannel, fromAlias, aliasUsername, latestVersion, ORG_QUERY, VIEW_ALL_DATA_QUERY, readAs, isProduction, hear, start, whoAmI, assertIs, loginAsEnabled, loginAs, apps, pickApp, nameWins, fold, distinct, distance, controlsOf, lastClickOf, settledCount, currentApp, openApp, requireEnglish, pageErrors, resize, viewportOf, density, keepChrome, end, skewFrom, VIEWPORT };

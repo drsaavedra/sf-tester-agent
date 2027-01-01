@@ -302,10 +302,11 @@ function map(tool, args, out, err) {
   }
   if (LAYOUT.includes(tool)) {
     const { path, value, tolerance, relations, to } = args.expect;
+    const drawn = pick(got, ['density']); // outside the key, so it changes no verdict
     // The same relations in another order are one check; box is the first match's, or the one that failed.
-    if (relations) return make('layout', [...new Set(relations)].sort(), pass ? { box: out.elements[0].rect, to: out.to.rect, ...(out.count > 1 && { count: out.count }) } : got.actual, { ...pick(args, AIM), to, tolerance: tolerance ?? RELATION_PX });
+    if (relations) return make('layout', [...new Set(relations)].sort(), pass ? { box: out.elements[0].rect, to: out.to.rect, ...(out.count > 1 && { count: out.count }) } : got.actual, { ...pick(args, AIM), to, tolerance: tolerance ?? RELATION_PX }, drawn);
     // The aim is in the key: a pass on one element must not replace a fail on another that shares the path.
-    return make('layout', value, pass ? at(out, path) ?? null : got.actual ?? null, { ...pick(args, AIM), path, ...(tolerance && { tolerance }) });
+    return make('layout', value, pass ? at(out, path) ?? null : got.actual ?? null, { ...pick(args, AIM), path, ...(tolerance && { tolerance }) }, drawn);
   }
   if (tool === 'sf_wait') {
     const cond = waited(args);

@@ -796,6 +796,7 @@ test('sf_start and sf_whoami answer app null with a reason when the app lookup f
   assert.deepEqual([started.isError, started.body.app, started.body.appReason], [false, null, 'UI API down'], JSON.stringify(started.body));
   const me = await call('sf_whoami', {}, 10_000);
   assert.deepEqual([me.isError, me.body.userId, me.body.app, me.body.apps, me.body.appReason], [false, started.body.userId, null, null, 'UI API down'], JSON.stringify(me.body));
+  assert.equal(me.body.density, null, 'the density is given without the apps too');
   // A lookup that worked and found no app gives its own reason, not that the page shows none.
   const other = (await call('sf_start', { org: 'otherapp', session: 'new' }, 10_000)).body;
   assert.deepEqual([other.app, other.appReason], [null, 'the page names the app 06mX'], JSON.stringify(other));

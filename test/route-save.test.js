@@ -1379,6 +1379,25 @@ test('sf_measure and sf_on_top with expect throw MEASURE_MISMATCH outside the to
   assert.equal((await call('sf_measure', { selector: 'x' })).isError, false); // no expect: a reading, as before
 });
 
+test('a layout reading, its mismatch, its check and sf_whoami name the display density, and null when the page does not say', { timeout: 30_000 }, async (t) => {
+  for (const [env, density] of [[{ STUB_DENSITY: 'Compact' }, 'Compact'], [{}, null]]) {
+    const { call } = await serve(t, { env });
+    const tall = (value) => ({ selector: 'x', expect: { path: 'elements.0.rect.height', value } });
+    const near = (name) => ({ name, expect: { relations: ['sameRow'], to: { name: 'Add' } } });
+    await call('sf_scenario', { plan: [{ title: 'Drawn', kind: 'positive' }], start: 'Drawn' });
+    for (const [name, args] of [['sf_whoami', {}], ['sf_measure', { selector: 'x' }], ['sf_on_top', {}], ['sf_measure', tall(200)], ['sf_measure', near('High')], ['sf_on_top', { expect: { path: 'onTop', value: true } }]]) {
+      const { isError, body } = await call(name, args);
+      assert.deepEqual([isError, body.density], [false, density], `${name} ${JSON.stringify(args)}: ${JSON.stringify(body)}`);
+    }
+    for (const [name, args] of [['sf_measure', tall(1)], ['sf_measure', near('Low')], ['sf_on_top', { expect: { path: 'visible', value: 1 } }]]) {
+      const { body } = await call(name, args);
+      assert.deepEqual([body.code, body.evidence.density], ['MEASURE_MISMATCH', density], `${name} ${JSON.stringify(args)}: ${JSON.stringify(body)}`);
+    }
+    const { checks } = (await call('sf_scenario', { end: 'Drawn', result: 'FAIL' })).body;
+    assert.deepEqual(checks.map((c) => [c.pass, c.density]), [true, true, true, false, false, false].map((pass) => [pass, density]), JSON.stringify(checks));
+  }
+});
+
 test('a scenario that ends PASS with a failed sf_measure is FAIL; one expect holds the route to NO_CHECK without it', { timeout: 30_000 }, async (t) => {
   const { call, saved } = await serve(t);
   const hold = { selector: 'x', expect: { path: 'elements.0.rect.height', value: 200 } };

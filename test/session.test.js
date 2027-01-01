@@ -306,6 +306,22 @@ test('currentApp answers no app at once on a page without Aura', { timeout: 30_0
 
 // A local server as the org: app A names itself at once and reaches its first page 800 ms later; app B's page
 // stays in another app. The UI API and the admin query answer from the same server.
+// Lightning keeps the config under a minified key of $A, and answers an empty text when it has set no density.
+test('density is the one the page was drawn at, and null when the page does not say, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const read = async (config, global) => {
+    await page.evaluate(([c, g]) => { window.$A = { get: (k) => (k === '$Global.density' ? g : undefined), a: null, zz: { other: 1 }, ...(c !== undefined && { si: { oneConfig: { densitySetting: c } } }) }; }, [config, global]);
+    return session.density(page);
+  };
+  assert.equal(await session.density(page), null, 'a page with no Lightning');
+  assert.deepEqual([await read('VIEW_ONE', ''), await read('VIEW_TWO', '')], ['Comfy', 'Compact'], 'the config, while $Global is empty');
+  assert.deepEqual([await read(undefined, 'VIEW_ONE'), await read('', 'VIEW_TWO')], ['Comfy', 'Compact'], '$Global, with no config');
+  assert.equal(await read(undefined, ''), null, 'neither says');
+  assert.equal(await read('VIEW_NEW', ''), null, 'a view with no known name is no guess');
+  await page.close();
+  assert.equal(await session.density(page), null, 'a page that closed');
+});
+
 test('openApp returns once the app\'s first page has loaded, and an app that never opens is APP_NOT_OPENED', { timeout: 30_000 }, async (t) => {
   const page = (ctx, delay) => `<script>window.$A = { get: (k) => ({ '$Global.appContextId': '${ctx}', '$SObjectType.CurrentUser.Id': '005x' })[k] };
     setTimeout(() => history.replaceState(null, '', '/lightning/page/home'), ${delay});</script>`;

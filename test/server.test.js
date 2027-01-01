@@ -58,7 +58,9 @@ test('server', { skip, timeout: 300_000 }, async (t) => {
     assert.equal(started.isError, false, JSON.stringify(started.body));
     // Both clocks run on NTP, so the org's Date header lands within a couple of seconds of this machine's.
     assert.ok(Number.isInteger(started.body.serverSkewMs) && Math.abs(started.body.serverSkewMs) < 3000, JSON.stringify(started.body));
-    assert.equal((await call('sf_whoami')).body.userId, started.body.userId);
+    const me = (await call('sf_whoami')).body;
+    assert.equal(me.userId, started.body.userId);
+    assert.match(String(me.density), /^(Comfy|Compact)$/, 'a Lightning page says it');
     const opened = await call('sf_open_record', { recordId: record });
     assert.equal(opened.body.objectApiName, 'Account');
     const name = (await call('sf_api', { path: `/ui-api/records/${record}?fields=Account.Name` })).body.fields.Name.value;

@@ -252,6 +252,7 @@ lib.discover.formModel = async () => ({ fields: [] }); // the New form: the layo
 lib.nav.openRecord = async (s, recordId) => { if (recordId === '001SLOW00000000') await sleep(1000); if (lib.nav.isId(recordId)) { const to = `https://x/lightning/r/Stub__c/${recordId}/view`; s.page.url = () => to; return { recordId, objectApiName: 'Stub__c', url: to }; } }; // nav.openRecord's own shape
 lib.discover.renderedPage = async () => undefined;
 lib.session.resize = async (s, { width, height = 956 }) => (s.size = { width, height });
+lib.session.density = async () => process.env.STUB_DENSITY ?? null;
 lib.session.viewportOf = (s) => s.size ?? { width: 1470, height: 956 }; // sf_viewport reflows nothing
 // sf_measure and sf_on_top read a fixed layout: a 200 px tall box, half in view.
 const STUB_STYLES = { 'background-color': 'rgb(6, 106, 254)', position: 'sticky' };

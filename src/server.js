@@ -1093,12 +1093,13 @@ tool('sf_login_as', 'Become another user for this whole session, until sf_start 
     }
   });
 
-tool('sf_whoami', 'The user Id the page runs as, app (the Lightning app the page is in) and apps (the Lightning apps this user can open: label, developerName, console); app null and appReason when they cannot be read, and appReason beside app when it was read from the navigation bar because Lightning did not name it (after a Visualforce page).', {}, async () => {
+tool('sf_whoami', 'The user Id the page runs as, app (the Lightning app the page is in) and apps (the Lightning apps this user can open: label, developerName, console); app null and appReason when they cannot be read, and appReason beside app when it was read from the navigation bar because Lightning did not name it (after a Visualforce page). density is the user\'s display density, as sf_measure gives it.', {}, async () => {
   const s = need();
   const userId = await lib.session.whoAmI(s);
+  const density = await lib.session.density(lib.window.base(s));
   const list = await lib.session.apps(s).catch((e) => e);
-  if (list instanceof Error) return { userId, app: null, apps: null, appReason: String(list.message).slice(0, 300) };
-  return { userId, ...(await appNow(s, list)), apps: list.map(({ id, ...a }) => a) };
+  if (list instanceof Error) return { userId, density, app: null, apps: null, appReason: String(list.message).slice(0, 300) };
+  return { userId, density, ...(await appNow(s, list)), apps: list.map(({ id, ...a }) => a) };
 });
 
 tool('sf_open_record', 'Open a record page, a report (00O) or a dashboard (01Z) and wait until it has loaded. A report or dashboard sits in an iframe: it returns frame, to pass to the tools that take one, and the snapshot inside it. Returns highlights false when the page has no Highlights Panel (a template with none): the tools that use its actions cannot. Throws RECORD_UNAVAILABLE when the user cannot see it, UNSUPPORTED_LANGUAGE for a non-English user.',
@@ -1345,11 +1346,16 @@ const expectZ = z.object({
 // The one other element of a call, aimed with the keys of its own aim and place.
 const otherZ = (...more) => z.object(Object.fromEntries(['name', 'role', 'text', 'row', 'column', 'lwcApiName', 'flexiPageApiName', 'frame'].map((k) => [k, z.string().optional()]).concat([['nth', aim.nth.describe('')], ['lwcNth', lwcNth.describe('')], ['inModal', z.boolean().optional()], ...more]))).strict().optional();
 
-tool('sf_on_top', 'Stacking and clipping check on a target: an element by role and name (default button; name "" for an unnamed icon button) or by exact text, narrowed by row and column, in a component (recordId + lwcApiName), the newest modal (inModal) or the page, or with no name the component or modal itself. Returns onTop, the topmost element at its centre and inset corners (through shadow roots, with tag, label and host components), modalOpen, and visible: the share of its box inside the viewport and not cut off by an overflow ancestor (clippedBy), 0 when CSS hides it. Reaches elements an open modal hides. visible and box are the page as it is; an element past the viewport edge is scrolled to the centre for the points only, as a user scrolls to it (scrolled gives the px it moved), and the page is scrolled back, except around an iframe from another domain (a Visualforce page), after sf_wait too: open the page again before you read visible there. With expect, throws MEASURE_MISMATCH unless the value at expect.path (dotted keys into this result, e.g. onTop, visible, box.y) is expect.value.',
+// A layout reading with the display density it ran at, on a mismatch too: the record of its check names it.
+const atDensity = async (out, judge) => {
+  const read = { ...out, density: await lib.session.density(state.s.page) };
+  try { return judge ? judge(read) : read; } catch (e) { if (e.evidence) e.evidence.density = read.density; throw e; }
+};
+tool('sf_on_top', 'Stacking and clipping check on a target: an element by role and name (default button; name "" for an unnamed icon button) or by exact text, narrowed by row and column, in a component (recordId + lwcApiName), the newest modal (inModal) or the page, or with no name the component or modal itself. Returns onTop, the topmost element at its centre and inset corners (through shadow roots, with tag, label and host components), modalOpen, and visible: the share of its box inside the viewport and not cut off by an overflow ancestor (clippedBy), 0 when CSS hides it. Reaches elements an open modal hides. visible and box are the page as it is; an element past the viewport edge is scrolled to the centre for the points only, as a user scrolls to it (scrolled gives the px it moved), and the page is scrolled back, except around an iframe from another domain (a Visualforce page), after sf_wait too: open the page again before you read visible there. density is as sf_measure gives it. With expect, throws MEASURE_MISMATCH unless the value at expect.path (dotted keys into this result, e.g. onTop, visible, box.y) is expect.value.',
   { name: z.string().optional(), role: z.string().optional(), text: z.string().optional(), expect: expectZ, ...aim, ...where },
   async ({ name, role, text, expect, row, column, nth, ...at }) => {
     const out = await lib.layer.onTop(await scopeOf(need(), at), { name, role, text, row, column, nth });
-    return expect ? checks.expectReading(out, expect) : out;
+    return atDensity(out, expect && ((read) => checks.expectReading(read, expect)));
   });
 
 tool('sf_hover', 'Put the mouse over an element aimed as sf_click aims (role and name, or exact text, narrowed by row and column, in a component, the newest modal or the page) or by selector, so a tooltip opens or a hover style applies; focus: true also focuses it as the keyboard would (a focus ring, a tooltip that opens on focus) and throws NOT_FOCUSABLE when it cannot take focus. Read what changed with sf_wait (a tooltip text on the page) or sf_measure; a tooltip mounts outside the page main area that sf_page_snapshot reads. Holds until another tool moves the mouse or the focus; focus left by an earlier click stays, and SLDS styles a focused button as hovered. at.hovered says when.',
@@ -1383,7 +1389,7 @@ const measureExpectZ = z.object({
 }).optional().describe(expectZ.description);
 const limitMeasure = (args) => { checks.checkExpect(args); if (args.expect?.to) lib.drag.check({ to: args.expect.to }); };
 
-tool('sf_measure', 'Layout readings in CSS px of the viewport, for one element by role and name or exact text (aimed as sf_on_top aims), every match of a CSS selector (through shadow roots; the first 50), or, with neither, the component or modal itself. Each element gives rect (x, y, width, height, right, bottom); visible, the share of its box that is inside the viewport and not cut off by an overflow ancestor (clippedBy), 0 when CSS hides it (visibility, content-visibility); drawnOpacity, 0 to 1, its own opacity times that of every ancestor, not of what it holds (fading: true while a fade still runs); overflow, x and y, above 0 when content is cut off or scrolls; and the styles named. textBox adds textLines, where the drawn text sits, a box for each line, with clipped: true where an ancestor cuts it sideways (an ellipsis); text more than 1 em from the rest of its line counts as a line of its own. An input\'s value is not text here.\nviewport, count, rendered (matches with a box) and inView (matches that show) give a sweep its denominator.\nWith expect, throws MEASURE_MISMATCH unless the value at expect.path (dotted keys into this result, e.g. elements.0.rect.height) is expect.value, or expect.relations hold to another element, expect.to.',
+tool('sf_measure', 'Layout readings in CSS px of the viewport, for one element by role and name or exact text (aimed as sf_on_top aims), every match of a CSS selector (through shadow roots; the first 50), or, with neither, the component or modal itself. Each element gives rect (x, y, width, height, right, bottom); visible, the share of its box that is inside the viewport and not cut off by an overflow ancestor (clippedBy), 0 when CSS hides it (visibility, content-visibility); drawnOpacity, 0 to 1, its own opacity times that of every ancestor, not of what it holds (fading: true while a fade still runs); overflow, x and y, above 0 when content is cut off or scrolls; and the styles named. textBox adds textLines, where the drawn text sits, a box for each line, with clipped: true where an ancestor cuts it sideways (an ellipsis); text more than 1 em from the rest of its line counts as a line of its own. An input\'s value is not text here.\nviewport, count, rendered (matches with a box) and inView (matches that show) give a sweep its denominator. density is the display density the page was drawn at, Comfy or Compact, or null when the page does not say.\nWith expect, throws MEASURE_MISMATCH unless the value at expect.path (dotted keys into this result, e.g. elements.0.rect.height) is expect.value, or expect.relations hold to another element, expect.to.',
   {
     expect: measureExpectZ,
     name: z.string().optional(), role: z.string().optional(), text: z.string().optional(),
@@ -1400,10 +1406,10 @@ tool('sf_measure', 'Layout readings in CSS px of the viewport, for one element b
     const scope = await scopeOf(need(), at);
     if (expect?.relations) {
       const { toScope, target, placed } = await otherEnd(scope, at.recordId, expect.to, { enter: false }); // measure opens the frame, for rects in page px
-      return checks.expectRelations(await lib.layer.relate(scope, own, toScope, { ...target, frame: placed ? expect.to.frame : frame }), expect);
+      return atDensity(await lib.layer.relate(scope, own, toScope, { ...target, frame: placed ? expect.to.frame : frame }), (read) => checks.expectRelations(read, expect));
     }
     const out = await lib.layer.measure(scope, own);
-    return expect ? checks.expectReading(out, expect) : out;
+    return atDensity(out, expect && ((read) => checks.expectReading(read, expect)));
   });
 
 tool('sf_toasts', 'The toasts raised since the last action (sf_click, sf_drag, sf_save, sf_press, sf_upload_file, sf_launch_action), edit (sf_fill, sf_set_fields, sf_edit_inline) or page open (sf_open_record, sf_open_tab, sf_open_list, sf_open_related_list, sf_search, sf_go, sf_create_record, sf_edit_record, and sf_form_model or sf_assert_field when they open the record) (type, title, message), even ones already gone or raised before a page load; a toast during a look (sf_api, sf_page_snapshot, sf_measure...) joins that window, and one from before the action, edit or page open never does. Waits up to 5 s for the first.', {},

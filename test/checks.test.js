@@ -504,6 +504,17 @@ test('a check has the user from before its call and the page size from after it'
   assert.deepEqual([led.checks[0].user, led.checks[0].viewport], ['before', { width: 2 }]);
 });
 
+test('the record of a layout check names the density it ran at, pass or fail, and it is no part of the key', () => {
+  const rect = { x: 0, y: 0, width: 9, height: 9, right: 9, bottom: 9 };
+  const out = (density) => ({ count: 1, elements: [{ rect }], to: { rect }, density });
+  for (const expect of [{ path: 'count', value: 1 }, { relations: ['alignedTop'], to: { name: 'B' } }]) {
+    const record = (density, code) => checks.map('sf_measure', { name: 'A', expect }, code ? undefined : out(density), code && Object.assign(new Error('x'), { code, evidence: { actual: 2, density } }));
+    const [failed, passed, unsaid] = [record('Comfy', 'MEASURE_MISMATCH'), record('Compact'), record(null)];
+    assert.deepEqual([failed.density, failed.pass, passed.density, passed.pass, unsaid.density], ['Comfy', false, 'Compact', true, null], JSON.stringify(expect));
+    assert.equal(checks.latest([failed, passed]).length, 1, 'one check at both densities');
+  }
+});
+
 test('expectReading passes within the tolerance and throws MEASURE_MISMATCH outside it, for a number, a boolean and a missing path', () => {
   const out = { onTop: true, elements: [{ rect: { y: -94 } }] };
   assert.equal(checks.expectReading(out, { path: 'elements.0.rect.y', value: -90, tolerance: 4 }), out);
