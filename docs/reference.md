@@ -278,7 +278,7 @@ Thus a date or a random value that a script of the file draws stays the same in 
 These parameters tell the tool what to compare:
 
 - `root`: a CSS selector of the one part of the file that is the screen, when the file also holds notes. When a `<dialog>` is open, the tool reads only the
-  dialog on top. For a dialog that the file draws with a different element, give its selector as `root`.
+  dialog on top, which is the one that opened last. A `compare` takes the same one on the page, also with `inModal`. For a dialog that the file draws with a different element, give its selector as `root`.
 - `press`: the names of the buttons to click in the prototype first, for a state behind a click. `text`: a text to wait for after that.
 - `ignore`: the elements that are not the design, such as sample data, by `ids` or by a `selector` of the prototype. Each one must have a `reason`.
 - `only`: the `ids` to compare now, when the page shows the other elements in a different state.

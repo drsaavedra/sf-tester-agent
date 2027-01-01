@@ -155,13 +155,26 @@ test('a state behind a press, no org', { timeout: 90_000 }, async (t) => {
 });
 
 test('with two dialogs open the one opened last is read, wherever the file holds it, no org', { timeout: 30_000 }, async (t) => {
-  const { read } = await reader(t);
+  const { browser, read } = await reader(t);
   const html = `<button onclick="edit.showModal()">Edit</button><dialog id="confirm"><p>Delete it?</p><button>Yes</button></dialog><dialog id="edit"><button onclick="document.querySelector('#confirm').showModal()">Delete</button></dialog>`;
   assert.deepEqual(ids(await read(html, { press: ['Edit'] })), ['button:Delete'], 'control: one dialog');
   assert.deepEqual(ids(await read(html, { press: ['Edit', 'Delete'] })), ['text:Delete it?', 'button:Yes']);
   await assert.rejects(read(html, { press: ['Edit', 'Delete'], root: '#edit' }), { code: 'NOT_FOUND' });
   const inner = '<button onclick="a.showModal()">Edit</button><dialog id="a"><button onclick="b.showModal()">Delete</button><dialog id="b"><button>Yes</button></dialog></dialog>';
   assert.deepEqual(ids(await read(inner, { press: ['Edit', 'Delete'] })), ['button:Yes'], 'one inside the other');
+
+  // The page with the same two: a compare of each scope takes the same dialog as the read.
+  const page = await browser.newPage();
+  const { elements } = await read('<p>Delete it?</p><button>Yes</button>');
+  const on = async (scope) => prototype.compare(scope, elements).then((r) => r.passed.length, (e) => e.code);
+  const find = () => lib.modal.find({ page }, { inModal: true });
+  await page.setContent(html.replace('<p>', '<x-ask><p>').replace('Yes</button>', 'Yes</button></x-ask>'));
+  await page.getByRole('button', { name: 'Edit' }).click();
+  assert.equal(await (await find()).getAttribute('id'), 'edit', 'control: the one that is open');
+  await page.getByRole('button', { name: 'Delete' }).click();
+  assert.deepEqual([await on(await find()), await on(page.locator('x-ask')), await on(page.locator('body')), await on(page.locator('#edit'))], [2, 2, 'NOT_FOUND', 'NOT_FOUND'], 'the dialog and a component in it, not the page or the one below');
+  await page.setContent('<dialog id="out"><section role="dialog" aria-modal="true" id="in"><button>Yes</button></section></dialog><div role="dialog">Notes</div><script>document.querySelector("#out").showModal()</script>');
+  assert.equal(await (await find()).getAttribute('id'), 'in', 'the one that it holds, as before');
 });
 
 test('compare refuses what a modal of Lightning covers, and takes what is in it, no org', { timeout: 30_000 }, async (t) => {

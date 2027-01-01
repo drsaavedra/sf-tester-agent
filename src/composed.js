@@ -30,6 +30,8 @@ const SHARED = `
     for (let in_; hit?.shadowRoot && (in_ = hit.shadowRoot.elementFromPoint(x, y)) && in_ !== hit;) hit = in_;
     return hit;
   };
+  // The native modal on top, if one is open: opened last, wherever the page holds it, and its backdrop takes the mouse in the middle too.
+  const topModal = () => chain(hitAt(innerWidth / 2, innerHeight / 2)).find((n) => n.nodeType === 1 && n.matches(':modal')) ?? [...document.querySelectorAll(':modal')].at(-1);
   const labelOf = (d) => (d.getAttribute('aria-label')
     || (d.getAttribute('aria-labelledby') || '').split(' ').map((id) => id && d.getRootNode().querySelector('[id="' + id + '"]')?.textContent.trim()).filter(Boolean).join(' ')
     || d.querySelector('h1, h2')?.textContent.trim() || d.innerText).replace(/\\s+/g, ' ').trim().slice(0, 80);

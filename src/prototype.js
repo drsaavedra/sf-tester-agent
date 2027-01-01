@@ -87,8 +87,7 @@ const settle = (page) => page.evaluate(([quiet, limit]) => new Promise((ok) => {
 
 // Every node under root in the order the page holds them (all), and the elements that can have a role of their own (maybe). behind: root is under an open dialog.
 const collect = composed((root) => {
-  // Opened last is on top, wherever the file holds it: its backdrop takes the mouse in the middle too.
-  const modal = chain(hitAt(innerWidth / 2, innerHeight / 2)).find((n) => n.nodeType === 1 && n.matches(':modal')) ?? [...document.querySelectorAll(':modal')].at(-1);
+  const modal = topModal();
   if (modal && !chain(root).includes(modal)) { if (!chain(modal).includes(root)) return { behind: true, maybe: [] }; root = modal; }
   const [all, maybe] = [[], []];
   const walk = (n) => {

@@ -57,7 +57,7 @@ async function find(s, { timeout = 30_000, body = false, inModal = false } = {})
 // tech, that ancestor as an opening tag. A true modal (aria-modal) while one shows: an open utility panel or docked
 // composer is a dialog too, and may sit after it in the page. DOM order is not stacking order: a modal the page hid when
 // a newer one opened over it loses to that one (R7), and to a panel painted over it (the Quick Text panel, a duplicate
-// alert over a New form, measured), but not to a utility panel beside it (D8, F-fixtures-26).
+// alert over a New form, measured), but not to a utility panel beside it (D8, F-fixtures-26). A native modal goes before all that is outside it.
 const newest = composed((els, mark) => {
   // The middle of d lies in the box of form and, through shadow roots, takes the mouse there.
   const over = (d, form) => {
@@ -74,7 +74,9 @@ const newest = composed((els, mark) => {
     for (tree.currentNode = x[i]; tree.nextSibling();) if (tree.currentNode === y[i]) return -1;
     return 1;
   };
-  const all = els.sort(order).map((d) => ({ d, modal: d.getAttribute('aria-modal') === 'true', by: hiderOf(d) }));
+  const native = topModal();
+  const inside = els.filter((d) => native && chain(d).includes(native));
+  const all = (inside.length ? inside : els).sort(order).map((d) => ({ d, modal: d.getAttribute('aria-modal') === 'true', by: hiderOf(d) }));
   const form = all.findLast((x) => x.modal);
   const top = all.findLast((x) => x.modal && !x.by) || all.findLast((x) => !x.by && (!form || over(x.d, form.d))) || form || all.at(-1);
   if (!top) return null;
