@@ -1774,7 +1774,7 @@ Some codes have cases that their message in the table does not show:
   A component that has the open dialog in its own template is compared whole. When that dialog is a `<dialog>` that is open as a modal, the tool reads only the dialog.
 - `AMBIGUOUS` from `sf_prototype`: more than one element of the file matches `root`. `TIMEOUT`: the file did not load in 30 s, or a `press` or a `text` took more than 5 s.
   The start of the separate browser is in the 30 s, also when it must start again. A browser that gave no page, that quit, or that did not close the page of the file in 2 s, is closed, and the next call starts another one.
-  It is also the answer when the page does not give its elements in 30 s. Then nothing was compared, and the call is not a check.
+  `TIMEOUT` is also the answer when the page does not give its elements in 30 s. Then nothing was compared, and the call is not a check.
 - `NOT_FOUND` with `detached: true` from a `compare`: the page drew an element again during each read. The tool reads the page again for 30 s before it gives this
   answer. With `inModal`, it then reads the dialog that is open at that time. When the component or the dialog does not come back in 1 s, the answer comes at once. Nothing was compared: wait until the page is still, then compare again.
 - `AMBIGUOUS` for a component (`lwcApiName`): more than one copy shows. `copies` gives the text of each copy and the components that it is in. When the page
