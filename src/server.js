@@ -198,14 +198,17 @@ const captured = (name, run) => async (args, extra = {}) => {
   const steps = led?.kinds.size && led.steps;
   const user = led?.user;
   const gen = led?.gen; // a scenario end, or a start that drops the check, moves it while the call runs
-  let out;
+  let out, untold;
   // A step that acts on the page and fails may have moved it: the page left is not known until an entry.
   try { out = await run(args, extra); } catch (e) {
     const key = led && name === 'sf_wait' && args.timeoutMs !== 0 && ['TIMEOUT', 'TEXT_COVERED', 'NO_DIALOG'].includes(e.code) && waitKey(args); // 0 checks once: no wait
     if (key && !led.waits.has(key)) led.waits.set(key, began);
     if (led && name === 'sf_wait' && e.code === 'TEXT_LEFT') led.waits.set(leftKey(args), began);
-    if (led && arms(name, args)) Object.assign(led, { lastEntry: undefined, lost: true });
-    throw e;
+    if (name === 'sf_press' && e.code === checks.CANNOT_TELL) untold = e; // Tab reached the control, where the next key goes: still a step
+    else {
+      if (led && arms(name, args)) Object.assign(led, { lastEntry: undefined, lost: true });
+      throw e;
+    }
   }
   if (led && out?.[SECRET]) (led.boxes ??= new Set()).add(args.name); // in a scenario or not: sf_save_route reads it
   // The project a red's explain scans: the one this session's last verify read.
@@ -225,6 +228,7 @@ const captured = (name, run) => async (args, extra = {}) => {
   if (led && name === 'sf_go' && MOVES.includes(args.to)) Object.assign(led, { readings: [] }, back && !out.closed && { lastEntry: undefined, lost: true });
   if (recorded) {
     const own = stored(name, args);
+    if (untold) delete own.focusShows; // a replay could not tell it either
     const since = name === 'sf_wait' ? led.waits.get(waitKey(args)) : undefined;
     if (since !== undefined) { const ms = args.timeoutMs ?? lib.act.WAIT_MS; own.timeoutMs = Math.max(ms, Math.min(WAIT_MAX_MS, began - since + ms)); led.waits.delete(waitKey(args)); }
     // A wait for the first of several keeps the one condition that held, with its toast's type: "success or error" must not replay green on the error.
@@ -251,6 +255,7 @@ const captured = (name, run) => async (args, extra = {}) => {
     if (secret) own.value = `{{${secret}}}`;
     led.steps.push({ tool: name, args: own, ...(secret && { secret, box: own.name, typed: createHash('sha256').update(SALT).update(args.value).digest('hex') }), url: state.s?.page?.url?.(), ...(back && { needs: out.closed ?? out.url }), ...(idAt && { recordId, idAt }), ...(viewport && { viewport }), ...(led.copies.has(args) && { weak: true }), ...(doubt && { doubt }), ...(edited && { edited }), ...(refused && { refused }) });
   }
+  if (untold) throw untold;
   return out;
 };
 // A route that fails leaves none of its successful prefix in the scenario's steps: the retry is what the route holds.

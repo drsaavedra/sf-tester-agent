@@ -1509,6 +1509,15 @@ test('a press of Tab to a control is a check, saved with the page size it ran at
   assert.deepEqual([unsaid.body.weak, unsaid.body.route, unsaid.body.checks.map((c) => [c.pass, c.weak])], [true, { saved: false, reason: 'NO_CHECK' }, [[null, true]]], JSON.stringify(unsaid.body));
 });
 
+test('a press of Tab whose focus cannot be told stays in the route, without the check, for the key after it', { timeout: 30_000 }, async (t) => {
+  const { call, saved } = await serve(t);
+  const args = { key: 'Tab', to: { name: 'Ticking' } };
+  const end = await run(call, 'Opens by Enter', 'PASS', [open, ['sf_press', { ...args, focusShows: true }], ['sf_api', check]]);
+  assert.deepEqual([end.body.verdict, end.body.weak, end.body.route?.saved], ['PASS', undefined, true], JSON.stringify(end.body));
+  assert.deepEqual(saved().at(-1).route.filter((x) => x.tool === 'sf_press').map((x) => x.args), [args]);
+  assert.equal((await call('sf_press', { ...args, focusShows: true })).body.code, 'CANNOT_TELL', 'control: the call itself still throws');
+});
+
 test('a press that no Tab can hold, or whose to names no control, is refused, in a route before its first step', { timeout: 30_000 }, async (t) => {
   const { call } = await serve(t);
   for (const args of [{ key: 'Enter', to: { name: 'Save' } }, { key: 'Tab', focusShows: true }, { key: 'Tab', to: { role: 'button' } }, { key: 'Tab', to: { name: 'Save', selector: 'button' } }]) {

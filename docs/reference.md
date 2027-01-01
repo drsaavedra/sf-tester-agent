@@ -1681,6 +1681,7 @@ Some codes have cases that their message in the table does not show:
   `stops` gives the last controls that had the focus. In a tab set or a radio group, Tab reaches only one item, and the arrow keys reach the others. Thus give the selected tab as `to`, and then press the arrow keys.
 - `CANNOT_TELL` from `sf_measure` or `sf_press`: the tool could not measure the contrast, or could not tell if the focus shows. It is not a pass and not a fail: report it as not measured. Its check record has
   `pass: null` and `weak: true`. It does not remove an earlier FAIL. A saved route that gets it stops there and fails.
+  After a `CANNOT_TELL` from `sf_press`, the focus is on the control. Thus the saved route of a PASS keeps that press, without `focusShows`, and the next key goes to the same control.
 - `TARGET_MOVED` from `sf_measure` with `relations`: one of the two elements continued to move for 5 s, thus the tool did not read the two boxes together.
   Wait until it stops, then measure again.
 - `AMBIGUOUS` for a component (`lwcApiName`): more than one copy shows. `copies` gives the text of each copy and the components that it is in. When the page
