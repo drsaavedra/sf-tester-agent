@@ -396,7 +396,8 @@ keep such a check in a check file.
   name it, and a failing one of those tests is an ERROR row of its own (`carried test failed:`), which fails the verify
   run. A permission set file goes into the validate only when the persona of a selected `grants` object or field
   check names that set. A group that the persona names goes in with its own file and its member sets, and the test
-  recalculates the group (`Test.calculatePermissionSetGroup`). Other changed sets stay out, because a set can refer to
+  recalculates the group (`Test.calculatePermissionSetGroup`). The test assigns a session-based group as a group too,
+  not as the group's own set. Other changed sets stay out, because a set can refer to
   a tab, an app or an object that the validate does not carry. If a carried set or group fails the validate, verify
   runs the validate one more time without the carried files. The other checks keep the second result, and each
   `grants` row of that persona is an ERROR that names the set and the deploy error. A persona whose own sets did not
@@ -442,7 +443,8 @@ keep such a check in a check file.
   `System.runAs` ignores class access. A permission set file on the branch decides for itself (its `<classAccesses>`
   block), else the org's `SetupEntityAccess` for the profile, the named sets and a group's component sets, less what the
   group's muting set mutes, one permission at a time. A group whose file and sets are not on the branch is read
-  through the group's own set (`Type` `Group`), which holds the grants less the muting. Name the `class`, or leave it out and the classes are the ones the covered LWC bundles import
+  through the group's own set, which holds the grants less the muting. The `Type` of that set is `Group`, or `Session`
+  for a session-based group. Name the `class`, or leave it out and the classes are the ones the covered LWC bundles import
   with `@salesforce/apex` or `@salesforce/apexContinuation`, in `.js` and `.ts` files; an LWC checks only its entry
   class. The result names the class's API version, as from 67.0 Apex runs in user mode by default. Author Apex on the
   profile or a set reaches every class, as Salesforce Help says; Modify All Data and View All Data are not modelled, as
@@ -469,11 +471,19 @@ keep such a check in a check file.
   flow stops still has the grant. An object or field PASS ends with `not checked:` and the items that `runAs` cannot
   see: a save, Apex class access, the page layer, record sharing, and the role and groups of a real user. To check what
   a save does, write a `record`, `apex` or `flow` check. A FAIL has no such list.
-  A test has no session, so `runAs` cannot activate a session-based set. When the persona names a session-based set
-  and `runAs` says "no" to an expected yes, the line is NEEDS BROWSER and names the set. An expected no stays as it is.
+  A test has no session, so `runAs` cannot activate a session-based set or group. When the persona names one that gives
+  the grant, and `runAs` says "no" to an expected yes, the line is NEEDS BROWSER and names it. An expected no stays as it is.
   A permission check gives NEEDS BROWSER for an expected yes that only a session-based set or group gives. In the two
-  cases, the grant holds only in a session that activates the set. `sf_login_as` runs no login flow, so its session
-  can be without the set: a "no" there is not a FAIL. An unexpected yes from such a source stays a FAIL.
+  cases, the grant holds only in a session that activates the set or group. `sf_login_as` runs no login flow, so its
+  session can be without it: a "no" there is not a FAIL. An unexpected yes from such a source stays a FAIL.
+  Each PASS and FAIL of a `record`, `apex` or `flow` case is NEEDS BROWSER when the persona names a session-based set or
+  group. The test runs without the set or group, so its answer is not the answer of the persona. The line starts with
+  what the test got. The same check without the session-based name in the persona gives the PASS or FAIL. The run counts
+  the line as "needs browser" and exits 0.
+  For each check that runs under `runAs`, a set or group is session-based as its file says only when the validate
+  carries that file, else as the org says. When the org has no such set or group, the line is an ERROR.
+  A field name or value that a `record` or `flow` case cannot set, and a returned value that JSON cannot serialize, is
+  an ERROR (`SETUP:`) for each persona.
   The `controls` key is a `BAD_CHECK` (`controls is no longer read: runAs answers field access`).
   A `grants` check covers `fields`, `customPermissions` and the items that the persona holds: `permissionsets`,
   `permissionsetgroups`, `mutingpermissionsets` and `profiles`. A `fields` key must name the
@@ -501,7 +511,10 @@ keep such a check in a check file.
   the persona's profile and exactly its permission sets: the user `sf_preflight` names, an ERROR when that user does not
   match, or with no named user the persona's `userId` if the check gives one and it matches, else the first match by
   username. When no user matches, the
-  check is an ERROR that says so (`NO_PERSONA_USER`): sf-tester does not make the user. The answer includes object
+  check is an ERROR that says so (`NO_PERSONA_USER`): sf-tester does not make the user.
+  A session-based permission set or group counts in this match only when the persona names it. If the persona names it,
+  the user must hold it. If the user holds one that the persona does not name, the user still matches, because it gives
+  no access until a session activates it. An assignment that expired does not count. The answer includes object
   permissions: a persona with no read on the object cannot read the record, whatever the sharing model. The answer
   does not include restriction rules, because
   `UserRecordAccess` does not read them. The detail of each result says so.
@@ -510,12 +523,22 @@ keep such a check in a check file.
   (for read) or Modify All (for the other verbs), from the user's profile or sets, bypasses the rule, and the answer
   stays. A scoping rule only sets the default records of a list view and does not remove access: the detail names it
   and the answer stays. When the user cannot read the rules (Tooling 400 `INVALID_TYPE`), the detail says
-  `restriction rules not read: can apply`, and a true answer is NEEDS BROWSER. A false answer stays final.
-  For each NEEDS BROWSER line, first read `/ui-api/records/<id>?layoutTypes=Full&modes=View` with `sf_api` `as=user`.
-  A 403 is no access. Open the record page only when that read cannot answer.
+  `restriction rules not read: can apply`, and a true answer is NEEDS BROWSER. A restriction rule does not change a
+  false answer.
+  For a NEEDS BROWSER line about `read`, or when a restriction rule can remove `read` for this user, first read
+  `/ui-api/records/<id>?layoutTypes=Full&modes=View` with `sf_api` `as=user`. A 403 is no access, for each verb. When
+  the line names a session-based set or group, a 403 is not final: it is no access in that session only. A record in
+  the response answers `read` only. For the other verbs, open the record page as the user and look for its own
+  action: Edit, Delete, Change Owner (`transfer`) or Sharing (`share`). A page layout can leave out an action that the
+  user has, thus a missing action alone is not an answer.
   An expected true answer is also NEEDS BROWSER when the user holds a session-based permission set or group: it gives
-  access only in a session that activates it. `sf_login_as` runs no login flow, so its session can be without the set:
-  a "no" there is not a FAIL.
+  access only in a session that activates it. `sf_login_as` runs no login flow, so its session can be without the set
+  or group: a "no" there is not a FAIL.
+  When `UserRecordAccess` says "no" to an expected yes, the line is NEEDS BROWSER if the persona names a session-based
+  set or group that the user holds. The check does not read what the set or group grants. If the user also holds a
+  regular set or group with that name, the name is the regular one. If the persona names no session-based one, the line
+  is a FAIL. An expected no stays as it is. `sf_preflight` asks about the user, thus each session-based set or group
+  that the user holds counts.
   Sharing that an async job writes, for example a sharing rule recalculation, can be late. With `timeoutMs` (a maximum of
   120000), the check reads the answer again each 500 ms. When `expect` has only true values, the check stops at the first
   answer that agrees. When `expect` has a false value, the check reads until the time ends and the last answer decides,
@@ -805,7 +828,8 @@ keep such a check in a check file.
   pkg__Foo?`); name one to use it. A group that exists but holds no grant-giving set grants nothing. A muting set
   named directly is not found, and the error says it is a muting set. A group whose file and sets are not on the branch gives
   an answer only when its `Status` is `Updated`. With a different status, the group's own set is not recalculated, so
-  the check is an ERROR that names the status, for each kind that reads the group.
+  the check is an ERROR that names the status, for each kind that reads the group. The same rule applies to a
+  session-based group.
   Measured on a scratch org on 2026-12-01: in the group's own set, a muted object or field permission has no row, a
   muted user permission is a `false` column, and a permission that the muting set does not name stays. A muting set
   cannot take Read alone. An object row that mutes only Read does not deploy ("To mute Read, first mute Create, Edit,
@@ -1109,8 +1133,9 @@ what each set grants, and the user's Id, in
 `validity.persona` and at the end of the id (`combobox@record-tab~standard-platform-user~sfui-probe-read`). So you can
 save one route once for each persona. The replay logs in as an active user with that profile and exactly those
 permission sets: the saved user while that user still matches, as two users of one persona can see different records,
-else the alias's user, else the first match by username. So Login As must be on, unless the alias's user matches and
-is the one picked; with Login As off, the replay skips the saved user. A route run as another user than the saved one
+else the alias's user, else the first match by username. The saved persona does not include a session-based permission
+set or group, and a user who holds one still matches. A user who holds a saved name only as a session-based set or
+group does not match. An assignment that expired does not count. So Login As must be on, unless the alias's user matches and is the one picked; with Login As off, the replay skips the saved user. A route run as another user than the saved one
 says so (`ran as <user>, not the saved user <id>`) on its console line and in the `--junit` output. `replay --baseline`
 keeps the saved user. If no user matches, the route is an `ERROR` with `NO_PERSONA_USER`: the org has no test user for
 it, so the product did not run. When the alias's user cannot open the app saved with the route (`APP_UNAVAILABLE`), the replay starts

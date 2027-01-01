@@ -38,9 +38,13 @@ const gitOf = (changed, head = []) => (args) => {
 const D = 'force-app/main/default/';
 // The default sf answers like a CLI with no job: every record case is an ERROR.
 const NOJOB = async () => JSON.stringify({ status: 1, name: 'NoJob', message: 'no validate' });
+// With no api of the test's own, the org holds each set the persona names as a regular one; any other read is the real one.
+const API = require('../src/api');
+const REGULAR = { records: [{ Id: '0PSnamed', Type: 'Regular', HasActivationRequired: false, PermissionSetGroup: null }] };
+const REGULAR_SETS = { ...API, call: async (s, p, ...a) => (/FROM PermissionSet WHERE Name/.test(decodeURIComponent(p)) ? REGULAR : API.call(s, p, ...a)) };
 async function run(argv, more = {}) {
   const out = [];
-  const code = await cli.main(argv, { log: (l) => out.push(l), warn: (l) => out.push(l), connect: async () => ({ production: false, orgApiVersion: '68.0' }), sf: NOJOB, ...more });
+  const code = await cli.main(argv, { log: (l) => out.push(l), warn: (l) => out.push(l), connect: async () => ({ production: false, orgApiVersion: '68.0' }), sf: NOJOB, api: REGULAR_SETS, ...more });
   return { code, out };
 }
 
@@ -352,6 +356,7 @@ test('a project with no namespace on a namespaced org drops its own test class, 
   const ran = async (prefix) => {
     const { file } = project(t, [rec('count-rule', [RULE])]);
     const api = { PINNED_VERSION: '60.0', call: async (s, p) => {
+      if (/FROM PermissionSet WHERE Name/.test(decodeURIComponent(p))) return REGULAR;
       if (!decodeURIComponent(p).includes('NamespacePrefix')) return { records: [{ IsSandbox: true }] };
       if (prefix instanceof Error) throw prefix;
       return { records: [{ NamespacePrefix: prefix }] };
@@ -492,8 +497,8 @@ test('a permission set name is a set first, else a group, else a named failure; 
   assert.ok(apex.includes("String projNs = null;"));
   assert.ok(apex.includes("String nsFilter = ns != null ? ' AND NamespacePrefix = :ns' : projNs == null ? ' AND NamespacePrefix = null' : ' AND (NamespacePrefix = null OR NamespacePrefix = :projNs)';"));
   assert.ok(verify.generate([rec('g', [F_K])], "o'ns").apex.includes("String projNs = 'o\\'ns';"), 'the project namespace is passed in, escaped');
-  // A group's own set has the group's name and Type Group: the set lookup skips it, so the group assigns by PermissionSetGroupId.
-  assert.ok(apex.includes("'SELECT Id FROM PermissionSet WHERE Name = :nm' + nsFilter + ' AND IsOwnedByProfile = false AND Type != \\'Group\\' ORDER BY NamespacePrefix NULLS FIRST LIMIT 1'"));
+  // A group's own set has the group's name, and Type Group or, session-based, Session: the set lookup skips both by PermissionSetGroupId.
+  assert.ok(apex.includes("'SELECT Id FROM PermissionSet WHERE Name = :nm' + nsFilter + ' AND IsOwnedByProfile = false AND PermissionSetGroupId = null ORDER BY NamespacePrefix NULLS FIRST LIMIT 1'"));
   assert.ok(apex.includes("'SELECT Id FROM PermissionSetGroup WHERE DeveloperName = :nm' + nsFilter + ' ORDER BY NamespacePrefix NULLS FIRST LIMIT 1'"));
   assert.doesNotMatch(apex, /NamespacePrefix = :ns AND/);
   assert.match(apex, /PermissionSetGroupId = groups\[0\]\.Id/);
@@ -767,8 +772,8 @@ function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size
   const call = async (s, p) => {
     const q = decodeURIComponent(p.split('q=')[1] || '');
     asked.push(p.startsWith('/sobjects') ? p : q);
-    // sessionReads: the session-based sets assigned to the user that grant read on the object.
-    if (/FROM ObjectPermissions .*HasActivationRequired = true\)$/.test(q)) return { records: sessionReads.map((Name) => ({ Parent: { Name, NamespacePrefix: null } })) };
+    // sessionReads: the sets assigned to the user that grant read on the object, as Parent rows, or by name for a session-based one.
+    if (/^SELECT Parent\.Type.* FROM ObjectPermissions .*AND IsActive = true\)$/.test(q)) return { records: sessionReads.map((n) => ({ Parent: n.Name ? n : { Name: n, NamespacePrefix: null, Type: 'Session', HasActivationRequired: true, PermissionSetGroup: null } })) };
     // recordAccess: matched records of SfUiPrivate__c; users as [Id, set names] of the profile; access the UserRecordAccess rows in turn, the last kept.
     if (/FROM UserRecordAccess/.test(q)) return { records: access.length > 1 ? [access.shift()] : access };
     // rules: the active RestrictionRule rows (Tooling), or 'fail' for a refused read; bypass: the user's own columns
@@ -776,9 +781,13 @@ function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size
     if (/FROM RestrictionRule/.test(q)) { if (rules === 'fail') throw new (require('../src/errors').SfUiError)('API_ERROR', "sObject type 'RestrictionRule' is not supported.", { status: 400, errorCode: 'INVALID_TYPE' }); return { records: rules }; }
     if (/FROM PermissionSet WHERE Id IN \(SELECT PermissionSetId FROM PermissionSetAssignment WHERE AssigneeId/.test(q)) return { records: [{ PermissionsViewAllData: bypass.includes('ViewAllData'), PermissionsModifyAllData: bypass.includes('ModifyAllData') }] };
     if (/FROM ObjectPermissions WHERE SobjectType = .* AssigneeId/.test(q)) return { records: bypass.some((b) => /AllRecords/.test(b)) ? [{ PermissionsViewAllRecords: bypass.includes('ViewAllRecords'), PermissionsModifyAllRecords: bypass.includes('ModifyAllRecords') }] : [] };
-    // sessions: the session-based set names the recordAccess user holds (HasActivationRequired true).
-    if (/FROM PermissionSetAssignment WHERE AssigneeId = .* PermissionSet.HasActivationRequired = true$/.test(q)) return { records: sessions.map((Name) => ({ PermissionSet: { Name, NamespacePrefix: null } })) };
-    if (/FROM PermissionSetAssignment/.test(q)) return { records: users.flatMap(([AssigneeId, sets]) => sets.map((Name) => ({ AssigneeId, PermissionSet: { Name, NamespacePrefix: null }, PermissionSetGroup: null }))) };
+    // sessions: the session-based sets 005A holds, by name, or as [group, its own set's name]; rows as measured, both Type Session.
+    if (/FROM PermissionSetAssignment/.test(q)) {
+      const row = (AssigneeId, Name, on, group) => ({ AssigneeId, PermissionSet: { Name, NamespacePrefix: null, Type: on ? 'Session' : 'Regular', HasActivationRequired: on }, PermissionSetGroup: group ? { DeveloperName: group, NamespacePrefix: null } : null });
+      const all = [...users.flatMap(([id, sets]) => sets.map((n) => row(id, n, false))), ...sessions.map((n) => (Array.isArray(n) ? row('005A', n[1], true, n[0]) : row('005A', n, true)))];
+      const id = q.match(/WHERE AssigneeId = '(\w+)'/)?.[1];
+      return { records: all.filter((r) => (!id || r.AssigneeId === id) && !(q.includes("Type != 'Session'") && r.PermissionSet.Type === 'Session')) };
+    }
     if (/FROM User WHERE Id/.test(q)) return { records: [{ Username: `user-${q.match(/Id = '(\w+)'/)[1]}@x` }] };
     if (/FROM User WHERE IsActive/.test(q)) return { records: users.map(([Id]) => ({ Id })) };
     // models: the InternalSharingModel and ExternalSharingModel of entity, the one QualifiedApiName with a row.
@@ -787,7 +796,7 @@ function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size
     // holders: the persona's own sets (Parent rows) an unexpected grant's lookup finds, whatever it asks.
     if (/^SELECT Parent\.Name, Parent\.NamespacePrefix, Parent\.IsOwnedByProfile/.test(q)) { if (holders === 'fail') throw new Error('lookup down'); return { records: holders.map((Parent) => ({ Parent })) }; }
     // grantors: the set names a fail's granted-by lookup finds, whatever it asks.
-    if (/IsOwnedByProfile = false AND (Parent\.)?Type != 'Group'/.test(q)) { if (grantors === 'fail') throw new Error('lookup down'); return { records: grantors.map((Name) => (/^SELECT Parent\./.test(q) ? { Parent: { Name, NamespacePrefix: null } } : { Name, NamespacePrefix: null })) }; }
+    if (/IsOwnedByProfile = false AND (Parent\.)?PermissionSetGroupId = null/.test(q)) { if (grantors === 'fail') throw new Error('lookup down'); return { records: grantors.map((Name) => (/^SELECT Parent\./.test(q) ? { Parent: { Name, NamespacePrefix: null } } : { Name, NamespacePrefix: null })) }; }
     // flowAccess: flowDef the flow's DurableId (null for none); runFlow and manageFlow the set ids that hold Run Flows and Manage Flow.
     // activeVersion the flow's ActiveVersionId; flowMeta that version's Tooling Metadata (null for no row).
     if (/FROM FlowDefinitionView/.test(q)) return { records: flowDef ? [{ DurableId: flowDef, ActiveVersionId: activeVersion }] : [] };
@@ -825,9 +834,9 @@ function org({ layout = 'SF UI Typed Layout', rows, md, describe = { name: 'Size
     if (/FROM PermissionSetGroupComponent/.test(q) && /PermissionSet\.Name/.test(q)) return { records: members.flatMap(([g, n], i) => (!q.includes(`'${g}'`) ? [] : [{ PermissionSetGroup: { DeveloperName: g, NamespacePrefix: null }, PermissionSetId: n ? `0PSm${i}` : `0QMm${i}`, PermissionSet: n && { Name: n, NamespacePrefix: null } }])) };
     // allData: the profile's set holds 'view' (View All Data) or 'modify' (Modify All Data).
     if (/FROM PermissionSet WHERE Profile.Name/.test(q)) return { records: noProfile ? [] : [{ Id: '0PSprofile', PermissionsViewAllData: allData === 'view', PermissionsModifyAllData: allData === 'modify' }] };
-    // groupSet: the name is a group, found as its own set of Type Group; groupStatus is the group's recalculation Status.
-    // sessionSets: the set names that need session activation (a session group's own set is Type Session, measured).
-    if (/FROM PermissionSet WHERE Name/.test(q)) return { records: setFound ? [{ Id: '0PSnamed', Type: groupSet ? 'Group' : 'Regular', HasActivationRequired: sessionSets.some((n) => q.includes(`Name = '${n}'`)), PermissionSetGroup: groupSet ? { Status: groupStatus } : null }] : [] };
+    // groupSet: the name is a group, found as its own set, which holds its PermissionSetGroup; groupStatus is the group's recalculation Status.
+    // sessionSets: the set names that need session activation (Type Session for a set and for a group's own set, measured).
+    if (/FROM PermissionSet WHERE Name/.test(q)) return { records: setFound ? [{ Id: '0PSnamed', Type: sessionSets.some((n) => q.includes(`Name = '${n}'`)) ? 'Session' : groupSet ? 'Group' : 'Regular', HasActivationRequired: sessionSets.some((n) => q.includes(`Name = '${n}'`)), PermissionSetGroup: groupSet ? { Status: groupStatus } : null }] : [] };
     // The org has no Metadata column on Tooling CustomObject (400 at v60, sfui-pool-3); a page assignment is read by readMetadata (soap below).
     if (/SELECT Metadata FROM CustomObject/.test(q)) throw Object.assign(new Error("No such column 'Metadata' on entity 'CustomObject'"), { evidence: { status: 400 } });
     if (/FROM CustomObject/.test(q)) return { records: noObject ? [] : [{ Id: '01I9H000000abcd' }] };
@@ -1292,7 +1301,7 @@ test('a persona that names a muting set is an ERROR that says so, from the gener
   assert.ok(r.out.some((l) => /^ERROR probe-count-rule .*not found: SfUi_Probe_Mute; it is a muting set, name its group/.test(l)), r.out.join('\n'));
 });
 
-// A group's own set (Type Group) carries the group's name; the setup assigns the group itself, by PermissionSetGroupId.
+// A group's own set carries the group's name; the setup assigns the group itself, by PermissionSetGroupId.
 // Not a red proof: assigning the group's own set also passed here (sfui-pool-1, 2026-12-01); the generated-text test is.
 test('a persona that names a group runs a record check as a member of the group', live, async (t) => {
   const dir = fixtureCopy(t, 'verify-group-persona-');
@@ -1893,7 +1902,7 @@ test('an unprefixed name filters on a null prefix, or null or the project namesp
   const o = org({ md: ORG_MD('Required'), describe: { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false } });
   await go(p, o);
   const has = (re) => o.asked.some((q) => re.test(q));
-  assert.ok(has(/FROM PermissionSet WHERE Name = 'SfUi_Probe' AND NamespacePrefix = null AND IsOwnedByProfile = false ORDER BY NamespacePrefix NULLS FIRST LIMIT 1/), o.asked.join('\n'));
+  assert.ok(has(/FROM PermissionSet WHERE Name = 'SfUi_Probe' AND NamespacePrefix = null AND IsOwnedByProfile = false ORDER BY PermissionSetGroup.DeveloperName NULLS FIRST, NamespacePrefix NULLS FIRST LIMIT 1/), o.asked.join('\n'));
   assert.ok(has(/FROM PermissionSet WHERE Name = 'Grp' AND NamespacePrefix = 'pk' AND IsOwnedByProfile/));
   assert.ok(has(/FROM RecordType WHERE SobjectType = 'SfUiTyped__c'$/), o.asked.join('\n'));
   const plain = org({ groupSet: true });
@@ -2476,6 +2485,96 @@ test('a runAs no on an expected grants yes is NEEDS BROWSER naming the session-b
   assert.ok(gr.out.includes('ERROR g1 read SfUiProbe__c Standard Platform User + SfUi_Probe cannot read SfUiProbe__c; whether a session-based set grants it could not be read: API_ERROR: down (requirement: req g1)'), gr.out.join('\n'));
 });
 
+test('each PASS and FAIL of a record, apex or flow case is NEEDS BROWSER for a persona with a session-based set, and starts with what the test got', { timeout: 30_000 }, async (t) => {
+  const persona = { profile: 'Standard Platform User', permissionSets: ['SfUi_Probe'] };
+  const flow = { id: 'f', kind: 'flow', requirement: 'req f', covers: ['flows/F'], persona, flow: 'F', cases: [{ name: 'greets', expect: { returns: { out: 'hi' } } }, { name: 'stops', expect: { throws: 'no' } }] };
+  const p = project(t, [rec('r', [RULE]), apex('a'), flow]);
+  put(p, 'flows/F.flow-meta.xml', '<Flow><processType>AutoLaunchedFlow</processType><status>Active</status></Flow>');
+  // Each row as generate's asserts answer it: a message for a FAIL, null for a PASS. c0 the record, c1 the apex, c2 the flow check.
+  const go = async (o, rows) => {
+    const ok = Object.keys(rows).filter((m) => rows[m] === null);
+    const bad = Object.fromEntries(Object.entries(rows).filter(([, m]) => m !== null));
+    const r = await run(['verify', '--org', 'o', '--checks', p.file], { api: o.api, sf: async (args) => (args[2] === 'validate' ? OK_ENVELOPE : REPORT_OF(ok, bad)) });
+    return ['r rejects', 'r accepts', 'a returns pong', 'a a bad id throws', 'f greets', 'f stops'].map((n) => r.out.find((l) => l.replace(/^(NEEDS BROWSER|[A-Z]+) /, '').startsWith(`${n} `)) ?? assert.fail(`${n}: ${r.out.join('\n')}`));
+  };
+  const passes = { c0_0: null, c0_1: null, c1_0: null, c1_1: null, c2_0: null, c2_1: null };
+  const refused = { c0_0: 'expected the error "Count cannot be negative", got: "no access"', c0_1: 'expected a save, got: "no access"', c1_0: 'expected a return, but it threw System.NoAccessException: x', c1_1: 'expected an error containing Invalid id, got: x', c2_0: 'System.LimitException: x', c2_1: null };
+  const went = { ...passes, c0_0: 'expected a rejection, but it saved', c1_0: 'expected "pong null", got true', c1_1: 'expected a throw, but it returned a', c2_0: 'expected true, got null', c2_1: 'expected a throw, but it returned a' };
+  const status = (rows) => rows.map((l) => l.match(/^(NEEDS BROWSER|[A-Z]+) /)[1]);
+  const [N, P, F] = ['NEEDS BROWSER', 'PASS', 'FAIL'];
+  const sess = () => org({ sessionSets: ['SfUi_Probe'] });
+  const by = 'the test ran without the session-based SfUi_Probe, which it cannot activate, so this is not the persona\'s answer; sf_login_as runs no login flow, so ';
+  // The test ran without the set, so no answer is that persona's: each PASS too, whatever its case expects.
+  const passed = await go(sess(), passes);
+  assert.deepEqual(status(passed), [N, N, N, N, N, N], passed.join('\n'));
+  assert.ok(passed[0].startsWith(`NEEDS BROWSER r rejects the case went as expected; ${by}`) && passed[0].endsWith('(requirement: req r)'), passed[0]);
+  assert.match(passed[4], /^NEEDS BROWSER f greets the case went as expected; .*\(the flow ran with system access, not the persona's; /, 'a note of the row stays');
+  for (const rows of [refused, went]) {
+    const lines = await go(sess(), rows);
+    assert.deepEqual(status(lines), [N, N, N, N, N, N], lines.join('\n'));
+    ['r rejects', 'r accepts', 'a returns pong', 'a a bad id throws', 'f greets', 'f stops'].forEach((n, i) => assert.ok(lines[i].startsWith(`NEEDS BROWSER ${n} ${rows[['c0_0', 'c0_1', 'c1_0', 'c1_1', 'c2_0', 'c2_1'][i]] ?? 'the case went as expected'}; ${by}`), lines[i]));
+    assert.ok(lines[4].includes("(the flow ran with system access, not the persona's)"), lines[4]);
+  }
+  const { apex: src } = verify.generate([rec('r', [RULE]), apex('a')]);
+  // A value the record does not take fails before the act, so no session changes it: SETUP, an ERROR.
+  assert.match(src, /try \{\n( +rec\.put\(.*\);\n)+ +\} catch \(Exception e\) \{ System\.assert\(false, 'SETUP: ' \+ e\.getMessage\(\)\); \}/);
+  const fault = await go(sess(), { ...passes, c0_1: 'SETUP: Invalid field Nope__c for SfUiProbe__c' });
+  assert.match(fault[1], /^ERROR r accepts SETUP: Invalid field Nope__c/);
+  // Either column of the org's row says session-based.
+  for (const more of [{ Type: 'Session' }, { HasActivationRequired: true }]) {
+    const o = org();
+    const { call } = o.api;
+    o.api.call = async (x, q) => { const r = await call(x, q); return /FROM PermissionSet WHERE Name/.test(decodeURIComponent(q)) ? { records: r.records.map((y) => ({ ...y, ...more })) } : r; };
+    assert.deepEqual(status(await go(o, refused)), [N, N, N, N, N, N], JSON.stringify(more));
+  }
+  // Control: no session-based set, so each answer stays.
+  assert.deepEqual(status(await go(org(), went)), [F, P, F, F, F, F]);
+  assert.deepEqual(status(await go(org(), passes)), [P, P, P, P, P, P]);
+  assert.deepEqual(status(await go(org(), refused)), [F, F, F, F, F, P]);
+});
+
+test('session-based is what the test ran with: the branch file only when the validate carried it, else the org', { timeout: 30_000 }, async (t) => {
+  const NO = { c0_1: 'expected a save, got: "no access"' };
+  const go = async (rel, session, { inOrg, carry, fails }) => {
+    const p = project(t, [rec('r', [RULE]), ...(carry ? [grants('g', { read: true })] : [])]);
+    put(p, rel, `<X><hasActivationRequired>${session}</hasActivationRequired></X>`);
+    const failed = JSON.stringify({ status: 0, result: { status: 'Failed', details: { componentFailures: [{ componentType: 'PermissionSet', fullName: 'SfUi_Probe', problem: 'bad' }] } } });
+    const answers = [...(fails ? [OK_ENVELOPE, failed] : []), OK_ENVELOPE, REPORT_OF(['c0_0', 'c1_0'], NO)];
+    const r = await run(['verify', '--org', 'o', '--checks', p.file], { sf: async () => answers.shift(), api: org({ sessionSets: inOrg ? ['SfUi_Probe'] : [] }).api });
+    return r.out.find((l) => / r accepts /.test(l)).split(' r ')[0];
+  };
+  for (const rel of ['permissionsets/SfUi_Probe.permissionset-meta.xml', 'permissionsetgroups/SfUi_Probe.permissionsetgroup-meta.xml']) {
+    assert.equal(await go(rel, false, { inOrg: true }), 'NEEDS BROWSER', `${rel}: not carried, session-based in the org`);
+    assert.equal(await go(rel, true, { inOrg: false }), 'FAIL', `${rel}: not carried, regular in the org`);
+    assert.equal(await go(rel, false, { inOrg: true, carry: true }), 'FAIL', `${rel}: carried for a grants check, regular on the branch`);
+    assert.equal(await go(rel, true, { inOrg: false, carry: true }), 'NEEDS BROWSER', `${rel}: carried, session-based on the branch`);
+    assert.equal(await go(rel, true, { inOrg: false, carry: true, fails: true }), 'FAIL', `${rel}: dropped from the second validate, regular in the org`);
+  }
+  // Under since an unchanged file is not carried: record and grants both read the org's copy, as runAs did.
+  const persona = { profile: 'Standard Platform User', permissionSets: ['SfUi_Probe', 'Other'] };
+  const files = [`${D}${RULE}.validationRule-meta.xml`, `${D}permissionsets/Other.permissionset-meta.xml`];
+  const unchanged = async (session, o) => {
+    const p = project(t, [rec('r', [RULE], { persona }), grants('g', { read: true }, { persona, covers: ['permissionsets/Other'] })]);
+    touch(p.dir, files);
+    put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', `<PermissionSet><hasActivationRequired>${session}</hasActivationRequired><objectPermissions><allowRead>${session}</allowRead><object>SfUiProbe__c</object></objectPermissions></PermissionSet>`);
+    const r = await run(['verify', '--org', 'o', '--checks', p.file, '--since', 'main'], { git: gitOf(files), api: o.api, sf: async (args) => (args[2] === 'validate' ? OK_ENVELOPE : REPORT_OF(['c0_0'], { ...NO, c1_0: 'Standard Platform User + SfUi_Probe + Other cannot read SfUiProbe__c' })) });
+    return ['r accepts', 'g read'].map((n) => r.out.find((l) => l.includes(` ${n} `)).split(` ${n} `)[0]);
+  };
+  assert.deepEqual(await unchanged(true, org({ objectReadable: false })), ['FAIL', 'FAIL'], 'regular in the org');
+  assert.deepEqual(await unchanged(false, org({ sessionSets: ['SfUi_Probe'], grantIds: ['0PSnamed'] })), ['NEEDS BROWSER', 'NEEDS BROWSER'], 'session-based in the org, and it gives the grant there');
+  // A set dropped from the second validate because another one failed is the org's copy too.
+  const two = project(t, [grants('g', { read: true }), grants('bad', { read: true }, { persona: { ...persona, permissionSets: ['Broken'] } })]);
+  for (const n of ['SfUi_Probe', 'Broken']) put(two, `permissionsets/${n}.permissionset-meta.xml`, '<PermissionSet/>');
+  const failed = JSON.stringify({ status: 0, result: { status: 'Failed', details: { componentFailures: [{ componentType: 'PermissionSet', fullName: 'Broken', problem: 'bad' }] } } });
+  const answers = [OK_ENVELOPE, failed, OK_ENVELOPE, REPORT_OF([], { c0_0: 'Standard Platform User + SfUi_Probe cannot read SfUiProbe__c', c1_0: 'x' })];
+  const r = await run(['verify', '--org', 'o', '--checks', two.file], { sf: async () => answers.shift(), api: org({ sessionSets: ['SfUi_Probe'], grantIds: ['0PSnamed'] }).api });
+  assert.ok(r.out.some((l) => l.startsWith('NEEDS BROWSER g read SfUiProbe__c runAs cannot activate the session-based SfUi_Probe')), r.out.join('\n'));
+  // A lookup with no row is no "regular".
+  const p = project(t, [rec('r', [RULE])]);
+  const none = await run(['verify', '--org', 'o', '--checks', p.file], { api: org({ setFound: false }).api, sf: async (args) => (args[2] === 'validate' ? OK_ENVELOPE : REPORT_OF(['c0_0'], NO)) });
+  assert.ok(none.out.some((l) => l.startsWith('ERROR r accepts expected a save, got: "no access"; whether a set is session-based could not be read: the org has no permission set or group SfUi_Probe')), none.out.join('\n'));
+});
+
 test('a runAs no on Task, whose access no permission row decides, stays a FAIL for a persona with a session-based set', { timeout: 30_000 }, async (t) => {
   const { file } = project(t, [grants('t1', { read: true }, { object: 'Task' })]);
   const o = org({ sessionSets: ['SfUi_Probe'], grantIds: [], objectRows: false });
@@ -2555,6 +2654,12 @@ test('sf_preflight reads an object for its real user from UserEntityAccess: true
   const [sess] = await go(computedOrg(org({ grantors: ['Typed_One'], sessionReads: ['Sess_Read'] }), { uea: { '005U': [0, 1, 1, 1] } }));
   assert.equal(sess.status, 'handoff', JSON.stringify(sess));
   assert.match(sess.error, /^UserEntityAccess says 005U cannot read SfUiProbe__c, but it holds the session-based Sess_Read, which grants read only in a session that activates it; sf_login_as runs no login flow/, sess.error);
+  // Either column says session-based, a group has the group's name, and a regular set beside them is not named.
+  const held = [{ Name: 'X0P1', NamespacePrefix: null, Type: 'Session', HasActivationRequired: false, PermissionSetGroup: { DeveloperName: 'Night_Shift', NamespacePrefix: 'ns' } }, { Name: 'Plain', NamespacePrefix: null, Type: 'Regular', HasActivationRequired: false, PermissionSetGroup: null }];
+  const [named] = await go(computedOrg(org({ sessionReads: held }), { uea: { '005U': [0, 1, 1, 1] } }));
+  assert.match(named.error, /but it holds the session-based ns__Night_Shift, which grants read only/, named.error);
+  const [plain] = await go(computedOrg(org({ sessionReads: held.slice(1) }), { uea: { '005U': [0, 1, 1, 1] } }));
+  assert.equal(plain.status, 'fail', 'control: no session-based one');
   // A false row is no access; no row is no answer, never a FAIL.
   const [none] = await go(computedOrg(org(), { uea: {} }));
   assert.deepEqual([none.status, none.error], ['error', 'UserEntityAccess has no row for 005U on SfUiProbe__c, so it gives no answer']);
@@ -2652,7 +2757,7 @@ test('grants on a user permission: the branch set file decides, else the set col
 });
 
 // ---- a grants FAIL names the sets that would grant what the persona lacks ----
-const BY_ASK = /IsOwnedByProfile = false AND (Parent\.)?Type != 'Group'/;
+const BY_ASK = /IsOwnedByProfile = false AND (Parent\.)?PermissionSetGroupId = null/;
 test('grants on a permission FAIL names the sets that hold it: a branch set for a custom one, org sets by SetupEntityAccess or the set column', { timeout: 30_000 }, async (t) => {
   const p = project(t, [pgrants('g', 'SfUi_Gate_Perm', true)]);
   put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', SET_CP('SfUi_Gate_Perm', false));
@@ -2660,10 +2765,10 @@ test('grants on a permission FAIL names the sets that hold it: a branch set for 
   assert.match((await gog(p, porg())).out[0], /does not hold SfUi_Gate_Perm; granted by: SfUi_Gate_Full \(branch\) \(org; /);
   const c = porg({ grantors: ['Org_Gate'] });
   assert.match((await gog(project(t, [pgrants('g', 'SfUi_Gate_Perm', true)]), c)).out[0], /does not hold SfUi_Gate_Perm; granted by: Org_Gate \(org\) /);
-  assert.ok(c.asked.includes("SELECT Parent.Name, Parent.NamespacePrefix FROM SetupEntityAccess WHERE SetupEntityId IN (SELECT Id FROM CustomPermission WHERE DeveloperName = 'SfUi_Gate_Perm' AND NamespacePrefix = null) AND Parent.IsOwnedByProfile = false AND Parent.Type != 'Group' ORDER BY Parent.IsCustom DESC, Parent.Name LIMIT 5"), c.asked.join('\n'));
+  assert.ok(c.asked.includes("SELECT Parent.Name, Parent.NamespacePrefix FROM SetupEntityAccess WHERE SetupEntityId IN (SELECT Id FROM CustomPermission WHERE DeveloperName = 'SfUi_Gate_Perm' AND NamespacePrefix = null) AND Parent.IsOwnedByProfile = false AND Parent.PermissionSetGroupId = null ORDER BY Parent.IsCustom DESC, Parent.Name LIMIT 5"), c.asked.join('\n'));
   const u = porg({ grantors: ['Org_Setup'] });
   assert.match((await gog(project(t, [pgrants('g', 'ViewSetup', true)]), u)).out[0], /does not hold ViewSetup; granted by: Org_Setup \(org\) /);
-  assert.ok(u.asked.includes("SELECT Name, NamespacePrefix FROM PermissionSet WHERE PermissionsViewSetup = true AND IsOwnedByProfile = false AND Type != 'Group' ORDER BY IsCustom DESC, Name LIMIT 5"), u.asked.join('\n'));
+  assert.ok(u.asked.includes("SELECT Name, NamespacePrefix FROM PermissionSet WHERE PermissionsViewSetup = true AND IsOwnedByProfile = false AND PermissionSetGroupId = null ORDER BY IsCustom DESC, Name LIMIT 5"), u.asked.join('\n'));
 });
 
 test('grants on a permission neither the org nor the branch knows is an ERROR, even when it asks held false', { timeout: 30_000 }, async (t) => {
@@ -2732,6 +2837,54 @@ test('grants on a permission: a yes only an org session-based set gives is NEEDS
   // An unexpected yes from a session set stays a FAIL: "must not hold" never goes to the page.
   const not = await gog(project(t, [pgrants('g', 'ViewSetup', false)]), porg({ sessionSets: ['SfUi_Probe'], std: ['0PSnamed'] }));
   assert.match(not.out[0], /^FAIL g held ViewSetup .* holds ViewSetup, the requirement says not/, not.out.join('\n'));
+});
+
+test('a set the org calls session-based in either column is one, and a plain set goes before a group of its name', { timeout: 30_000 }, async (t) => {
+  const go = async (rows) => {
+    const o = porg({ std: ['0PSnamed'] });
+    const { call } = o.api;
+    // The org's rows for the name, in the order the query asks for.
+    const sorted = (by) => rows.toSorted((a, b) => by.reduce((d, f) => {
+      const [x, y] = [a, b].map((r) => f.split('.').reduce((v, k) => v?.[k], r) ?? ''); // '' first, as NULLS FIRST
+      return d || (x < y ? -1 : x > y ? 1 : 0);
+    }, 0));
+    o.api.call = async (x, q) => (/FROM PermissionSet WHERE Name = 'SfUi_Probe'/.test(decodeURIComponent(q)) ? { records: sorted(decodeURIComponent(q).match(/ORDER BY (.*) LIMIT 1/)[1].split(', ').map((f) => f.replace(' NULLS FIRST', ''))).slice(0, 1) } : call(x, q));
+    const p = project(t, [pgrants('g', 'ViewSetup', true)]);
+    fs.writeFileSync(path.join(p.dir, 'sfdx-project.json'), JSON.stringify({ namespace: 'ns', packageDirectories: [{ path: 'force-app' }], sourceApiVersion: '66.0' }));
+    return (await gog(p, o)).out[0];
+  };
+  const set = (more) => ({ Id: '0PSnamed', Type: 'Regular', HasActivationRequired: false, PermissionSetGroup: null, ...more });
+  assert.match(await go([set()]), /^PASS g /, 'control: a plain set');
+  for (const more of [{ Type: 'Session' }, { HasActivationRequired: true }]) assert.match(await go([set(more)]), new RegExp(`^NEEDS BROWSER g held ViewSetup ${SESSION_FLAG}`), JSON.stringify(more));
+  const twin = set({ Id: '0PSgroup', Type: 'Group', PermissionSetGroupId: '0PG1', PermissionSetGroup: { DeveloperName: 'SfUi_Probe', Status: 'Outdated' } });
+  assert.match(await go([twin, set()]), /^PASS g /, 'runAs assigns the plain set, so its grant answers');
+  // Two groups of the name, the project's own managed one with the lower id: the unprefixed one, as runAs takes it.
+  const group = (Id, NamespacePrefix, Status) => set({ Id, NamespacePrefix, Type: 'Group', PermissionSetGroupId: `0PG${Id}`, PermissionSetGroup: { DeveloperName: 'SfUi_Probe', Status } });
+  for (const more of [{ Type: 'Session' }, { HasActivationRequired: true }]) assert.match(await go([{ ...group('0PSnamed', null, 'Updated'), ...more }]), new RegExp(`^NEEDS BROWSER g held ViewSetup ${SESSION_FLAG}`), `a group, ${JSON.stringify(more)}`);
+  assert.match(await go([group('0PSa', 'ns', 'Outdated'), group('0PSnamed', null, 'Updated')]), /^PASS g /, 'never the lowest id');
+  assert.match(await go([group('0PSa', null, 'Updated'), set({ NamespacePrefix: 'ns' })]), /^PASS g /, 'a plain set goes first, prefixed or not');
+});
+
+test('a session group only the org holds is read as a group: no answer until it is recalculated, a branch member decides, and a yes stays session-tagged', { timeout: 30_000 }, async (t) => {
+  // Its own set is Type Session, so its PermissionSetGroup says it is a group.
+  const go = (held, more) => gog(project(t, [pgrants('g', 'ViewSetup', held)]), porg({ sessionSets: ['SfUi_Probe'], groupSet: true, std: ['0PSnamed'], ...more }));
+  for (const held of [true, false]) {
+    const stale = await go(held, { groupStatus: 'Outdated' });
+    assert.match(stale.out[0], /^ERROR g .*group SfUi_Probe has Status Outdated, not Updated/, stale.out.join('\n'));
+  }
+  const yes = await go(true);
+  assert.match(yes.out[0], new RegExp(`^NEEDS BROWSER g held ViewSetup ${SESSION_FLAG}: .* only in a session that activates SfUi_Probe;`), yes.out.join('\n'));
+  assert.match((await go(false)).out[0], /^FAIL g held ViewSetup .* holds ViewSetup, the requirement says not/);
+  // A member on the branch decides over the group's org set, and its grant holds only in the session.
+  const member = (enabled, std) => {
+    const p = project(t, [pgrants('g', 'ViewSetup', true, { persona: { profile: 'Standard Platform User', permissionSets: ['Grp'] } })]);
+    put(p, 'permissionsets/SfUi_Probe.permissionset-meta.xml', `<PermissionSet><userPermissions><enabled>${enabled}</enabled><name>ViewSetup</name></userPermissions></PermissionSet>`);
+    return gog(p, porg({ sessionSets: ['Grp'], groupSet: true, members: [['Grp', 'SfUi_Probe']], std }));
+  };
+  const filed = await member(true, []);
+  assert.match(filed.out[0], new RegExp(`^NEEDS BROWSER g held ViewSetup ${SESSION_FLAG}: .* only in a session that activates Grp;.*branch permission set SfUi_Probe in group Grp`), filed.out.join('\n'));
+  const dropped = await member(false, ['0PSnamed']);
+  assert.match(dropped.out[0], /^FAIL g held ViewSetup .* does not hold ViewSetup/, dropped.out.join('\n'));
 });
 
 test('grants on a permission asks who grants only for a FAIL where the persona lacks it, and a failed lookup leaves the FAIL a FAIL', { timeout: 30_000 }, async (t) => {
@@ -3071,8 +3224,8 @@ test('the apex generator emits act_c<i>, the runAs call, the try/catch and both 
   assert.match(src, /System\.runAs\(u\) \{\n            try \{ got = act_c1\(input\); \} catch \(Exception e\) \{ threw = e\.getTypeName\(\) \+ ': ' \+ e\.getMessage\(\); \}\n        \}/);
   assert.ok(src.includes("System.assert(threw == null, 'expected a return, but it threw ' + threw);"));
   assert.ok(src.includes('JSON.deserializeUntyped(\'{"say":"it\\\'s\\\\n\\\\"x\\\\""}\')'), 'expected JSON as an escaped string literal');
-  // A return JSON cannot serialize is a FAIL that says so, not a raw JSONException.
-  assert.ok(src.includes("Object have;\n        try { have = JSON.deserializeUntyped(JSON.serialize(got)); } catch (Exception ex) { System.assert(false, 'returned a value JSON cannot serialize: ' + ex.getMessage()); }"));
+  // A return JSON cannot serialize is the check's fault: SETUP, an ERROR for each persona, not a raw JSONException.
+  assert.ok(src.includes("Object have;\n        try { have = JSON.deserializeUntyped(JSON.serialize(got)); } catch (Exception ex) { System.assert(false, 'SETUP: returned a value JSON cannot serialize: ' + ex.getMessage()); }"));
   // The message is built only on failure, so an unserializable value cannot hide the verdict.
   assert.ok(src.includes("if (!same(have, want)) System.assert(false, 'expected ' + JSON.serialize(want) + ', got ' + JSON.serialize(have));"));
   // One by-value helper: numbers as Decimals, maps by key set, lists by index, the rest by equals.
@@ -3463,7 +3616,7 @@ test('recordAccess: a yes under an active restriction rule on the object is NEED
   await gora(p, o2);
   const bySets = o2.asked.filter((x) => /IN \(SELECT PermissionSetId FROM PermissionSetAssignment WHERE AssigneeId = '005A'/.test(x));
   assert.equal(bySets.length, 2, o2.asked.join('\n'));
-  assert.ok(bySets.every((x) => x.includes("AssigneeId = '005A' AND IsActive = true AND PermissionSet.HasActivationRequired = false)")), bySets.join('\n'));
+  assert.ok(bySets.every((x) => x.includes("AssigneeId = '005A' AND IsActive = true AND PermissionSet.Type != 'Session' AND PermissionSet.HasActivationRequired = false)")), bySets.join('\n'));
   const edit = project(t, [ra('ra', { read: true, edit: true })]);
   const viewOnly = await gora(edit, org({ access: [URA(true, true)], rules: [RRULE('SfUiPrivate__c')], bypass: ['ViewAllRecords'] }));
   assert.match(viewOnly.out[0], /^NEEDS BROWSER ra .* edit true in UserRecordAccess.*the user bypasses it for read \(View All\)/, 'View All does not bypass an edit');
@@ -3480,21 +3633,99 @@ test('recordAccess: a yes under an active restriction rule on the object is NEED
   assert.match(notWanted.out[0], /^NEEDS BROWSER ra .*read true in UserRecordAccess/);
 });
 
-test('recordAccess: a yes for a user who holds a session-based set or group is NEEDS BROWSER naming it; a no is unchanged and asks nothing', { timeout: 30_000 }, async (t) => {
+test('recordAccess: under a restriction rule the line names the UI API read for every verb, unless the user bypasses the rule for read', { timeout: 30_000 }, async (t) => {
+  for (const [verb, action] of Object.entries({ edit: 'Edit', delete: 'Delete', transfer: 'Change Owner', share: 'Sharing' })) {
+    const yes = { HasReadAccess: true, HasEditAccess: true, HasDeleteAccess: true, HasTransferAccess: true, HasAllAccess: true };
+    const r = await gora(project(t, [ra('ra', { [verb]: true })]), org({ access: [yes], rules: [RRULE('SfUiPrivate__c')] }));
+    assert.ok(r.out[0].includes(`as user-005A@x, read /ui-api/records/a0T000000000000?layoutTypes=Full&modes=View with sf_api as=user after sf_login_as, and open the page only if that read cannot answer (403: no access at all; a record it shows answers read only); for ${verb}, open the record page after sf_login_as and look for its own ${action} action, which a layout can leave out, so a missing one alone is no answer (`), r.out[0]);
+  }
+  // A user with View All sees the record whatever the rule, so that read settles nothing: the page's own action alone.
+  const view = await gora(project(t, [ra('ra', { edit: true })]), org({ access: [URA(true, true)], rules: [RRULE('SfUiPrivate__c')], bypass: ['ViewAllRecords'] }));
+  assert.match(view.out[0], /^NEEDS BROWSER ra .*ignores restriction rules: as user-005A@x, for edit, open the record page after sf_login_as and look for its own Edit action/, view.out.join('\n'));
+  // With a session-based source beside the rule, a 403 may be the missing session.
+  const both = await gora(project(t, [ra('ra', { edit: true })]), org({ access: [URA(true, true)], rules: [RRULE('SfUiPrivate__c')], sessions: ['SfUi_Sess'] }));
+  assert.match(both.out[0], /\(403: no access in that session; a record it shows answers read only\); for edit, .*; sf_login_as runs no login flow, so its session may not activate SfUi_Sess: a no read there is not a FAIL \(/, both.out.join('\n'));
+});
+
+test('recordAccess: a yes for a user who holds a session-based set or group is NEEDS BROWSER naming it; a no of one the persona does not name stays a FAIL', { timeout: 30_000 }, async (t) => {
   const p = project(t, [ra('ra', { read: true })]);
   const o = org({ access: [URA(true)], sessions: ['SfUi_Sess'] });
   const r = await gora(p, o);
   assert.equal(r.code, 0, r.out.join('\n'));
-  assert.equal(r.out[0], 'NEEDS BROWSER ra SfUiPrivate__c a0T000000000000 session-based source: valid only in the session that activates it: user-005A@x holds SfUi_Sess, so read true may need that session: as user-005A@x, read /ui-api/records/a0T000000000000?layoutTypes=Full&modes=View with sf_api as=user after sf_login_as, and open the page only if that read cannot answer (403: no access); sf_login_as runs no login flow, so its session may not activate SfUi_Sess: a no read there is not a FAIL (read from UserRecordAccess for user-005A@x; no active restriction or scoping rule on SfUiPrivate__c; session-based SfUi_Sess) (requirement: req ra)');
-  assert.ok(o.asked.includes("SELECT PermissionSet.Name, PermissionSet.NamespacePrefix FROM PermissionSetAssignment WHERE AssigneeId = '005A' AND IsActive = true AND PermissionSet.HasActivationRequired = true"), o.asked.join('\n'));
+  assert.equal(r.out[0], 'NEEDS BROWSER ra SfUiPrivate__c a0T000000000000 session-based source: valid only in the session that activates it: user-005A@x holds SfUi_Sess, so read true may need that session: as user-005A@x, read /ui-api/records/a0T000000000000?layoutTypes=Full&modes=View with sf_api as=user after sf_login_as, and open the page only if that read cannot answer (403: no access in that session); sf_login_as runs no login flow, so its session may not activate SfUi_Sess: a no read there is not a FAIL (read from UserRecordAccess for user-005A@x; no active restriction or scoping rule on SfUiPrivate__c; session-based SfUi_Sess) (requirement: req ra)');
+  assert.ok(o.asked.some((q) => q.includes("FROM PermissionSetAssignment WHERE AssigneeId = '005A' AND IsActive = true AND ")), o.asked.join('\n'));
   assert.match((await gora(p, org({ access: [URA(true)] }))).out[0], /^PASS ra /, 'control: no session-based source');
   const no = org({ access: [URA(false)], sessions: ['SfUi_Sess'] });
   assert.match((await gora(p, no)).out[0], /^FAIL ra .* read is false, the requirement says true/);
-  assert.ok(!no.asked.some((q) => /HasActivationRequired = true/.test(q)), 'no yes, no session read');
   // URA ignored a session set not activated (11f): a yes the requirement says should not be there stays a FAIL.
   const unexpected = await gora(project(t, [ra('ra', { read: false })]), org({ access: [URA(true)], sessions: ['SfUi_Sess'] }));
   assert.equal(unexpected.code, 1);
   assert.match(unexpected.out[0], /^FAIL ra .* read is true, the requirement says false/, unexpected.out.join('\n'));
+});
+
+// URA does not count a session-based source until a session activates it, so its no is not final for a persona that names one.
+const raSess = (expect, extra = {}) => ra('ra', expect, { persona: { profile: 'Standard Platform User', permissionSets: ['SfUi_Probe', 'SfUi_Sess'] }, ...extra });
+const sessOrg = (o = {}) => org({ sessions: ['SfUi_Sess'], access: [URA(false)], ...o });
+
+test('recordAccess: a no on an expected yes is NEEDS BROWSER when the persona names a session-based set that the user holds', { timeout: 30_000 }, async (t) => {
+  const p = project(t, [raSess({ read: true })]);
+  const r = await gora(p, sessOrg());
+  assert.equal(r.code, 0, r.out.join('\n'));
+  assert.equal(r.out[0], 'NEEDS BROWSER ra SfUiPrivate__c a0T000000000000 read false in UserRecordAccess, which does not count the session-based SfUi_Sess until a session activates it: as user-005A@x, read /ui-api/records/a0T000000000000?layoutTypes=Full&modes=View with sf_api as=user after sf_login_as, and open the page only if that read cannot answer (403: no access in that session); sf_login_as runs no login flow, so its session may not activate SfUi_Sess: a no read there is not a FAIL (read from UserRecordAccess for user-005A@x; restriction rules not read, as no access asked is true; session-based SfUi_Sess) (requirement: req ra)');
+  // Any other answer keeps its verdict.
+  const no = await gora(project(t, [raSess({ read: false })]), sessOrg());
+  assert.match(no.out[0], /^PASS ra /, 'an expected no that reads no');
+  const extra = await gora(project(t, [raSess({ read: false })]), sessOrg({ access: [URA(true)] }));
+  assert.match(extra.out[0], /^FAIL ra .* read is true, the requirement says false/, 'an expected no that reads yes');
+  const both = await gora(project(t, [raSess({ read: true, edit: false })]), sessOrg({ access: [URA(false, true)] }));
+  assert.match(both.out[0], /^FAIL ra \S+ \S+ edit is true, the requirement says false \(/, 'a FAIL of another verb decides, and the open no is not in it');
+  const none = await gora(project(t, [ra('ra', { read: true })]), sessOrg());
+  assert.match(none.out[0], /^FAIL ra .* read is false, the requirement says true/, 'one the persona does not name');
+});
+
+test('recordAccess: the rule of a no reads no grant of the source, for each verb', { timeout: 30_000 }, async (t) => {
+  for (const verb of ['read', 'edit', 'delete', 'transfer', 'share']) {
+    const o = sessOrg({ objectRows: false, objectReadable: false });
+    const r = await gora(project(t, [raSess({ [verb]: true })]), o);
+    assert.match(r.out[0], new RegExp(`^NEEDS BROWSER ra \\S+ \\S+ ${verb} false in UserRecordAccess, which does not count the session-based SfUi_Sess`), verb);
+    // The UI API read answers read alone, so any other verb names the page's own action.
+    const action = { edit: 'Edit', delete: 'Delete', transfer: 'Change Owner', share: 'Sharing' }[verb];
+    assert.equal(r.out[0].includes('/ui-api/records/'), !action, r.out[0]);
+    if (action) assert.ok(r.out[0].includes(`: as user-005A@x, for ${verb}, open the record page after sf_login_as and look for its own ${action} action, which a layout can leave out, so a missing one alone is no answer; sf_login_as runs no`), r.out[0]);
+    assert.ok(!o.asked.some((q) => /FROM ObjectPermissions|PermissionSetGroup\.Status/.test(q)), o.asked.join('\n'));
+  }
+});
+
+test('recordAccess: a session-based group has the name of the group in the line, once, beside a yes too', { timeout: 30_000 }, async (t) => {
+  const r = await gora(project(t, [raSess({ read: true, edit: true })]), sessOrg({ sessions: [['SfUi_Sess', 'Other_Set_Name']], access: [URA(true)] }));
+  assert.match(r.out[0], /^NEEDS BROWSER ra .* holds SfUi_Sess, so read true may need that session; edit false in UserRecordAccess, which does not count the session-based SfUi_Sess until .*; session-based SfUi_Sess\) \(requirement/, r.out.join('\n'));
+  assert.doesNotMatch(r.out[0], /Other_Set_Name/);
+  assert.match(r.out[0], /\(403: no access in that session\); for edit, open the record page after sf_login_as and look for its own Edit action, which a layout can leave out, so a missing one alone is no answer; /, 'both hints for both verbs');
+});
+
+test('recordAccess: the persona names a session-based set with the project namespace and case aside', { timeout: 30_000 }, async (t) => {
+  const go = async (name, namespace) => {
+    const p = project(t, [raSess({ read: true }, { persona: { profile: 'Standard Platform User', permissionSets: ['SfUi_Probe', name] } })]);
+    fs.writeFileSync(path.join(p.dir, 'sfdx-project.json'), JSON.stringify({ namespace, packageDirectories: [{ path: 'force-app' }], sourceApiVersion: '66.0' }));
+    return (await gora(p, sessOrg())).out[0];
+  };
+  assert.match(await go('ns__sfui_sess', 'ns'), /^NEEDS BROWSER ra .* the session-based SfUi_Sess until/);
+  assert.match(await go('pk__SfUi_Sess', 'ns'), /^ERROR ra .*NO_PERSONA_USER/, 'control: a set of another package');
+});
+
+test('recordAccess: a name the user also holds as a regular set is that set, so its no is a FAIL', { timeout: 30_000 }, async (t) => {
+  const r = await gora(project(t, [raSess({ read: true })]), sessOrg({ users: [['005A', ['SfUi_Probe', 'SfUi_Sess']]], sessions: [['SfUi_Sess', 'SfUi_Sess']] }));
+  assert.match(r.out[0], /^FAIL ra .* read is false, the requirement says true/, r.out.join('\n'));
+});
+
+test('recordAccess with timeoutMs: the last read decides before a session-based source hands a no off', { timeout: 30_000 }, async (t) => {
+  const p = project(t, [raSess({ read: true }, { timeoutMs: 1000 })]);
+  const more = { sleep: async () => {}, now: () => 0 };
+  const late = sessOrg({ access: [URA(false), URA(true)] });
+  assert.match((await gora(p, late, more)).out[0], /^NEEDS BROWSER ra .* holds SfUi_Sess, so read true may need that session: as /, 'a yes that comes late is the answer');
+  const never = sessOrg();
+  assert.match((await gora(p, never, more)).out[0], /^NEEDS BROWSER ra .* read false in UserRecordAccess/);
+  assert.equal(never.asked.filter((q) => /FROM UserRecordAccess/.test(q)).length, 3);
 });
 
 test('recordAccess: a refused rule read is "not read: can apply", and the rules are read once a run', { timeout: 30_000 }, async (t) => {

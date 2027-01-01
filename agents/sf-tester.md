@@ -133,7 +133,7 @@ route to run, `sf_save_route` when you have one to save.
    measured in a namespaced org. A check's persona is a profile and
    permission sets, never a guess: take them from the brief, or read each persona with `sf_api`
    `as=admin` (`/query` of `User` for `Profile.Name`, and of `PermissionSetAssignment` for `PermissionSet.Name`,
-   `PermissionSetGroupId` where `PermissionSet.IsOwnedByProfile = false`); name a group in `permissionSets` as a set.
+   `PermissionSetGroupId` where `IsActive = true AND PermissionSet.IsOwnedByProfile = false`); name a group in `permissionSets` as a set.
    A `BAD_CHECK` problem names what to fix: fix the check and call again, as for an ERROR that asks for a case
    (`add a case where it does not show`) on a check you wrote. A `NEEDS BROWSER` line is yours to answer when
    its requirement runs in the browser: make the read it names first, if it names one, then test on the page what is still open. Start a screen flow from its quick action or page, as no tool opens a `/flow/` URL. Skip this step only on a production org, when

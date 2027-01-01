@@ -179,6 +179,12 @@ test('the agent asks a PASS for one typed check', () => {
   assert.doesNotMatch(agent, /report that pass as weak/);
 });
 
+// verify's user lookup leaves out an assignment that expired, so a persona with that set matches no user.
+test('the agent reads a persona from active assignments only', () => {
+  const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
+  assert.match(agent, /of `PermissionSetAssignment` for `PermissionSet\.Name`, `PermissionSetGroupId` where `IsActive = true AND PermissionSet\.IsOwnedByProfile = false`/);
+});
+
 // sf_start and sf_login_as empty the session's steps (src/server.js), so a scenario open across one saves no route.
 test('the agent ends a scenario before sf_start or sf_login_as', () => {
   const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
@@ -274,7 +280,7 @@ test('a pure access requirement goes to grants and a save to runAs', { timeout: 
   assert.match(said, /record, apex, flow and object or field grants checks run in a check-only validate, so nothing stays in the org\. A grants one uses the project's file of each permission set its persona names, not the org's/);
   assert.match(said, /recordAccess reads the org, and only since or items compares a sharing rule or sharing model that a check covers with it/);
   assert.match(said, /A PASS or FAIL ends \[verified\], the platform answered, or \[predicted\], worked out from a branch file or metadata: report that PASS as predicted, never as verified/);
-  assert.match(said, /NEEDS BROWSER \(only the page decides; it says why, and for recordAccess which read to make first\)/);
+  assert.match(said, /NEEDS BROWSER \(only the page decides; it says why, and for recordAccess what to check first\)/);
   assert.doesNotMatch(said, /UserFieldAccess|declared and computed split/);
   // A record check with no covers is refused with "no covers" alone, so the text says which items each kind takes.
   assert.match(said, /record needs one, the field or rule it tests \(objects\/Account\/fields\/X__c, objects\/Account\/validationRules\/R\), and so do apex \(classes\/C\) and a classAccess with no class \(lwc\/b\)\. With since, items or a check file every kind does: /);

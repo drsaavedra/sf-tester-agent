@@ -723,6 +723,18 @@ test('check asks for the saved sets by name, and a set and a group of one name h
   assert.deepEqual(await validity.check({}, { persona: together }), { state: 'valid', unchecked: ['persona profile P, saved with no hash'] }, 'the group of that name is hashed with the set, not instead of it');
 });
 
+test('a saved set that now needs a session activation, by either column, is stale', { timeout: 30_000 }, async (t) => {
+  const persona = await asPersona(t);
+  for (const clause of ["Type != 'Session'", 'HasActivationRequired = false']) {
+    liveOrg(t);
+    assert.notEqual((await validity.check({}, { persona })).state, 'stale', 'control: the set as it was saved');
+    // The org applies the query's own filter: the set has the one column on.
+    const { call } = api;
+    t.mock.method(api, 'call', async (s, p, ...more) => { const q = decodeURIComponent(p); return q.includes('FROM PermissionSet WHERE (Name IN') && new RegExp(` AND ${clause}`).test(q) ? { records: [] } : call(s, p, ...more); });
+    assert.deepEqual((await validity.check({}, { persona })).stale, ['persona permission set SfUi_Probe_Read is gone'], clause);
+  }
+});
+
 test('a persona that holds only the set, or only the group, of one name is not stale because the other exists', { timeout: 30_000 }, async (t) => {
   const sets = { SfUi_Probe_Read: '0PS2', 'group:SfUi_Probe_Read': '0PG9' };
   liveOrg(t, { sets });
@@ -768,6 +780,54 @@ test('userFor matches a persona\'s sets exactly by default, as replay needs, and
   const loose = (a, b) => a.replace(/^ns__/, '').toLowerCase() === b.replace(/^ns__/, '').toLowerCase();
   assert.equal(await validity.userFor(query(['ns__probe_read']), persona(['Probe_Read']), undefined, loose), '005A');
   await assert.rejects(validity.userFor(query(['ns__Probe_Read']), persona(['Probe_Read', 'ns__Probe_Read']), undefined, loose), /NO_PERSONA_USER/);
+});
+
+test('userFor matches a session-based set or group the persona names only for a caller that asks, and ignores one it does not name', { timeout: 30_000 }, async () => {
+  // Rows as measured: a session set and a session group's own set are both Type Session; only the group's row has a PermissionSetGroup.
+  const set = (Name, Type = 'Regular') => ({ AssigneeId: '005A', PermissionSet: { Name, NamespacePrefix: null, Type }, PermissionSetGroup: null });
+  const group = (DeveloperName, Type) => ({ ...set(`${DeveloperName}_own`, Type), PermissionSetGroup: { DeveloperName, NamespacePrefix: null } });
+  // The fake keeps the query's own filter and columns, so a query that drops session rows or their Type, or keeps the profile's own set, matches nobody.
+  const query = (held) => async (q) => (q.includes('FROM User ') ? [{ Id: '005A' }]
+    : [...held, set('X00e_profile', 'Profile')].filter((r) => (!q.includes("Type != 'Session'") || r.PermissionSet.Type !== 'Session') && (!q.includes('IsOwnedByProfile = false') || r.PermissionSet.Type !== 'Profile'))
+      .map((r) => (q.includes('PermissionSet.Type,') ? r : { ...r, PermissionSet: { ...r.PermissionSet, Type: undefined } })));
+  const go = (held, permissionSets, ...ask) => validity.userFor(query(held), { profile: 'Read Only', permissionSets }, undefined, undefined, ...(ask.length ? ask : [true]));
+  const held = [set('Sess', 'Session'), group('SessGrp', 'Session'), set('Probe_Read'), group('Grp', 'Group')];
+  const plain = ['Probe_Read', 'Grp'];
+  for (const named of [['SessGrp'], ['Sess'], ['Sess', 'SessGrp'], []]) assert.equal(await go(held, [...plain, ...named]), '005A', `named: ${named.join() || 'none'}`);
+  await assert.rejects(go(held.slice(2), [...plain, 'SessGrp']), /NO_PERSONA_USER/, 'a named session group the user does not hold');
+  await assert.rejects(go(held, ['Probe_Read', 'SessGrp']), /NO_PERSONA_USER/, 'a regular group the persona does not name is still another view');
+  assert.equal(await go([group('Twin', 'Session'), set('Twin')], ['Twin']), '005A', 'one name for a session group and a set: the set pairs, the session group is left over');
+  // A replay does not ask: a saved persona names no session-based set, so its Probe_Read is never one that nobody activated.
+  await assert.rejects(go([set('Probe_Read', 'Session')], ['Probe_Read'], undefined), /NO_PERSONA_USER/, 'held only as session-based');
+  await assert.rejects(go([group('Grp', 'Session')], ['Grp'], undefined), /NO_PERSONA_USER/, 'a group held only as session-based');
+  assert.equal(await go(held, plain, undefined), '005A', 'one beside the named sets is still no other view');
+  // Either column says session-based, for both kinds of caller.
+  const flagged = set('Flagged');
+  flagged.PermissionSet.HasActivationRequired = true;
+  for (const ask of [true, undefined]) assert.equal(await go([set('Probe_Read'), flagged], ['Probe_Read'], ask), '005A', 'a set with only the flag is left out');
+});
+
+test('a set that either column calls session-based is no part of a saved persona', { timeout: 30_000 }, async (t) => {
+  const row = (Name, more) => ({ PermissionSet: { Name, NamespacePrefix: null, Type: 'Regular', HasActivationRequired: false, ...more }, PermissionSetGroup: null });
+  const rows = [row('Kept'), row('Typed', { Type: 'Session' }), row('Flagged', { HasActivationRequired: true })];
+  // The fake keeps the query's own filter, so each clause must be in it.
+  personaOrg(t, (q) => (q.includes('FROM PermissionSetAssignment') ? rows.filter(({ PermissionSet: p }) => !(q.includes("PermissionSet.Type != 'Session'") && p.Type === 'Session') && !(q.includes('PermissionSet.HasActivationRequired = false') && p.HasActivationRequired))
+    : q.includes('FROM User') ? [{ Profile: { Name: 'Read Only' } }] : []));
+  assert.deepEqual((await validity.personaOf(on({ loggedInAs: '005a' }))).permissionSets, ['Kept']);
+});
+
+test('an expired assignment is no part of a persona, a lookup or what a user is now', { timeout: 30_000 }, async (t) => {
+  const row = (Name, IsActive) => ({ AssigneeId: '005a', IsActive, PermissionSet: { Name, NamespacePrefix: null, Type: 'Regular', HasActivationRequired: false }, PermissionSetGroup: null });
+  const answer = (q) => (q.includes('FROM PermissionSetAssignment') ? [row('Kept', true), row('Expired', false)].filter((r) => r.IsActive || !/ IsActive = true/.test(q.replace(/Assignee\.IsActive = true/, '')))
+    : q.includes('FROM User') ? [{ Id: '005a', Profile: { Name: 'Read Only' } }] : []);
+  for (const ask of [true, false]) {
+    const go = (permissionSets) => validity.userFor(async (q) => answer(q), { profile: 'Read Only', permissionSets }, undefined, undefined, ask);
+    assert.equal(await go(['Kept']), '005a');
+    await assert.rejects(go(['Kept', 'Expired']), /NO_PERSONA_USER/, `session ${ask}`);
+  }
+  personaOrg(t, answer);
+  assert.deepEqual((await validity.actsAs(on({ loggedInAs: '005a' }), '005a')).permissionSets, ['Kept']);
+  assert.deepEqual((await validity.personaOf(on({ loggedInAs: '005a' }))).permissionSets, ['Kept']);
 });
 
 // One rule for a token's refusal (verify's rule read and discover's persona parts): a coded 400 INVALID_TYPE only.
