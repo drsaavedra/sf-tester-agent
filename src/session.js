@@ -5,7 +5,7 @@ const { SfUiError, fetchCoded } = require('./errors');
 const api = require('./api');
 const wait = require('./wait');
 const windows = require('./window');
-const { recordToasts, newContext } = require('./act');
+const { recordToasts, newContext, lost } = require('./act');
 const { setTimeout: sleep } = require('node:timers/promises');
 
 // The core throws at load on a Node it does not support (below 22.10: webidl.util.markAsUncloneable), so say which
@@ -373,11 +373,16 @@ async function resize(s, size) {
 // The size a saved route sets on its first page; a popup opens with its own again. front: the page in front, a popup too.
 const viewportOf = (s, { front = false } = {}) => (front ? s.page : windows.base(s)).viewportSize();
 
-// The display density a page was drawn at; null when it does not say or cannot be read (a page with no Lightning has no $A).
+// The display density a page was drawn at; null when it does not say (a page with no Lightning has no $A), or went or closed.
 // The config that Lightning starts a page with comes first: $Global.density is empty on most loads, and can go empty again.
 const DENSITY = { VIEW_ONE: 'Comfy', VIEW_TWO: 'Compact' };
 async function density(page) {
-  const view = await page.evaluate(() => Object.values(window.$A).find((v) => v?.oneConfig?.densitySetting)?.oneConfig.densitySetting || window.$A?.get?.('$Global.density')).catch(() => null);
+  const view = await page.evaluate(() => {
+    if (!window.$A) return null;
+    const config = Object.values(window.$A).find((v) => v?.oneConfig?.densitySetting);
+    if (config) return config.oneConfig.densitySetting;
+    try { return window.$A.get?.('$Global.density'); } catch { return null; } // Aura's own read, which a page still starting can refuse
+  }).catch((e) => { if (!lost(e)) throw e; return null; });
   return DENSITY[view] ?? null;
 }
 

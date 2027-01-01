@@ -316,6 +316,13 @@ test('density is the one the page was drawn at, and null when the page does not 
   assert.deepEqual([await read(undefined, 'VIEW_ONE'), await read('', 'VIEW_TWO')], ['Comfy', 'Compact'], '$Global, with no config');
   assert.equal(await read(undefined, ''), null, 'neither says');
   assert.equal(await read('VIEW_NEW', ''), null, 'a view with no known name is no guess');
+  await page.evaluate(() => { window.$A = { get: () => { throw new Error('no context yet'); } }; });
+  assert.equal(await session.density(page), null, 'a page whose Aura is still starting');
+  // A fault of any other kind is not a page that does not say.
+  await page.evaluate(() => { window.$A = { get bad() { throw new Error('a fault in the read'); } }; });
+  await assert.rejects(session.density(page), /a fault in the read/);
+  const went = { evaluate: async () => { throw new Error('page.evaluate: Execution context was destroyed, most likely because of a navigation'); } };
+  assert.equal(await session.density(went), null, 'a page that went');
   await page.close();
   assert.equal(await session.density(page), null, 'a page that closed');
 });
