@@ -3963,6 +3963,8 @@ test('waitFor stays fails for a text that shows on, but on another page, no org'
     [over('/lightning/o/Contact/new', '/lightning/n/One?c__tab=1'), '/lightning/n/One', 'held'],
     [over('/lightning/o/Contact/new', record), `/lightning/r/Account/${two}/view`],
     [list, '/lightning/o/Contact/list'],
+    [`${list}?filterName=All`, `${list}?filterName=Mine`],
+    [record, `/lightning/r/Account/${one}/related/Contacts/view`],
     [list, record],
     ['/lightning/cmp/c__One', '/lightning/cmp/c__Two'],
     ['/lightning/setup/SetupOneHome/home', '/lightning/setup/ManageUsers/home'],

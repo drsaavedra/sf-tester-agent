@@ -515,10 +515,19 @@ const showsRecord = (url, recordId) => new RegExp(`/lightning/r/[^/]+/${String(r
 // tail: what may follow the id; a record's edit dialog ends in edit.
 const recordIdOf = (url, tail = 'view') => (new RegExp(`/lightning/r/(?:\\w+/)?(\\w{18})/${tail}`).exec(url) || [])[1];
 
-// One key for the URLs of one page, which Lightning rewrites once it shows it: a record, a list view of an object, else the path.
-function pageKey(url) {
-  const { pathname, searchParams } = new URL(url);
-  return recordIdOf(url)?.slice(0, 15) ?? `${pathname}${/^\/lightning\/o\/\w+\/list/.test(pathname) ? ` ${searchParams.get('filterName')}` : ''}`;
-}
+// Whether two addresses are one page, which Lightning can write in more ways: one record (its edit and clone dialogs too), one object (its
+// home, list and New dialog), else one path; under a dialog, the page it names. Two list views are two pages, but a view's name can become its Id.
+const pageOf = (url) => {
+  const { pathname, search, searchParams } = new URL(url);
+  const [path, query] = (searchParams.get('backgroundContext') || pathname + search).split('?');
+  const [, record, object] = /^\/lightning\/(?:r\/(?:\w+\/)?(\w{15})\w{0,3}(?:\/(?:view|edit|clone))?|(?:o\/|n\/standard-)(\w+)(?:\/(?:home|list|new))?)$/.exec(path) || [];
+  const view = object && new URLSearchParams(query).get('filterName');
+  const viewId = /^00B\w{12}/.exec(view)?.[0];
+  return { at: record ?? object ?? path, view: viewId ?? view, byId: !!viewId };
+};
+const samePage = (...urls) => {
+  const [a, b] = urls.map(pageOf);
+  return a.at === b.at && (!a.view || !b.view || a.byId !== b.byId || a.view === b.view);
+};
 
-module.exports = { pageKey, SPLIT, splitPane, mainPane, consolePanel, titled, hold, held, tellReload, PANEL_WAY, listInfo, displays, displayOf, listShown, segment, reportOf, recordOnly, openRecord, openList, openRelatedList, openTab, pickTab, navItems, search, recordIdOf, isId, idsIn, NON_ID_CODE, ID_CODE, showsRecord };
+module.exports = { samePage, SPLIT, splitPane, mainPane, consolePanel, titled, hold, held, tellReload, PANEL_WAY, listInfo, displays, displayOf, listShown, segment, reportOf, recordOnly, openRecord, openList, openRelatedList, openTab, pickTab, navItems, search, recordIdOf, isId, idsIn, NON_ID_CODE, ID_CODE, showsRecord };

@@ -712,8 +712,7 @@ async function saveRun(led, title, steps, weak, from) {
     const kept = from?.tool === 'sf_open_record' ? String(from.args.recordId).slice(0, 15) : undefined;
     const moves = (x) => isEntry(x) && (opensPage(x) || String(x.args.recordId).slice(0, 15) !== kept);
     if (from && rest[0] && !isEntry(rest[0]) && !rest.some(moves)) rest.unshift({ ...from, weak: true });
-    const pageKey = (url) => url && lib.nav.pageKey(url);
-    if (rest.some((x, i) => x.needs && !rest.slice(0, i).some((y) => pageKey(y.url) === pageKey(x.needs)))) return no('NO_ENTRY', { message: 'sf_go back went to a page, or closed a window, that no step before it in this scenario opened: open that page in the scenario first' });
+    if (rest.some((x, i) => x.needs && !rest.slice(0, i).some((y) => y.url && lib.nav.samePage(y.url, x.needs)))) return no('NO_ENTRY', { message: 'sf_go back went to a page, or closed a window, that no step before it in this scenario opened: open that page in the scenario first' });
     const later = rest.map((y) => strings(y.args));
     // The first sf_api that returned each id is the one the swap points at, so a later read of the same id would replay for nothing.
     const first = new Map();

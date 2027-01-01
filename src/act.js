@@ -1197,17 +1197,10 @@ async function waitFor(scope, { text, gone = false, exact = false, stays = false
   const wents = new Map(); // gone condition's index -> whether the last action took its text away, read once
   const went = async (c, index) => { if (!wents.has(index)) wents.set(index, await inTime(wentSince(page, c, began), 2_500, false)); return wents.get(index); };
   const done = async (h) => ({ ...(any ? { matched: { index: h.index, ...h.c, ...(typeOf(h.c) && { type: typeOf(h.c) }) }, toasts: raised(page) } : {}), ...h.proof, ...(h.c.gone && !seenOnce.has(h.index) && !(await went(h.c, h.index)) && await neverSeen(page, h.c, unshown.get(h.index).copies)), [AT]: { seen: h.seen } });
-  // The page by its address, under a dialog the one it names: a record, an object (its home, lists and New dialog, which Lightning
-  // writes one for another), else the path.
-  const pageAt = () => {
-    const { pathname, searchParams } = new URL(page.url());
-    const [path] = (searchParams.get('backgroundContext') || pathname).split('?');
-    return (/\/lightning\/r\/(?:\w+\/)?(\w{15})/.exec(path) ?? /\/lightning\/(?:o\/|n\/standard-)(\w+)/.exec(path) ?? [path, path])[1];
-  };
   // Looks on at a text that showed, past the time limit too, until a poll begun STAYS_MS later tells. One poll without it is no
   // leaving, two in a row are; one that the page did not answer, or that a document swap crossed, says neither. Gives the last proof.
   const stay = async ({ c, index, seen, proof }) => {
-    const [from, over, was] = [Date.parse(seen), Date.parse(seen) + STAYS_MS, pageAt()];
+    const [from, over, was] = [Date.parse(seen), Date.parse(seen) + STAYS_MS, page.url()];
     [staying, blocked, end] = [true, false, from + STAYS_MAX_MS];
     let left = null; // the first of the polls in a row without it
     let asked = from;
@@ -1218,7 +1211,8 @@ async function waitFor(scope, { text, gone = false, exact = false, stays = false
       unread.clear();
       swapped = false;
       asked = Date.now();
-      const movedTo = pageAt() !== was && page.url();
+      const at = page.url();
+      const movedTo = !require('./nav').samePage(at, was) && at;
       const still = !movedTo && await holds(c, index);
       if (still) { proof = still; if (asked >= over) return proof; left = null; continue; }
       if (unread.size) left = null; // it is in the page
