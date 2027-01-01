@@ -34,7 +34,7 @@ const SHARED = `
   // The control an element stands for: a label's own. climb: first up from a text to what holds it: 'control', the nearest that is a
   // label or has the tag or role of a control, or 'focus', also one that only takes the focus (not by tabindex -1, which a dialog has).
   const standsFor = (n, climb) => {
-    const holds = 'a, button, label, summary, [contenteditable]:not([contenteditable=false]), ' + 'button link tab menuitem menuitemcheckbox menuitemradio option treeitem checkbox switch radio combobox'.split(' ').map((r) => '[role=' + r + ']');
+    const holds = 'a, button, input, select, textarea, label, summary, [contenteditable]:not([contenteditable=false]), ' + 'button link tab menuitem menuitemcheckbox menuitemradio option treeitem checkbox switch radio combobox textbox searchbox spinbutton slider'.split(' ').map((r) => '[role=' + r + ']');
     const own = (climb && chain(n).find((e) => e.nodeType === 1 && ((climb === 'focus' && e.tabIndex >= 0) || e.matches(holds)))) || n;
     return (own.localName === 'label' && own.control) || own;
   };
