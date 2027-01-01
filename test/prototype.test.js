@@ -556,6 +556,20 @@ test('compare: a page held to the prototype, no org', { timeout: 120_000 }, asyn
   });
 });
 
+test('compare leaves nothing of the page behind, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const cdp = await page.context().newCDPSession(page);
+  const draw = () => page.evaluate(() => { document.body.innerHTML = Array.from({ length: 200 }, (_, k) => `<button>Row ${k}</button>`).join(''); });
+  const nodes = async () => { await draw(); await cdp.send('HeapProfiler.collectGarbage'); return (await cdp.send('Memory.getDOMCounters')).nodes; };
+  await draw();
+  const { elements } = await prototype.read(page.context().browser(), { path: folder(t)('row.html', '<button>Row 1</button><button>Row 2</button>') });
+  await prototype.compare(page.locator('body'), elements);
+  const before = await nodes();
+  for (let k = 0; k < 3; k += 1) { await prototype.compare(page.locator('body'), elements); await draw(); }
+  const after = await nodes();
+  assert.ok(after - before < 200, `${before} nodes, then ${after}`);
+});
+
 test('on a run: a short answer, and what no compare reached, no org', { timeout: 90_000 }, async (t) => {
   const page = await localPage(t);
   const browser = page.context().browser();

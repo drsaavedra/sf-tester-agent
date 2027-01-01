@@ -293,13 +293,14 @@ function neighbours(e, all) {
 
 // What root (a handle) draws: elements, each { id, kind, role, label, state } with its PLACE, and for each the element whose look counts (els, null for
 // none) and whether that one holds more than the element (more). behind: what to do when root is under an open dialog. selectors: as list takes them.
-async function elementsOf(root, behind, selectors) {
-  const found = await root.evaluateHandle(collect);
+// keep gets each handle, for holding to let go of.
+async function elementsOf(root, behind, keep, selectors) {
+  const found = keep(await root.evaluateHandle(collect));
   if (await found.evaluate((f) => f.behind)) throw new SfUiError('NOT_FOUND', behind);
-  const array = async (handle) => [...(await handle.getProperties()).values()].map((h) => h.asElement());
+  const array = async (handle) => [...(await keep(handle).getProperties()).values()].map((h) => keep(h).asElement());
   const controls = await controlsOf(await array(await found.getProperty('maybe')));
   const kinds = controls.map(({ role }) => (CONTROLS.includes(role) ? 'control' : role === 'heading' ? 'heading' : null));
-  const listed = await found.evaluateHandle(list, { kinds, selectors });
+  const listed = keep(await found.evaluateHandle(list, { kinds, selectors }));
   const { raw, pictures } = await listed.evaluate((l) => ({ pictures: l.pictures, raw: l.elements.map(({ el, at, ...e }) => e) }));
   const els = await array(await listed.evaluateHandle((l) => l.elements.map((e) => e.el)));
   const ids = new Set();
@@ -315,9 +316,15 @@ async function elementsOf(root, behind, selectors) {
   return { elements, els, more: raw.map((e) => !!e.more), pictures };
 }
 
+// Runs run(keep) and lets go of each handle it kept: the page under test cannot free what one still holds.
+async function holding(run) {
+  const kept = [];
+  try { return await run((handle) => { kept.push(handle); return handle; }); } finally { await Promise.all(kept.map((h) => h.dispose())); }
+}
+
 // The elements of a prototype under root, each with its neighbours (rightOf, below: their ids) and its style.
 async function drawnBy(root, selectors) {
-  const { elements, els, more, pictures } = await elementsOf(root, 'root is behind a dialog that is open: leave root out to read the dialog', selectors);
+  const { elements, els, more, pictures } = await elementsOf(root, 'root is behind a dialog that is open: leave root out to read the dialog', (handle) => handle, selectors); // its page closes after the read
   const rules = await rulesOf(els.filter(Boolean));
   for (const [k, e] of elements.entries()) {
     const style = els[k] ? await els[k].evaluate(look, { rules: rules.shift(), more: more[k] }) : {};
@@ -514,9 +521,9 @@ function moved(pairs, asked, told, unread) {
 
 // Holds what read returned (elements) to what scope (a locator) draws. ignore: [{ ids, reason }], what is not the design. only: the ids to hold now. Returns
 // { passed, ignored, told, unread }, or throws PROTOTYPE_MISMATCH with these and failed: [{ id, <what>: { expected, page } }]. told is no failure.
-const compare = (scope, elements, { timeout = READ_MS, ...options } = {}) => byDeadline(against(scope, elements, options), Date.now() + timeout, 'the page')
+const compare = (scope, elements, { timeout = READ_MS, ...options } = {}) => byDeadline(holding((keep) => against(scope, elements, options, keep)), Date.now() + timeout, 'the page')
   .catch(timedOut('nothing was compared (wait until the page answers, or compare one component of it)'));
-async function against(scope, elements, { ignore = [], only }) {
+async function against(scope, elements, { ignore = [], only }, keep) {
   const ids = new Set(elements.map((e) => e.id));
   const ignored = new Map(ignore.flatMap((x) => x.ids.map((id) => [id, x.reason])));
   const unknown = [...ignored.keys(), ...(only ?? [])].filter((id) => !ids.has(id));
@@ -527,7 +534,7 @@ async function against(scope, elements, { ignore = [], only }) {
   const asked = new Set(elements.filter((e) => !ignored.has(e.id) && (!only || only.includes(e.id))));
   if (!asked.size) throw new SfUiError('BAD_ARGS', 'no element is left to compare', { elements: elements.length, ignored: ignored.size });
 
-  const { elements: theirs, els, more } = await elementsOf(await scope.elementHandle(), 'what is compared is behind a dialog that is open: compare the dialog, or close it first');
+  const { elements: theirs, els, more } = await elementsOf(keep(await scope.elementHandle()), 'what is compared is behind a dialog that is open: compare the dialog, or close it first', keep);
   const pairs = pairUp(elements, theirs, ignored, asked);
   const instead = inPlaceOf(elements, theirs, pairs, ignored);
   const [failures, notes, gaps] = [new Map(), {}, {}];
