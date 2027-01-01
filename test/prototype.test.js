@@ -334,6 +334,9 @@ test('a file is read in the charset it names, else as UTF-8, no org', { timeout:
   const { read } = await reader(t);
   const label = async (meta, as) => (await read(Buffer.from(`${meta}<button>Équipage</button>`, as))).elements[0].label;
   assert.deepEqual([await label('<meta charset="windows-1252">', 'latin1'), await label('<meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">', 'latin1'), await label('<meta charset="utf-8">', 'utf8'), await label('', 'utf8'), await label('<meta name="description" content="No charset here">', 'utf8')], Array(5).fill('Équipage'));
+  const long = `<!-- ${'note '.repeat(300)} -->`;
+  for (const [name, meta, as] of [['after a long comment', `<head>${long}<meta charset="windows-1252"></head><body>`, 'latin1'], ['in a comment', '<!-- <meta charset="windows-1252"> -->', 'utf8'],
+    ['in a script', '<script>const old = \'<meta charset="windows-1252">\';</script>', 'utf8'], ['in the body', `<head><title>Crew</title></head><body>${long}<meta charset="windows-1252">`, 'utf8']]) assert.equal(await label(meta, as), 'Équipage', name);
 });
 
 test('a file as it stands after a press, its animations at their end, no org', { timeout: 30_000 }, async (t) => {

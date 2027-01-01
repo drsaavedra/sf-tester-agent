@@ -52,8 +52,9 @@ function drop(browser, own) {
 async function inside(browser, file, viewport, deadline, run, again = true) {
   const by = (p) => byDeadline(p, deadline, 'the file');
   const body = fs.readFileSync(file);
-  // A browser puts the charset of this header above the file's own, so it is given only for a file that names none where a browser looks for it.
-  const contentType = /<meta\s[^>]*charset\s*=/i.test(body.subarray(0, 1024).toString('latin1')) ? 'text/html' : 'text/html; charset=utf-8';
+  // A browser puts the charset of this header above the file's own, so it is given only for a file that names none where a browser looks: in its head.
+  const [head] = body.toString('latin1').replace(/<!--[^]*?(-->|$)|<(script|style|title)\b[^]*?<\/\2\s*>/gi, '').split(/<\/head\s*>|<body[\s>]/i);
+  const contentType = /<meta\s[^>]*charset\s*=/i.test(head) ? 'text/html' : 'text/html; charset=utf-8';
   // The routes miss a WebSocket and a preconnect, which the dead proxy takes, and both miss WebRTC: NO_UDP, and no constructor for a browser that ignores it.
   const drawer = drawerOf(browser, left(deadline));
   let [context, page] = [];
