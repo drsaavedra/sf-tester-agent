@@ -726,7 +726,10 @@ async function tabTo(page, scope, { key, to: { selector, nth, ...by }, shows, ti
   // Which stop of this walk has the focus: its number (-1 where it started), 0 for a new one, null for none (the page itself).
   const stopOf = ({ at }) => at.evaluate((e, w) => (!e || (e.localName === 'body' && !e.isContentEditable) || e.localName === 'iframe' ? null : e.__sfUiTab?.[0] === w ? e.__sfUiTab[1] : 0), walk);
   const visit = ({ at }, n) => at.evaluate((e, m) => { e.__sfUiTab = m; }, [walk, n]);
+  // The key can load the page or the frame again: the stop went with it, and nothing has the focus there.
+  const wentAway = (e) => { if (!lost(e)) throw e; return null; };
   let control = await find();
+  let reached;
   const stops = [];
   let [last, stays, presses] = [-1, 0, 0]; // last: the stop that has the focus, by the press that made it
   await armToasts(page);
@@ -749,15 +752,19 @@ async function tabTo(page, scope, { key, to: { selector, nth, ...by }, shows, ti
     presses += 1;
     let n;
     for (const end = Date.now() + TAB_MS; ; await new Promise((r) => { setTimeout(r, 20); })) {
-      here = await focused(top);
-      n = await stopOf(here).catch((e) => { if (!lost(e)) throw e; return null; });
+      n = await focused(top).then((at) => { here = at; return stopOf(at); }).catch(wentAway);
       if ((n !== null && n !== last) || Date.now() >= end) break;
     }
     // Drawn anew on the way, it is another element: found again.
     if (!await control.evaluate((e) => e.isConnected).catch(() => false)) control = await find();
-    const mine = (await control.asElement().ownerFrame()) === here.frame;
-    const on = mine && await control.evaluate(composed((el, [at, whole]) => el === at || (!whole && chain(at).includes(el))), [here.at, by.text != null]); // a text's own holder, not what else it holds
-    if (on && n !== null && (n !== last || (n === -1 && await here.at.evaluate((e, w) => e.__sfUiLeft === w, walk)))) break;
+    const mine = n !== null && (await control.asElement().ownerFrame()) === here.frame;
+    const on = mine && await control.evaluate(composed((el, [at, whole]) => el === at || (!whole && chain(at).includes(el))), [here.at, by.text != null]).catch(wentAway); // a text's own holder, not what else it holds
+    if (on === null) n = null;
+    if (on && (n !== last || (n === -1 && await here.at.evaluate((e, w) => e.__sfUiLeft === w, walk)))) {
+      reached = await semantics.read([here.at.asElement()]).then(([c]) => c, wentAway);
+      if (reached) break;
+      n = null;
+    }
     if (n === null || n === last) {
       if (n === null) last = null; // it left that stop, so the same one again is a move
       stays += 1;
@@ -768,14 +775,13 @@ async function tabTo(page, scope, { key, to: { selector, nth, ...by }, shows, ti
       if (stops.length > 5) await stops.shift().dispose();
       if (n) await fail((at) => `the focus came round to ${at}`);
       last = presses;
-      await visit(here, last);
+      await visit(here, last).catch(wentAway);
     }
     if (presses >= MAX_TABS) await fail((at) => `the focus is on ${at}. If it comes later on the page, sf_click something nearer first`);
   }
   const pressed = new Date().toISOString();
-  const [reached] = await semantics.read([here.at.asElement()]);
   // Not unasked: it takes the focus away, and a page can save or complain then.
-  return { presses, control: reached, ...(shows && await focusShows(page, here)), [AT]: { pressed } };
+  return { presses, control: reached, ...(shows && await focusShows(page, here).catch((e) => wentAway(e) ?? { focusShows: null, unknown: 'the page loaded again when it lost the focus', focusLost: true })), [AT]: { pressed } };
 }
 
 // Whether the control with the focus is drawn otherwise than without it: pictures of its box, with the focus, without and with it

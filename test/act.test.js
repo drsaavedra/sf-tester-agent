@@ -2467,6 +2467,7 @@ test('press Tab to a control counts the presses, names what it reached and leave
     assert.match((await missed({ name: 'Save' })).message, /the focus stays on textbox "Code"/);
     await open('<div role="button" aria-label="Save">x</div>');
     assert.match((await missed({ name: 'Save' })).message, /nothing took the focus/);
+    assert.match((await missed({ selector: 'body' })).message, /nothing took the focus/, 'which is no focus on the page itself');
   });
 
   await t.test('200 presses at the most', async () => {
@@ -2514,6 +2515,34 @@ test('press Tab to a control that has the focus already reaches it only when the
   await open('<button id="a">First</button><button>Second</button><p>Words</p>');
   await focus('#a');
   assert.match((await missed({ selector: 'p' })).message, /the focus came round to button "First"/, 'a lap ends where it started');
+});
+
+test('press Tab goes on in a frame that loads again on the way, and a control whose blur loads it cannot be told, no org', { timeout: 60_000 }, async (t) => {
+  const { page, open } = await reachOn(t);
+  // The first time only. gone: what is asked of a control next has no answer, since its document goes: always the same moment.
+  const framed = async (html) => {
+    await open('<iframe></iframe>');
+    await page.evaluate((h) => { window.loads = 0; document.querySelector('iframe').srcdoc = h; }, `${html}<script>
+      parent.loads += 1;
+      const again = () => { if (parent.loads === 1) location.reload(); };
+      const gone = (of, key) => { if (parent.loads === 1) Object.defineProperty(document.querySelector(of), key, { get: () => { again(); return new Promise(() => {}); } }); };
+    </script>`);
+    await page.frameLocator('iframe').locator('#save').waitFor();
+  };
+  const to = (shows, aim = { name: 'Save' }) => act.tabTo(page, page.frameLocator('iframe').locator('body'), { key: 'Tab', to: aim, shows, timeout: 5_000 });
+  const first = (does) => `<button id="first" onfocus="${does}">First</button><button id="save">Save</button>`;
+  // No page can be made to go at just these two, so they throw, once, what Playwright says then.
+  const lost = (key, how) => `if (!window.once) { window.once = 1; Object.defineProperty(this, '${key}', { configurable: true, ${how}() { delete this.${key}; throw new Error('Execution context was destroyed'); } }); }`;
+  for (const [how, html, aim, loads = 2] of [['with the focus on another control', first("gone('#save', 'isConnected')")], ['with the focus on nothing', first("gone('#save', 'isConnected'); this.blur()")],
+    ['as the stop is read', first("gone('#first', 'isContentEditable')")], ['as the stop is marked', first(lost('__sfUiTab', 'set')), undefined, 1],
+    ['as the control that was reached is read', `<p id="box"><button id="save" onfocus="${lost('isConnected', 'get')}">Save</button></p>`, { selector: '#box' }, 1]]) {
+    await framed(html);
+    const r = await to(false, aim);
+    assert.deepEqual([r.control.name, r.presses > 1, await page.evaluate(() => window.loads)], ['Save', true, loads], how);
+  }
+  await framed('<button id="save" onblur="again()">Save</button>');
+  const { control, focusShows, unknown, focusLost } = await to(true);
+  assert.deepEqual([control.name, focusShows, unknown, focusLost], ['Save', null, 'the page loaded again when it lost the focus', true]);
 });
 
 test('press Tab to a text reaches what takes the focus round it, and not another control there, no org', { timeout: 60_000 }, async (t) => {
