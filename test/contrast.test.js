@@ -338,7 +338,7 @@ test('the contrast of 20 lines reads the ::before and ::after of each inert elem
     return (${fn})(el, arg);
   }`);
   let counted;
-  try { counted = require(file); } finally { shared.composed = composed; require.cache[file] = kept; }
+  try { counted = require('../src/contrast'); } finally { shared.composed = composed; require.cache[file] = kept; }
   const page = await localPage(t);
   await page.setContent(`<div inert>${'<b>Off</b> '.repeat(9)}</div><main>${'<p>Words</p>'.repeat(20)}</main>`);
   const [got] = await counted.read(await page.locator('main').elementHandles());

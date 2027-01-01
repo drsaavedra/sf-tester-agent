@@ -150,7 +150,7 @@ The browser has already turned the SLDS classes and styling hooks into a compute
 - **Only a box size, a position or a relation takes a px tolerance,** and of the relations "in one row" takes none. A style such as `border-radius: 240px` must match exactly.
 - **A relation between two elements is one check,** such as "left of the Add button" or "in one row". It reads both boxes together, and a miss returns both. It compares where they sit, not whether a user sees them ([L67](docs/known-limits.md#layout-readings)).
 - **CSS says what was set, not that a user sees it.** `sf_on_top` checks that nothing covers the element.
-- **Accessibility checks aren't a WCAG audit.** Each one answers one question about one control or text. Contrast over a gradient or an image comes back as not measured, never as a pass. One saved route runs them on a fixture page, and it fails with a pale text and with a button out of the Tab order ([L69 to L71](docs/known-limits.md#layout-readings)).
+- **Accessibility checks aren't a WCAG audit.** Each one answers one question about one control or text. Contrast over a gradient or an image comes back as not measured, never as a pass. One saved route runs them on a fixture page, and it fails with a pale text and with a button out of the Tab order ([L69 to L72](docs/known-limits.md#layout-readings)).
 - **Style checks are new.** One tested route checks a style: a brand button's SLDS class, styling hook, colours, radius and height against the SLDS 2 styling hooks, and each check fails when its expected value changes ([measured](bench/README.md#other-measurements-the-readme-quotes)). Most of my runs check what shows.
 
 ## Access, layer by layer
