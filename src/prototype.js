@@ -7,7 +7,7 @@ const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { SfUiError, lost } = require('./errors');
 const { composed } = require('./composed');
-const { held, read: controlsOf } = require('./semantics');
+const { gone, held, read: controlsOf } = require('./semantics');
 const { newContext, resolve } = require('./act');
 const { RELATIONS, RELATION_PX } = require('./checks');
 const { READ_CHARS, size } = require('./fit');
@@ -332,7 +332,9 @@ async function elementsOf(root, behind, keep, selectors) {
     ids.add(id);
     return Object.defineProperty({ id, kind: e.kind, ...(e.kind === 'control' && { role }), label, ...(e.kind === 'control' && { state }) }, PLACE, { value: { box: e.box, ports: e.ports, unit: e.unit, of: e.i, within: e.within, row: e.row, spot: e.spot } });
   });
-  return { elements, els, more: raw.map((e) => !!e.more), pictures };
+  // Whether all that was read is still on the page: one that left reads as not shown, or with no look.
+  const stays = () => found.evaluate((f, all) => [f.root, ...f.maybe, ...all].every((n) => !n || n.isConnected), els);
+  return { elements, els, more: raw.map((e) => !!e.more), pictures, stays };
 }
 
 // Runs run(keep) and lets go of each handle it kept: the page under test cannot free what one still holds.
@@ -597,7 +599,7 @@ async function against(scope, elements, { ignore = [], only }, keep) {
   const root = keep(await scope.elementHandle());
   const behind = 'what is compared is behind a dialog that is open: compare the dialog (inModal), or close it first';
   if (await modal.covers(scope.page(), root)) throw new SfUiError('NOT_FOUND', behind);
-  const { elements: theirs, els, more } = await elementsOf(root, behind, keep);
+  const { elements: theirs, els, more, stays } = await elementsOf(root, behind, keep);
   const pairs = pairUp(elements, theirs, ignored, asked);
   const instead = inPlaceOf(elements, theirs, pairs, ignored);
   const [failures, notes, gaps] = [new Map(), {}, {}];
@@ -631,6 +633,7 @@ async function against(scope, elements, { ignore = [], only }, keep) {
     const args = { want: e.style, kind: q.kind, more: more[k], px: RELATION_PX };
     looks.push({ e, el: els[k], args, seen: await els[k].evaluate(lookAgainst, args) });
   }
+  if (!await stays()) throw gone(); // before the mouse moves, which can take a panel away
   await atRest(scope.page(), root, looks, keep);
   for (const { e, seen: { differs, unread: gap, during, focus } } of looks) {
     const parts = Object.entries(differs);

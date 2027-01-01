@@ -883,6 +883,36 @@ test('a compare reads again when the page draws an element anew in the middle of
   assert.ok(Date.now() - from >= 1_000 && Date.now() - from < 4_000 && await reads() > 2, 'until its deadline');
 });
 
+test('an element drawn anew at any moment of a compare is read again, not passed or failed unread, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const write = folder(t);
+  const readAt = async (html) => (await prototype.read(page.context().browser(), { path: write('at.html', html) })).elements;
+  // hook: once, in the page, what runs (anew, which draws q again) at a moment of the read.
+  const compare = async (html, q, hook, elements, scope = 'body') => {
+    await page.goto(pathToFileURL(write('page.html', `${html}<script>
+      window.done = 0;
+      const anew = () => { const n = document.querySelector('${q}'); n.replaceWith(n.cloneNode(true)); };
+      const once = (run) => { if (!window.done) { window.done = 1; run(); } };
+      ${hook}
+    </script>`)).href);
+    const r = await prototype.compare(page.locator(scope), elements).catch((e) => ({ code: e.code ?? e.message, ...e.evidence }));
+    assert.equal(await page.evaluate(() => window.done), 1, 'control: it was drawn again');
+    return [r.code, r.passed, r.failed?.map((x) => [x.id, Object.keys(x.style?.page ?? x)])];
+  };
+  const [names, looks] = ['const was = Element.prototype.checkVisibility; Element.prototype.checkVisibility = function (...a) { once(anew); return was.apply(this, a); };', (run) => `const Was = OffscreenCanvas; window.OffscreenCanvas = function (...a) { once(${run}); return new Was(...a); };`];
+  const css = '<style>h1,button{color:#111111;font-size:12px}</style>';
+  const crew = '<h1>Crew</h1><button>Go</button>';
+  const both = await readAt(css + crew);
+  assert.deepEqual(await compare(`${css}<style>button{color:#222222;font-size:20px}</style>${crew}`, 'button', looks('anew'), both), ['PROTOTYPE_MISMATCH', ['heading:Crew'], [['button:Go', ['color', 'fontSize']]]], 'before its look is read');
+  const texts = '<style>p{color:#111111}</style><p>Crew</p><p id="b">Ada</p>';
+  assert.deepEqual(await compare(`${texts}<style>#b{color:#222222}</style>`, '#b', looks('anew'), await readAt(texts)), ['PROTOTYPE_MISMATCH', ['text:Crew'], [['text:Ada', ['color']]]], 'a text too');
+  assert.deepEqual(await compare(css + crew, 'button', names, both), [undefined, ['heading:Crew', 'button:Go'], undefined], 'after its name is read');
+  const collected = `const was = Element.prototype.matches; Element.prototype.matches = function (q) { if (this.localName === 'p' && q.includes('summary')) once(() => setTimeout(anew)); return was.call(this, q); };`;
+  assert.deepEqual(await compare('<section><p>Crew</p></section>', 'section', collected, await readAt('<p>Crew</p>'), 'section'), [undefined, ['text:Crew'], undefined], 'a part that holds texts only');
+  const pill = (colour) => `<style>div{background:${colour}}</style><div><b>Crew</b></div>`;
+  assert.deepEqual(await compare(pill('#222222'), 'b', looks('() => setTimeout(anew)'), await readAt(pill('#111111').replace(/<b>|<[/]b>/g, ''))), ['PROTOTYPE_MISMATCH', [], [['text:Crew', ['backgroundColor']]]], 'right after its look');
+});
+
 test('on a run: a short answer, and what no compare reached, no org', { timeout: 90_000 }, async (t) => {
   const page = await localPage(t);
   const browser = page.context().browser();
