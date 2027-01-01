@@ -159,15 +159,15 @@ async function admin(org, connect = (o, signal) => require('./verify').defaultCo
 const TIMEOUT_MS = { sf_run_route: 300_000, sf_start: 180_000, sf_login_as: 180_000 };
 // A recordAccess check's last read may start just before its timeoutMs ends. ponytail: a nominal margin, not measured.
 const POLL_READ_MS = 30_000;
-// A verify step adds VALIDATE.minutes for a check-only validate or an unreadable (absolute) checksFile, and each
-// recordAccess check's timeoutMs plus one last read, since those checks wait one after another.
+// A verify step adds VALIDATE.minutes for a check-only validate or an unreadable (absolute) checksFile, and the longest
+// timeoutMs of its recordAccess checks, which wait and read at the same time, plus one last read.
 const verifyStepBudgetMs = (s) => {
   const { validates } = require('./verify'); // at call time: verify requires replay at load
   let checks = s.args?.checks;
   if (!checks) try { checks = JSON.parse(fs.readFileSync(s.args.checksFile, 'utf8')).checks; } catch { checks = null; }
   if (!Array.isArray(checks)) return VALIDATE.minutes * 60_000;
-  const waits = checks.filter((c) => c?.kind === 'recordAccess' && Number.isFinite(c.timeoutMs)).reduce((n, c) => n + c.timeoutMs + POLL_READ_MS, 0);
-  return (checks.some((c) => validates(c)) ? VALIDATE.minutes * 60_000 : 0) + waits;
+  const waits = checks.filter((c) => c?.kind === 'recordAccess' && Number.isFinite(c.timeoutMs)).map((c) => c.timeoutMs);
+  return (checks.some((c) => validates(c)) ? VALIDATE.minutes * 60_000 : 0) + Math.max(0, ...waits.map((ms) => ms + POLL_READ_MS));
 };
 // Every sf_wait can run out in turn, as one condition of any can pass late, so each adds its whole timeout.
 const stepBudgetMs = (s) => (s.tool === 'sf_verify_checks' ? verifyStepBudgetMs(s) : s.tool === 'sf_wait' ? s.args?.timeoutMs ?? WAIT_MS : 0);
@@ -210,7 +210,7 @@ function failure(text, steps = []) {
   const verify = steps.find((x) => x.tool === 'sf_verify_checks')?.args;
   // A failed check step reads as the check record a scenario keeps, so explain sees a route red as a scenario red.
   const asCheck = ev.failedAt != null && steps[ev.failedAt] && checks.map(ev.tool, steps[ev.failedAt].args, undefined, { code: ev.code, evidence: ev.evidence });
-  const why = { explain: explain({ failed: [asCheck || (ev.failedAt != null ? { tool: ev.tool, code: ev.code, error: ev.error, evidence: ev.evidence } : { code: body.code, error: body.message })], steps: ran.map((x) => x.tool), verify }) };
+  const why = { explain: explain({ failed: [asCheck || (ev.failedAt != null ? { tool: ev.tool, code: ev.code, error: ev.error, evidence: ev.evidence } : { code: body.code, error: body.message })], steps: ran, verify }) };
   // A wait that ran out names the toasts that did show: an error toast there often says why.
   const toasts = (['TIMEOUT', 'TEXT_COVERED'].includes(ev.code) && ev.evidence?.toasts) || [];
   const shown = toasts.length ? `; toasts shown: ${toasts.map((x) => `${x.type ?? 'toast'} "${[x.title, x.message].filter(Boolean).join(': ').replace(/\s+/g, ' ')}"`).join(', ')}` : '';

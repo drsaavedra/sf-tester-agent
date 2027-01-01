@@ -765,7 +765,7 @@ const handBack = (f) => f.s.page.waitForTimeout(1_000);
 // Saved = the form closes and what it set is proved (a read-back, or a left edit's stamp). Blocked = an error this Save
 // drew: the "We hit a snag." dialog, an inline popover or an Aura error (one an earlier block left is not).
 async function save(f, { timeout = 30_000 } = {}) {
-  await stillOpen(f);
+  await stillOpen(f).catch((e) => { throw Object.assign(e, { unpressed: true }); }); // it wrote nothing: explain asks
   const { page } = f.s;
   await armToasts(page);
   // An inline edit blocks in a popover by its footer, outside the panel, whose links name the fields (measured).

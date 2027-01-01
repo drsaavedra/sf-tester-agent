@@ -28,12 +28,14 @@ function project(t, checks, flows = {}) {
   fs.writeFileSync(file, JSON.stringify({ checks }));
   return { dir, file };
 }
-const gitOf = (changed) => (args) => { if (args.includes('--name-only')) return args.includes('HEAD') && !args.some((x) => x.includes('...')) ? '' : changed.join('\n'); throw new Error(`unexpected git ${args}`); };
+const gitOf = (changed) => (args) => { if (args.includes('--name-only')) return args.includes('HEAD') && !args.some((x) => x.includes('...')) ? '' : changed.join('\0'); if (args.includes('--others')) return ''; throw new Error(`unexpected git ${args}`); };
 // calls holds every sf call the default stub saw: validate() catches a throw, so a test that expects no validate asserts it empty.
 async function run(argv, more = {}) {
   const out = [];
   const calls = [];
-  const code = await cli.main(argv, { log: (l) => out.push(l), warn: (l) => out.push(l), connect: async () => ({ production: false, orgApiVersion: '68.0' }), sf: async (args) => { calls.push(args); throw new Error('no validate expected'); }, ...more });
+  // The org knows each set the persona names, as a regular one: a hand-off asks it for each.
+  const api = { call: async (x, p) => { assert.match(decodeURIComponent(p), /FROM PermissionSet WHERE Name = /); return { records: [{ Id: '0PSnamed', Type: 'Regular', HasActivationRequired: false, PermissionSetGroup: null }] }; } };
+  const code = await cli.main(argv, { log: (l) => out.push(l), warn: (l) => out.push(l), api, connect: async () => ({ production: false, orgApiVersion: '68.0' }), sf: async (args) => { calls.push(args); throw new Error('no validate expected'); }, ...more });
   return { code, out, calls };
 }
 const REPORT = (ok, bad = {}) => JSON.stringify({ status: 0, result: { status: Object.keys(bad).length ? 'Failed' : 'Succeeded', details: { runTestResult: { successes: ok.map((methodName) => ({ methodName })), failures: Object.entries(bad).map(([methodName, message]) => ({ methodName, message: `System.AssertException: Assertion Failed: ${message}` })) } } } });
@@ -118,6 +120,10 @@ test('flowCheck generates the apex a flow needs: createInterview for an autolaun
   assert.match(r.apex.act, /insert r;\nId rid = r\.Id;/);
   assert.match(r.apex.act, /'SELECT ' \+ q \+ ' FROM SfUiDyn__c WHERE Id = :rid', AccessLevel\.SYSTEM_MODE/);
   assert.equal(r.note, null, 'a record-triggered flow is not told as system access: the persona does the DML');
+  // A field or value the check misspells is the check's fault, not the persona's answer (a put needs no access, measured): SETUP, an ERROR.
+  const guarded = (put) => new RegExp(`try \\{ for \\(String k : input\\.keySet\\(\\)\\) \\{ [^\n]*${put}[^\n]*\\} \\} catch \\(Exception e\\) \\{ System\\.assert\\(false, 'SETUP: ' \\+ e\\.getMessage\\(\\)\\); \\}`);
+  assert.match(got.apex.act, guarded('rec\\.put\\(k\\.substring\\(4\\), input\\.get\\(k\\)\\);'));
+  assert.match(r.apex.act, guarded('r\\.put\\(k, input\\.get\\(k\\)\\);'));
   // The generated class is valid for the apex generator: a returns case and a throws case compile into methods.
   const mixed = verify.flowCheck(auto('m', { cases: [...auto('m').cases, { name: 'faults', input: { in_count: -1 }, expect: { throws: 'Count cannot be negative' } }] }), proj, new Map());
   assert.deepEqual(mixed.apex.cases[2].input, { in_count: -1, __reads: '' });

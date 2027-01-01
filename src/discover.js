@@ -254,22 +254,49 @@ async function contextOf(s, objectApiName, { users = [], fields } = {}) {
   const unknown = names.filter((n) => !info.fields[n] && !own.has(n)); // a typo would otherwise follow the object's access
   if (unknown.length) throw new SfUiError('NOT_FOUND', `${obj} has no field ${unknown.join(', ')}${fieldList ? ` (all fields ${fieldList})` : ''}`, { objectApiName: obj, fields: unknown });
   const access = {};
+  // The field whose row decides: a compound's part (BillingCity) is permissionable but the row is on its compound (BillingAddress).
+  const rowOf = (name) => info.fields[name]?.compoundFieldName || name;
+  const takesRow = (name) => own.has(name) || own.has(rowOf(name));
+  const rowsHeld = new Set();
+  // Task and Event have no object row in any set: a user with none there is not decided. Asked once, and only when a user has none.
+  let ruled;
+  const anyRow = () => (ruled ??= q(`SELECT Id FROM ObjectPermissions WHERE SobjectType = '${obj}' LIMIT 1`).then((rows) => rows.length > 0));
+  // The set each row is from, and whether a session must activate it (its assignment is active before that).
+  const { PARENT_FIELDS, parentName, sessionBased } = require('./validity');
+  const { allDataFor, activeSets } = require('./verify');
+  const bySession = (r) => sessionBased(r.Parent);
   for (const user of users) {
     const id = await userId(s, user);
-    const held = `ParentId IN (SELECT PermissionSetId FROM PermissionSetAssignment WHERE AssigneeId = '${id}')`;
-    const [fieldRows, objectRows] = await Promise.all([
-      q(`SELECT Field, PermissionsRead, PermissionsEdit FROM FieldPermissions WHERE SobjectType = '${obj}' AND ${held}`),
-      q(`SELECT PermissionsCreate, PermissionsRead, PermissionsEdit, PermissionsDelete FROM ObjectPermissions WHERE SobjectType = '${obj}' AND ${held}`),
+    const assigned = `IN ${activeSets(id)}`;
+    const [allFieldRows, allObjectRows, system] = await Promise.all([
+      q(`SELECT Field, PermissionsRead, PermissionsEdit, ${PARENT_FIELDS} FROM FieldPermissions WHERE SobjectType = '${obj}' AND ParentId ${assigned}`),
+      q(`SELECT PermissionsCreate, PermissionsRead, PermissionsEdit, PermissionsDelete, ${PARENT_FIELDS} FROM ObjectPermissions WHERE SobjectType = '${obj}' AND ParentId ${assigned}`),
+      // Its own query: a user with View All Data can have no object row that would carry it.
+      q(`SELECT PermissionsViewAllData, PermissionsModifyAllData, ${PARENT_FIELDS.replaceAll('Parent.', '')} FROM PermissionSet WHERE (PermissionsViewAllData = true OR PermissionsModifyAllData = true) AND Id ${assigned}`),
     ]);
+    // View All Data and Modify All Data as object rows with the verbs they give, by verify's own rule.
+    const systemRows = system.map((r) => ({ Parent: r, ...Object.fromEntries(['Create', 'Read', 'Edit', 'Delete'].map((v) => [`Permissions${v}`, allDataFor(v.toLowerCase()).some((p) => r[`Permissions${p}`])])) }));
+    const [fieldRows, objectRows] = [allFieldRows, [...allObjectRows, ...systemRows]].map((rows) => rows.filter((r) => !bySession(r)));
+    const session = [...new Set([...allObjectRows, ...systemRows, ...allFieldRows].filter(bySession).map(parentName))];
+    allFieldRows.forEach((r) => rowsHeld.add(r.Field));
     const any = (rows, key) => rows.some((r) => r[key]);
-    const object = { create: any(objectRows, 'PermissionsCreate'), read: any(objectRows, 'PermissionsRead'), edit: any(objectRows, 'PermissionsEdit'), delete: any(objectRows, 'PermissionsDelete') };
-    access[user] = { object, fields: Object.fromEntries(names.map((name) => {
+    const decided = allObjectRows.length > 0 || await anyRow();
+    const may = (verb) => any(objectRows, `Permissions${verb}`) || (decided ? false : 'not decided');
+    const follow = { create: may('Create'), read: may('Read'), edit: may('Edit'), delete: may('Delete') };
+    access[user] = { object: decided || objectRows.length ? follow : `not decided: no permission set in the org has a row for ${obj}`, fields: Object.fromEntries(names.map((name) => {
       const f = info.fields[name] || {};
-      if (!own.has(name)) return [name, { read: object.read, edit: object.edit && f.updateable !== false, ...(f.required && f.updateable !== false && { required: true }) }];
-      const rows = fieldRows.filter((r) => r.Field === `${obj}.${name}`);
+      if (!takesRow(name)) return [name, { read: follow.read, edit: f.updateable !== false && follow.edit, ...(f.required && f.updateable !== false && { required: true }) }];
+      const rows = fieldRows.filter((r) => r.Field === `${obj}.${rowOf(name)}`);
       return [name, { read: any(rows, 'PermissionsRead'), edit: any(rows, 'PermissionsEdit') }];
-    })) };
+    })), ...(session.length && { notCounted: `${session.join(', ')}: session-based, so each grants only in a session that activates it` }) };
   }
+  // A field with no row in any set reads false for all, though users read some (Event.Location). GROUP BY names another object's field
+  // of that name (Lead.Rating for Account.Rating; 122 objects of a scratch org), so only the name after the dot is compared.
+  const inNone = async (missing) => {
+    const rows = new Set(missing.length ? (await q(`SELECT Field FROM FieldPermissions WHERE SobjectType = '${obj}' GROUP BY Field`)).map((r) => r.Field.split('.').pop()) : []);
+    return missing.filter((n) => !rows.has(rowOf(n)));
+  };
+  const noRow = users.length ? await inNone(names.filter((n) => takesRow(n) && !rowsHeld.has(`${obj}.${rowOf(n)}`))) : [];
   const part = (read, shape) => read.then((rows) => rows.map(shape), (e) => { if (refused(e)) return `not read: ${e.message}`; throw e; });
   const [validationRules, triggers, flows] = await Promise.all([
     part(tooling(`SELECT ValidationName, ErrorDisplayField, ErrorMessage FROM ValidationRule WHERE Active = true AND EntityDefinition.QualifiedApiName = '${obj}'`), (r) => ({ name: r.ValidationName, field: r.ErrorDisplayField, message: r.ErrorMessage })),
@@ -283,6 +310,7 @@ async function contextOf(s, objectApiName, { users = [], fields } = {}) {
     ...(readAs && { readAs }),
     ...(fieldList && { fieldList }),
     ...(users.length && { access }),
+    ...(noRow.length && { noFieldRow: `${noRow.join(', ')}: no permission set in the org has a row for these fields, so read and edit are not decided here: the page or a grants check decides` }),
     onSave: { validationRules, triggers, flows },
   };
 }

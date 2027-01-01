@@ -134,7 +134,7 @@ const esc = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 const toXml = (o) => Object.entries(o).map(([k, v]) => [].concat(v).map((x) => (x === null ? `<${k} xsi:nil="true"/>` : x && typeof x === 'object' ? `<${k}>${toXml(x)}</${k}>` : `<${k}>${esc(x)}</${k}>`)).join('')).join('');
 const envelope = (body, log) => `<?xml version="1.0" encoding="UTF-8"?><soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns="http://soap.sforce.com/2006/04/metadata">${log == null ? '' : `<soapenv:Header><DebuggingInfo><debugLog>${esc(log)}</debugLog></DebuggingInfo></soapenv:Header>`}<soapenv:Body>${body}</soapenv:Body></soapenv:Envelope>`;
 
-function rig(t, { result = RESULT, log = LOG, polls = 1, post, signal, checks = [rec], files = {}, convert, validate } = {}) {
+function rig(t, { result = RESULT, log = LOG, polls = 1, post, signal, checks = [rec], files = {}, convert, validate, sets = [{ Type: 'Regular', HasActivationRequired: false }] } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cascade-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   fs.writeFileSync(path.join(dir, 'sfdx-project.json'), JSON.stringify({ packageDirectories: [{ path: 'force-app' }], sourceApiVersion: '66.0' }));
@@ -165,10 +165,10 @@ function rig(t, { result = RESULT, log = LOG, polls = 1, post, signal, checks = 
     if (++n < polls) return envelope('<checkDeployStatusResponse><result><done>false</done><id>0AfCASCADE</id></result></checkDeployStatusResponse>');
     return envelope(`<checkDeployStatusResponse><result>${toXml({ ...result, done: 'true' })}</result></checkDeployStatusResponse>`, log);
   });
-  const api = { PINNED_VERSION: '60.0', async call(s, p, { method = 'GET' } = {}) { apiCalls.push(`${method} ${decodeURIComponent(p)}`); throw new Error(`unexpected api ${p}`); } };
+  const api = { PINNED_VERSION: '60.0', async call(s, p, { method = 'GET' } = {}) { apiCalls.push(`${method} ${decodeURIComponent(p)}`); if (/FROM PermissionSet WHERE Name/.test(decodeURIComponent(p))) return { records: sets }; throw new Error(`unexpected api ${p}`); } };
   const out = [];
   const slept = [];
-  const go = async (argv = ['verify', '--org', 'o', '--checks', path.join(dir, 'checks.json'), '--cascade']) => ({ code: await cli.main(argv, { log: (l) => out.push(l), warn: (l) => out.push(l), api, sf, git: (args) => (args.includes('--name-only') ? Object.keys(files).join('\n') : ''), connect: async () => ({ production: false, orgApiVersion: '68.0', username: 'u@x' }), soap, signal, sleep: async (ms) => { slept.push(ms); } }), out });
+  const go = async (argv = ['verify', '--org', 'o', '--checks', path.join(dir, 'checks.json'), '--cascade']) => ({ code: await cli.main(argv, { log: (l) => out.push(l), warn: (l) => out.push(l), api, sf, git: (args) => (args.includes('--name-only') ? Object.keys(files).join('\0') : ''), connect: async () => ({ production: false, orgApiVersion: '68.0', username: 'u@x' }), soap, signal, sleep: async (ms) => { slept.push(ms); } }), out });
   return { go, sfCalls, apiCalls, posts, zipped, slept, checks: path.join(dir, 'checks.json') };
 }
 
@@ -176,9 +176,10 @@ test('--cascade is one check-only validate over SOAP, debug header on the deploy
   const r = rig(t);
   const got = await r.go();
   assert.equal(got.code, 0, got.out.join('\n'));
-  // Nothing deploys and nothing is written: no sf deploy, no test run, no API call at all.
+  // Nothing deploys and nothing is written: no sf deploy, no test run, and one read, whether the persona's set is session-based.
   assert.deepEqual(r.sfCalls, ['project convert source --source-dir force-app --output-dir mdapi --json']);
-  assert.deepEqual(r.apiCalls, []);
+  assert.equal(r.apiCalls.length, 1, r.apiCalls.join('\n'));
+  assert.match(r.apiCalls[0], /^GET \/query\?q=SELECT [^;]* FROM PermissionSet WHERE Name = 'SfUi_Probe'/);
   assert.deepEqual(r.posts.map((p) => [p.op, p.debug]), [['deploy', true], ['checkDeployStatus', false], ['checkDeployStatus', false]]);
   // Only the call after done asks for the details.
   assert.deepEqual(r.posts.slice(1).map((p) => /<met:includeDetails>(\w+)/.exec(p.body)[1]), ['false', 'true']);
@@ -189,6 +190,10 @@ test('--cascade is one check-only validate over SOAP, debug header on the deploy
   assert.equal(got.out[i + 1], '  RAN flow S4Cas Probe Flow; trigger S4Cas_ProbeTrigger (SfUiProbe BeforeInsert); rule SfUi_Count_Not_Negative FAIL; rule SfUi_Due_Not_Before_2000 PASS; class S4Cas_Tally');
   assert.equal(got.out[i + 2], 'PASS count-rule accepts (not checked: Apex class access, the page layer, real records and their sharing, a real user\'s role and groups) [verified]');
   assert.equal(got.out[i + 3], '  RAN no trigger, flow, rule or class ran');
+  // A case of a persona with a session-based set is the browser's, and still says what ran.
+  const sess = await rig(t, { sets: [{ Type: 'Session', HasActivationRequired: true }] }).go();
+  const at = sess.out.findIndex((l) => l.startsWith('NEEDS BROWSER count-rule rejects the case went as expected; the test ran without the session-based SfUi_Probe'));
+  assert.equal(sess.out[at + 1], got.out[i + 1], sess.out.join('\n'));
 });
 
 test('--cascade in a namespaced project leaves its own namespaced test class out of RAN, no org', { timeout: 30_000 }, async (t) => {

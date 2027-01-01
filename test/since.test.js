@@ -1,0 +1,104 @@
+'use strict';
+
+// What --since counts as changed, on real git repos: verify and replay read it with one function, verify.changedFiles.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+const cli = require('../src/cli');
+const verify = require('../src/verify');
+
+const D = 'force-app/main/default/';
+const RULES = `${D}objects/A__c/validationRules/`;
+const CHECK = { id: 'a', kind: 'record', covers: ['objects/A__c/validationRules/Old'], persona: { profile: 'Standard User', permissionSets: [] }, object: 'A__c', cases: [{ name: 'ok', fields: {}, expect: { saves: true } }, { name: 'no', fields: {}, expect: { saves: false, error: 'x' } }] };
+const ROUTE = { id: 'r@x', needs: [], status: 'tested', container: 'record page', task: 'Open it', route: [{ tool: 'sf_go', args: { path: '/' } }] };
+
+// A committed project, in a subfolder of its repo when sub is given. git runs in the repo, as the CLI runs in the user's.
+function repo(t, sub = '') {
+  const top = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'since-')));
+  t.after(() => fs.rmSync(top, { recursive: true, force: true }));
+  const root = path.join(top, sub);
+  const git = (args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: top, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  const put = (f, text = '<x/>') => { fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true }); fs.writeFileSync(path.join(root, f), text); };
+  const commit = () => { git(['add', '-A']); git(['commit', '-q', '-m', 'c']); return git(['rev-parse', 'HEAD']).trim(); };
+  put('sfdx-project.json', JSON.stringify({ packageDirectories: [{ path: 'force-app' }], sourceApiVersion: '66.0' }));
+  put('checks.json', JSON.stringify({ checks: [CHECK] }));
+  put('routes.json', JSON.stringify({ combinations: [ROUTE] }));
+  put('.gitignore', 'ignored/\n');
+  for (const n of ['Old', 'Edited', 'Staged', 'Gone', 'Moved']) put(`${RULES}${n}.validationRule-meta.xml`, `<x>${n}</x>`);
+  git(['init', '-q']);
+  return { top, root, git, put, commit, base: commit() };
+}
+async function run(r, argv) {
+  const out = [];
+  const code = await cli.main(argv, { log: (l) => out.push(l), warn: (l) => out.push(l), git: r.git });
+  return { code, out };
+}
+const plans = (r, ref) => ({
+  verify: () => run(r, ['verify', '--plan', '--checks', path.join(r.root, 'checks.json'), `--since=${ref}`]),
+  replay: () => run(r, ['replay', '--plan', '--catalogue', path.join(r.root, 'routes.json'), `--since=${ref}`]),
+});
+
+test('changedFiles gives commits, uncommitted edits and untracked files that are not ignored, relative to the root', { timeout: 60_000 }, (t) => {
+  for (const sub of ['', 'app']) {
+    const r = repo(t, sub);
+    assert.deepEqual(verify.changedFiles(r.base, r.root, r.git), [], 'control: nothing changed');
+    r.put(`${RULES}Committed.validationRule-meta.xml`);
+    r.git(['mv', path.join(r.root, `${RULES}Moved.validationRule-meta.xml`), path.join(r.root, `${RULES}New.validationRule-meta.xml`)]);
+    r.commit();
+    r.put(`${RULES}Staged.validationRule-meta.xml`);
+    r.git(['add', '-A']);
+    r.put(`${RULES}Edited.validationRule-meta.xml`);
+    fs.rmSync(path.join(r.root, `${RULES}Gone.validationRule-meta.xml`));
+    r.put(`${RULES}Untracked.validationRule-meta.xml`);
+    r.put('ignored/x.xml');
+    if (sub) fs.writeFileSync(path.join(r.top, 'beside.txt'), 'outside the project');
+    const names = ['Committed', 'Edited', 'Gone', 'Moved', 'New', 'Staged', 'Untracked'];
+    assert.deepEqual(verify.changedFiles(r.base, r.root, r.git).sort(), names.map((n) => `${RULES}${n}.validationRule-meta.xml`), sub || 'top');
+  }
+});
+
+// git quotes a non-ASCII path without -z, and a quoted path is in no package directory.
+test('changedFiles gives a non-ASCII path as it is on disk, committed, edited or untracked', { timeout: 60_000 }, (t) => {
+  const r = repo(t);
+  const [one, two, three] = ['Pr\u00fcfung', '\u5ba1\u6838', '\u0416'].map((n) => `${D}layouts/A__c-${n}.layout-meta.xml`);
+  r.put(two);
+  const base = r.commit();
+  r.put(one);
+  r.commit();
+  r.put(two, '<y/>');
+  r.put(three);
+  assert.deepEqual(new Set(verify.changedFiles(base, r.root, r.git)), new Set([one, two, three]));
+});
+
+test('verify --since names a rule that is not committed, and replay --since replays for it', { timeout: 60_000 }, async (t) => {
+  for (const [how, change] of [
+    ['untracked', (r) => r.put(`${RULES}Fresh.validationRule-meta.xml`)],
+    ['staged', (r) => { r.put(`${RULES}Fresh.validationRule-meta.xml`); r.git(['add', '-A']); }],
+    ['edited', (r) => r.put(`${RULES}Edited.validationRule-meta.xml`, '<y/>')],
+  ]) {
+    const r = repo(t);
+    const plan = plans(r, r.base);
+    assert.ok((await plan.verify()).out.includes(`since ${r.base}, 0 files changed`), 'control: no change');
+    assert.equal((await plan.replay()).out.at(-1), 'total 0', 'control: no change');
+    change(r);
+    const v = await plan.verify();
+    assert.ok(v.out.includes(`objects/A__c/validationRules/${how === 'edited' ? 'Edited' : 'Fresh'} UNCOVERED`), `${how}: ${v.out.join('\n')}`);
+    const p = await plan.replay();
+    assert.deepEqual([p.code, p.out.at(-1)], [0, 'total 1'], `${how}: ${p.out.join('\n')}`);
+  }
+});
+
+test('a --since that starts with - is bad usage in verify and replay, and git writes no file', { timeout: 60_000 }, async (t) => {
+  const r = repo(t);
+  for (const name of ['verify', 'replay']) {
+    for (const ref of [`--output=${path.join(r.top, 'written')}`, '-p']) {
+      const got = await plans(r, ref)[name]();
+      assert.deepEqual([got.code, got.out[0].split('\n')[0]], [2, `--since must be a git ref, not an option: ${ref}`], `${name} ${ref}`);
+      assert.match(got.out[0], new RegExp(`\nusage: sf-tester ${name} `));
+      assert.deepEqual(fs.readdirSync(r.top).filter((f) => f.startsWith('written')), [], `${name} ${ref}`);
+    }
+  }
+});

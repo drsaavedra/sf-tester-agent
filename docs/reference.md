@@ -281,8 +281,17 @@ route's own `sf_verify_checks` step. When no such call ran, these families print
 Some rules for each family:
 
 - **Field writer.** The save is an insert after `sf_create_record`, and an update after `sf_edit_record` or
-  `sf_edit_inline`. When the steps have no create or edit, the family prints `NOT SEARCHED`. Only a sure last
-  writer is a cause. A tie, a hidden writer or no writer gives no cause. When the record has the expected value,
+  `sf_edit_inline`. Explain uses the last of these steps that can have saved. A form that
+  `sf_cancel` closed saved nothing, and a save that was blocked, or that met a conflict or a duplicate alert, wrote
+  nothing. But when a save that stopped with an error, a click or a key press came between the step and its
+  `sf_cancel`, the form may have saved. Then the line is `NOT SEARCHED`, and no earlier step gives a cause. These cannot
+  save: a save of a form that a dialog covers, a click with `role: "tab"`, and the Tab and Escape keys. The save must
+  be on the record that the failed check read. Else the line is `NOT SEARCHED: field writer: the save was on Contact, not Account`, or
+  `the save was not on Account <id>`. When the steps have no create or edit, the family prints `NOT SEARCHED` too. For a
+  save that did not hold, explain uses the object and the event of that save. Only a sure last
+  writer is a cause. A tie, a hidden writer or no writer gives no cause. A write on a scheduled path of a flow is never
+  sure. An Apex write that the scan cannot read hides each writer before it
+  ([what the scan reads](../automation-scan/README.md#apex-field-writes)). When the record has the expected value,
   this family does not run, because a writer did not cause the difference.
 - **Validation rule.** Explain reads the active rules of the object as `sf_object_context` reads them. The match is
   exact, with spaces removed at the two ends. When no rule matches, or two rules match, there is no cause. Thus a
@@ -290,7 +299,11 @@ Some rules for each family:
 - **Required field.** A page message gives field labels. Explain finds each field from its label in
   `/ui-api/object-info/<object>`. Two fields with the same label give no field. Then explain runs a `pageRequired`
   check of the field, with the profile and sets of the session's user, through the same runner as
-  `sf_verify_checks`.
+  `sf_verify_checks`. That check names no page, so it reads the layout only. The form of the blocked save shows if the
+  user got the layout or a Dynamic Forms page. On the layout, the answer of the check is the cause. On a Dynamic Forms
+  page, only a field that is required on its own definition gives a cause, also when only the org holds the page. When
+  the check says that the field is not on the layout, but the form had the field, the layout is not the cause. The line
+  is then `NOT SEARCHED` and ends with the line of the check. A NEEDS BROWSER answer of the check is `NOT SEARCHED` too.
 - **api/ui split.** Explain loads the record page again and reads the field as `sf_assert_field` reads it. It does
   this only when the page still shows that record, and no form or dialog is open. Else it prints `NOT SEARCHED` with
   the reason. `STALE` and `NOT STALE` lines are observations, not causes, so they are `[verified]`.
@@ -383,7 +396,8 @@ keep such a check in a check file.
   name it, and a failing one of those tests is an ERROR row of its own (`carried test failed:`), which fails the verify
   run. A permission set file goes into the validate only when the persona of a selected `grants` object or field
   check names that set. A group that the persona names goes in with its own file and its member sets, and the test
-  recalculates the group (`Test.calculatePermissionSetGroup`). Other changed sets stay out, because a set can refer to
+  recalculates the group (`Test.calculatePermissionSetGroup`). The test assigns a session-based group as a group too,
+  not as the group's own set. Other changed sets stay out, because a set can refer to
   a tab, an app or an object that the validate does not carry. If a carried set or group fails the validate, verify
   runs the validate one more time without the carried files. The other checks keep the second result, and each
   `grants` row of that persona is an ERROR that names the set and the deploy error. A persona whose own sets did not
@@ -397,22 +411,50 @@ keep such a check in a check file.
 - **`pageRequired` checks** read which layout the persona gets for the record type (`ProfileLayout`), then the
   layout, or a FlexiPage the check names, from the branch's file, else from the org. They save nothing: a field
   required only on a layout is enforced only by the UI. An object with active record types needs one named, and a
-  record type the object lacks is an ERROR, an inactive one is an ERROR, and `Master` is always valid. A check that
-  names a `flexiPage` must also name the `app`, or it is `BAD_CHECK`, because the app decides which page the persona
+  record type the object lacks is an ERROR, an inactive one is an ERROR, and `Master` is always valid.
+  A check with no `flexiPage` reads the layout only, and a Dynamic Forms page can differ from the layout. A field that
+  is required on its own definition is required on each form, thus the check answers from the definition when the layout
+  holds the field. If that check names an `app` that the persona cannot open, it is an ERROR. In all other cases:
+  - With no `app`, the line says `not checked: the Lightning page, only the layout was read`. When the project holds a
+    record page of the object that places fields, the line names the page. A PASS of the layout is then NEEDS BROWSER:
+    give `app`, or `flexiPage` and `app`. A FAIL of the layout stays a FAIL.
+  - With `app`, the check finds the page that the persona gets in that app before it gives a PASS or a FAIL of the
+    layout. A page that places fields is NEEDS BROWSER, and the line gives its name. A page that places no fields, or the
+    standard page, gives the PASS or the FAIL of the layout, and the line names the page in place of `not checked:`. An
+    app that does not exist, or that the persona cannot open, is an ERROR. With no `recordType` on an object with active
+    record types, the check finds the page for each record type.
+
+  The check finds a layout file on
+  the branch by its name in any case, also when the file name has escaped characters (`%28` for a bracket).
+  On a `flexiPage`, the check reads each copy of the field, with its visibility rule and the rules of its containers.
+  The line is NEEDS BROWSER when a required copy has such a rule, or when only some of the copies are required. A field
+  that is required at field level is required on each copy, so the check answers from the field.
+  A layout or a page holds a compound field (`Name`, `MailingAddress`), not its parts. Thus the check reads a part that
+  is not on the form through its compound field, and the detail says so. Required on `Name` applies to `LastName` only.
+  For a part of a different compound field that is required, the line is NEEDS BROWSER, because the form does not say
+  which part is required. A name part on Account is NEEDS BROWSER too, because only a person account has it.
+  A check that names a `flexiPage` must also name the `app`, or it is `BAD_CHECK`, because the app decides which page the persona
   gets. The check finds the persona's page in that app as a `componentVisible` check does. When that page is not the
   named `flexiPage`, the check is an ERROR that names the two pages. When the persona cannot open the app, the check is
   an ERROR that names the persona and the app, read as for a `componentVisible` check. An app that is not on the branch or in the org is
   an ERROR. When the app gives no page for the persona, the default page of the object decides. The org gives that
   default only for a custom object, so for a standard object its file must be on the branch, else the check is an ERROR.
+  A PASS is NEEDS BROWSER, and the line names the set or group, when only a session-based set or group gives the
+  persona the read of the object, the read of the field or the access to the app. A FAIL stays a FAIL. The check reads the
+  access to the object only for a persona with a set or group, and not for a FAIL. When that read fails, a PASS is an
+  ERROR that says why, and a NEEDS BROWSER line adds the error. A persona that cannot read the object gets no different answer: use a `grants` check for that.
 - **`classAccess` checks** say whether the persona can call an Apex class, which a `record` check cannot see because
   `System.runAs` ignores class access. A permission set file on the branch decides for itself (its `<classAccesses>`
   block), else the org's `SetupEntityAccess` for the profile, the named sets and a group's component sets, less what the
   group's muting set mutes, one permission at a time. A group whose file and sets are not on the branch is read
-  through the group's own set (`Type` `Group`), which holds the grants less the muting. Name the `class`, or leave it out and the classes are the ones the covered LWC bundles import
+  through the group's own set, which holds the grants less the muting. The `Type` of that set is `Group`, or `Session`
+  for a session-based group. Name the `class`, or leave it out and the classes are the ones the covered LWC bundles import
   with `@salesforce/apex` or `@salesforce/apexContinuation`, in `.js` and `.ts` files; an LWC checks only its entry
   class. The result names the class's API version, as from 67.0 Apex runs in user mode by default. Author Apex on the
   profile or a set reaches every class, as Salesforce Help says; Modify All Data and View All Data are not modelled, as
   no page checked says what they do to class access.
+  An expected yes that only a session-based set or group gives is NEEDS BROWSER, and the line names the set or group. An
+  unexpected yes from such a source stays a FAIL.
 - **`grants` checks** say whether the persona holds a grant. Give an `object` and `expect` with one or more of `read`,
   `create`, `edit` and `delete`; or an `object`, a `field` and `expect` with `read`, `edit` or both; or a `permission`
   (a custom permission or a user permission, with no object) and `expect.held`. Each verb gives one result.
@@ -435,22 +477,35 @@ keep such a check in a check file.
   flow stops still has the grant. An object or field PASS ends with `not checked:` and the items that `runAs` cannot
   see: a save, Apex class access, the page layer, record sharing, and the role and groups of a real user. To check what
   a save does, write a `record`, `apex` or `flow` check. A FAIL has no such list.
-  A test has no session, so `runAs` cannot activate a session-based set. When the persona names a session-based set
-  and `runAs` says "no" to an expected yes, the line is NEEDS BROWSER and names the set. An expected no stays as it is.
+  A test has no session, so `runAs` cannot activate a session-based set or group. When the persona names one that gives
+  the grant, and `runAs` says "no" to an expected yes, the line is NEEDS BROWSER and names it. An expected no stays as it is.
   A permission check gives NEEDS BROWSER for an expected yes that only a session-based set or group gives. In the two
-  cases, the grant holds only in a session that activates the set. `sf_login_as` runs no login flow, so its session
-  can be without the set: a "no" there is not a FAIL. An unexpected yes from such a source stays a FAIL.
+  cases, the grant holds only in a session that activates the set or group. `sf_login_as` runs no login flow, so its
+  session can be without it: a "no" there is not a FAIL. An unexpected yes from such a source stays a FAIL.
+  A `grants`, `classAccess`, `flowAccess` or `pageRequired` line names only the session-based sets and groups that give an
+  access that the check reads. In these lines, `or` between two names means that one of them is sufficient. `and` means
+  that the session needs the two. A `componentVisible` line gives a list with commas, which does not say which of them are
+  sufficient. A `record`, `apex` or `flow` line names each session-based set
+  and group of the persona. A `recordAccess` line does not know which one gives the access. It names each one that the
+  user holds, or, for a "no", each of these that the persona names.
+  Each PASS and FAIL of a `record`, `apex` or `flow` case is NEEDS BROWSER when the persona names a session-based set or
+  group. The test runs without the set or group, so its answer is not the answer of the persona. The line starts with
+  what the test got. The same check without the session-based name in the persona gives the PASS or FAIL. The run counts
+  the line as "needs browser" and exits 0.
+  For each check that runs under `runAs`, a set or group is session-based as its file says only when the validate
+  carries that file, else as the org says. When the org has no such set or group, the line is an ERROR.
+  A field name or value that a `record` or `flow` case cannot set, and a returned value that JSON cannot serialize, is
+  an ERROR (`SETUP:`) for each persona.
   The `controls` key is a `BAD_CHECK` (`controls is no longer read: runAs answers field access`).
-  A `grants` check covers `permissionsets`, `fields` and
-  `customPermissions` keys. A `permissionsets` key must be one of the persona's own sets, a `fields` key must name the
+  A `grants` check covers `fields`, `customPermissions` and the items that the persona holds: `permissionsets`,
+  `permissionsetgroups`, `mutingpermissionsets` and `profiles`. A `fields` key must name the
   check's object and field, and a `customPermissions` key must name the check's `permission`. A `fields` key thus
-  never selects an object check. A changed profile selects no check, for a persona with permission sets too, because
-  `profiles` is not a cover type: with `--since`, the run prints `not checkable yet: profiles/<name>`. Thus run the
-  checks of a persona whose profile changed again without `--since`. A failure there is part of the change. An object
-  check of a persona with no permission sets has no key to cover. Thus it is a `BAD_CHECK` (`no covers`) with `since`
-  and in a check file, and one `BAD_CHECK` stops the whole run: give it in the `checks` of `sf_verify_checks`, in a call
-  with no `since`. A field check or a permission check of that persona runs with `--since` when the field or the custom
-  permission that it names and covers changed. A field change
+  never selects an object check. An object check of a persona with no permission sets covers `profiles/<name>`, by the
+  file name of the profile. With no key it is a `BAD_CHECK` (`no covers`) with `since` and in a check file, and one
+  `BAD_CHECK` stops the whole run.
+  With `--since`, a changed profile selects only the checks that cover it. Thus run the other checks of that persona
+  again without `--since`. A failure there is part of the change. While the org does not hold a changed profile
+  yet, the check is an ERROR (see "What the org answers for" below). A field change
   reads as covered by the grant read alone, but the grant read proves only field-level security. A change to a formula,
   a picklist value or a required setting on that field needs a `record` check.
 
@@ -468,7 +523,10 @@ keep such a check in a check file.
   the persona's profile and exactly its permission sets: the user `sf_preflight` names, an ERROR when that user does not
   match, or with no named user the persona's `userId` if the check gives one and it matches, else the first match by
   username. When no user matches, the
-  check is an ERROR that says so (`NO_PERSONA_USER`): sf-tester does not make the user. The answer includes object
+  check is an ERROR that says so (`NO_PERSONA_USER`): sf-tester does not make the user.
+  A session-based permission set or group counts in this match only when the persona names it. If the persona names it,
+  the user must hold it. If the user holds one that the persona does not name, the user still matches, because it gives
+  no access until a session activates it. An assignment that expired does not count. The answer includes object
   permissions: a persona with no read on the object cannot read the record, whatever the sharing model. The answer
   does not include restriction rules, because
   `UserRecordAccess` does not read them. The detail of each result says so.
@@ -477,24 +535,40 @@ keep such a check in a check file.
   (for read) or Modify All (for the other verbs), from the user's profile or sets, bypasses the rule, and the answer
   stays. A scoping rule only sets the default records of a list view and does not remove access: the detail names it
   and the answer stays. When the user cannot read the rules (Tooling 400 `INVALID_TYPE`), the detail says
-  `restriction rules not read: can apply`, and a true answer is NEEDS BROWSER. A false answer stays final.
-  For each NEEDS BROWSER line, first read `/ui-api/records/<id>?layoutTypes=Full&modes=View` with `sf_api` `as=user`.
-  A 403 is no access. Open the record page only when that read cannot answer.
+  `restriction rules not read: can apply`, and a true answer is NEEDS BROWSER. A restriction rule does not change a
+  false answer.
+  For a NEEDS BROWSER line about `read`, or when a restriction rule can remove `read` for this user, first read
+  `/ui-api/records/<id>?layoutTypes=Full&modes=View` with `sf_api` `as=user`. A 403 is no access, for each verb. When
+  the line names a session-based set or group, a 403 is not final: it is no access in that session only. A record in
+  the response answers `read` only. For the other verbs, open the record page as the user and look for its own
+  action: Edit, Delete, Change Owner (`transfer`) or Sharing (`share`). A page layout can leave out an action that the
+  user has, thus a missing action alone is not an answer.
   An expected true answer is also NEEDS BROWSER when the user holds a session-based permission set or group: it gives
-  access only in a session that activates it. `sf_login_as` runs no login flow, so its session can be without the set:
-  a "no" there is not a FAIL.
+  access only in a session that activates it. `sf_login_as` runs no login flow, so its session can be without the set
+  or group: a "no" there is not a FAIL.
+  When `UserRecordAccess` says "no" to an expected yes, the line is NEEDS BROWSER if the persona names a session-based
+  set or group that the user holds. The check does not read what the set or group grants. If the user also holds a
+  regular set or group with that name, the name is the regular one. If the persona names no session-based one, the line
+  is a FAIL. An expected no stays as it is. `sf_preflight` asks about the user, thus each session-based set or group
+  that the user holds counts.
   Sharing that an async job writes, for example a sharing rule recalculation, can be late. With `timeoutMs` (a maximum of
-  120000), the check reads the answer again each 500 ms until it agrees with `expect` or the time ends. Without it, the
-  check reads one time. The check reads the org's sharing, not the branch's. With `--since`, when a covered sharing
-  rule or object file changed, the check compares the branch file with the org. For a sharing rule file, it compares
-  the names of the rules, read with `readMetadata`, and each value that a rule in the branch file sets. It does not
+  120000), the check reads the answer again each 500 ms. When `expect` has only true values, the check stops at the first
+  answer that agrees. When `expect` has a false value, the check reads until the time ends and the last answer decides,
+  because a late share can still arrive. Thus the example below always takes 30 s, unless the read fails. The checks
+  with `timeoutMs` wait at the same time, thus a run waits for the longest one, not for the sum. Without
+  `timeoutMs`, the check reads one time. The check reads the org's sharing, not the branch's. With `--since`, when a covered sharing
+  rule or object file changed, the check compares the branch file with the org. It also
+  compares each covered sharing rule or object file that is an item given in `items`, when the project has the file. For
+  a sharing rule file, it compares the names of the rules, read with `readMetadata`, and each value that a rule in the branch file sets. It does not
   compare a label or a description, or a value that only the org sets. For an object file, it compares only
   `sharingModel` and `externalSharingModel` with `InternalSharingModel` and `ExternalSharingModel` of
   `EntityDefinition`. While they are different, the check is an ERROR that names the item, for example
   `sharingRules/<Object>`: deploy the sharing change, then run the check again. A deploy does not remove a sharing
   rule, thus when the org has a rule that the branch file does not have, the ERROR names that rule: a destructive
-  deploy removes it. Without `--since`, the check does not compare. A `recordAccess`
-  check covers `sharingRules/<Object>` and the object's own file, `objects/<Object>/<Object>`, for its own object only.
+  deploy removes it. An item given in `items` is no change, thus its ERROR says only that the project and the org
+  differ: retrieve or deploy, then run the check again. Without `--since` and `--items`, the check does not compare. A `recordAccess`
+  check covers `sharingRules/<Object>`, the object's own file, `objects/<Object>/<Object>`, and
+  `restrictionRules/<Rule>`, for its own object only.
   A changed sharing rule or object file is an item only where a `recordAccess` check reads it.
 
   ```json
@@ -515,6 +589,9 @@ keep such a check in a check file.
     `classAccess`. The persona does not need Run Flows for a restricted flow. For an unrestricted
     flow, the persona needs the Run Flows or the Manage Flow user permission (Help: "Run Flow or Manage Flow"). When
     the persona cannot run the flow and `expect.run` is true, the FAIL names the sets that give access, as for `grants`.
+    When only a session-based set or group lets the persona run the flow, an expected yes is NEEDS BROWSER, and the line
+    names the set or group. An unexpected yes stays a FAIL. If Run Flows comes only from such a source, the check
+    also reads Manage Flow. When a different source gives Manage Flow, the line is a PASS.
     For a restricted flow that only the branch holds, the FAIL names the branch sets that enable it. The check sends
     no query for it. When no branch set enables it, the FAIL says that no branch set grants it and that the org does
     not hold the flow.
@@ -563,6 +640,9 @@ keep such a check in a check file.
     - A filter or sort field that the persona cannot read is NEEDS BROWSER, once for each field. This is not measured.
     - An element whose object comes from a variable is NEEDS BROWSER. An object that is not in the org or on the
       branch is an ERROR that names it. A field that the org does not have, with no branch set row for it, is an ERROR.
+    - When only a session-based set or group gives the persona access that an element needs, the element is NEEDS
+      BROWSER. The line names the object, the fields, and the set or group. When a different source gives the same
+      access, there is no such line. A FAIL stays a FAIL.
     - When no element gives a line, one PASS line (`<flow> data`) says that each object and field is granted. It also
       says that a Get Records leaves out the records that the persona cannot see, restriction rules included. When the
       flow has no data element, the PASS line says that the check read no grant, and that subflows and actions are not
@@ -660,9 +740,8 @@ keep such a check in a check file.
   states and nine targets, and prints `checked 270, matched 270, unknown 0`; it fails if any cell is UNKNOWN. So an administrator with no FLS on the field loses the action. A rule of any other kind (a tab or section holding
   a field or an action) that reads such a field gives `UNKNOWN`, as it was not measured. A field that is in no describe and
   not in the org's custom field list, a `{!Record.a.b}` path across objects, or an object that no permission set holds a row
-  for (Task, Event, User) is not decided and gives `UNKNOWN`. Modify All Data and View All Data are read only from the
-  profile, and only for an object that the branch defines: when a branch set row for that object grants no read and the
-  profile holds one of the two, the object is not decided and gives `UNKNOWN`. In all other cases they are not read.
+  for (Task, Event, User) is not decided and gives `UNKNOWN`. Modify All Data or View All Data, from the profile, a set or a
+  group, gives the read of each object, as for a `pageRequired` check, also when no row gives it.
   The `app` is required (a check without it is `BAD_CHECK`). The
   persona's record page in that app is resolved from the persona's Profile as the org names it, for the `recordType` the
   check names; an object with active record types needs one named, and a record type the object lacks is an ERROR, an inactive one is an ERROR, and `Master` is always valid. When the page is not the named `flexiPage`, the check is an
@@ -678,6 +757,16 @@ keep such a check in a check file.
   rows over-predict standard apps: on a scratch org they gave Standard User 4 standard Lightning apps that the user cannot
   open (measured 2026-12-02), so a check on a standard app can pass for a persona that cannot open it. Not read: a profile
   file on the branch, so a profile change to app visibility counts only after it is deployed.
+  A session-based set or group can give the object read, a field read, a permission that a rule names, the access to the
+  app or Lightning Console User. The check then evaluates each case for each combination of these sets and groups. A PASS
+  is NEEDS BROWSER when one of these answers is different. This applies to a component that shows and to a component that
+  does not show. The line names the sets and groups that can change the answer. It does not say which of them are
+  sufficient. With more than 10 of these sets and groups, the check does not try the combinations: each PASS is NEEDS
+  BROWSER, and the line names them all. A FAIL stays a FAIL. An `UNKNOWN` line names them too, and says what a session
+  without them can show.
+  Two record Ids are equal when they name one record, in the form of 15 or 18 characters. Two values of 15 characters that
+  differ only in case are `UNKNOWN`, because they can be two records or one text code. A value is read as an Id when it has 15 or 18 letters and digits, with 4 digits
+  or more. This is not measured against the rendered page.
   `UNKNOWN` comes from a value the case does not give, an operator other than EQUAL, NE, GT, GE, LT, LE and CONTAINS, a
   comparison that differs only in case, two different texts that read as one number (`'01234'` and `1234`), text a field holds
   compared with `GT`, `GE`, `LT` or `LE`, `AND` mixed with
@@ -696,7 +785,7 @@ keep such a check in a check file.
   namespace name a local bundle. The change selects the check and covers the bundle unless the bundle imports Apex, which
   stays `UNCOVERED` until a `classAccess` check covers it.
 - **`verify --matrix`** prints who sees each component the `componentVisible` checks name, grouped by app, record type, page
-  and target: every persona of a group's checks against every record state (a second state with a taken name is numbered, `high (2)`), as shown, hidden or UNKNOWN, whatever each check expects. A persona the org cannot read, or one that cannot open
+  and target: every persona of a group's checks against every record state (a second state with a taken name is numbered, `high (2)`), as shown, hidden or UNKNOWN, whatever each check expects. When a session-based set or group can change a shown or hidden answer, the cell adds `(the answer can depend on whether the session activates <set>)`, or `which of <set>, <set> the session activates` for more than one. A persona the org cannot read, or one that cannot open
   the app, is an ERROR line, and the matrix goes on but fails. When the component is an LWC on the branch and is named by its componentName, its
   `@salesforce/customPermission` gates are added per persona if a getter or field is exactly the import (or its negation) read by
   `lwc:if` or `if:true`; blocks that read the permission both ways get a line each. A getter that mixes other values, a method or
@@ -723,7 +812,7 @@ keep such a check in a check file.
   marked `PARTIAL`, never complete; a case with no log says `NO LOG`. `replay` refuses the flag. With `--since`, it ends with a `cascade diff:` line against the static map above: what the map named that never ran in any case, and what ran that the map never named (a flow compares by the label the map reads from its file, since the log carries no API name). When two or more flows have one label, the log cannot show which of them ran. The line then names that group in a third part: `ran, the log cannot say which (one label)`. The group can also hold an active flow that the map did not name, if a save can start it: an autolaunched flow or a subflow, but not a screen flow or a scheduled flow. Without `--since` it says the diff needs the map, and with no case that has a log it says the diff did not run. The reader is `src/cascade-log.js`. Setup the test does for the persona (creating the user) runs
   in the same log. The reader takes a log as cut when it holds `MAXIMUM DEBUG LOG SIZE REACHED` or a `*** Skipped N bytes of detailed log` line. Only the second was measured, on 2026-11-11.
 - Each kind covers only what it can test: `record` covers `fields` and `validationRules`; `pageRequired` covers
-  `layouts`, `flexipages`, `fields` and `permissionsets`; `classAccess` covers `classes`, `permissionsets` and `lwc`; `apex` covers `classes`; `flow` covers `flows` and `classes`; `grants` covers `permissionsets`, `fields` and `customPermissions`; `recordAccess` covers `sharingRules` and `objects`; `flowAccess` covers `flows`, `permissionsets` and `fields`; `componentVisible` covers `flexipages` and `permissionsets`; a change to its LWC bundle or to a custom permission the bundle imports selects it, and covers them; when the bundle imports Apex, its `lwc` key stays `UNCOVERED`, but a custom permission it imports is still covered by this check.
+  `layouts`, `flexipages`, `fields` and `recordTypes`; `classAccess` covers `classes` and `lwc`; `apex` covers `classes`; `flow` covers `flows` and `classes`; `grants` covers `fields` and `customPermissions`; `recordAccess` covers `sharingRules`, `objects` and `restrictionRules`; `flowAccess` covers `flows` and `fields`; `componentVisible` covers `flexipages` and `recordTypes`. `pageRequired`, `classAccess`, `grants`, `flowAccess` and `componentVisible` also cover what the persona holds: `permissionsets`, `permissionsetgroups`, `mutingpermissionsets` and `profiles`. For `componentVisible`, a change to its LWC bundle or to a custom permission the bundle imports selects it, and covers them; when the bundle imports Apex, its `lwc` key stays `UNCOVERED`, but a custom permission it imports is still covered by this check.
   Any other cover key is `BAD_CHECK`, and so is a key with an empty part or a key that stops at its type folder (`permissionsets`, `objects/X/fields`). For the keys that follow, the item must also be one that the check reads, or it stays `UNCOVERED`:
   - A `sharingRules` or `objects` key on a `recordAccess` check names the check's `object`.
   - A `fields` key on a `pageRequired` or `grants` check names that check's object and field.
@@ -734,6 +823,14 @@ keep such a check in a check file.
   - A `flows` key on a `flowAccess` check names its `flow`.
   - A `customPermissions` key on a `grants` check names its `permission`.
   - A `permissionsets` key is one of the persona's permission sets, or a set in a group that the persona names.
+  - A `permissionsetgroups` key is a group that the persona names. A `mutingpermissionsets` key is a muting set of such
+    a group.
+  - A `profiles` key is the persona's profile, by its file name. The file name of a standard profile is not its label
+    (`Admin` for System Administrator), so the run asks the org for it.
+  - A `recordTypes` key (`objects/<Object>/recordTypes/<Name>`) names the check's object and `recordType`. The check
+    does not read the picklist values of the record type, and with `--since`, when the record type changed, each line of
+    the check says so: `not checked: the picklist values of <item>`.
+  - A `restrictionRules` key names a rule on the check's `object`.
   - A `flexipages` key names the check's `flexiPage`. A check with no `flexiPage` reads no `flexipages` key.
   - A `layouts` key on a `pageRequired` check counts only when the check has no `flexiPage`.
   - A `classAccess` check that sets `class` covers that class, and a bundle whose Apex imports are all that class, not
@@ -742,7 +839,8 @@ keep such a check in a check file.
   match with the project namespace stripped. Other keys, such as a `record` check's fields, are checked by type only: a key
   may still name an item the check does not read, and it still covers that item. A key of the types above that the
   check does not read covers nothing: `--plan` prints a line `NOTE <check id>: covers <key>, which it does not read, so
-  it covers nothing`, and with `--since` a changed item of that key is `UNCOVERED` (unless another check covers it). A
+  it covers nothing`. `--plan` reads no org. Thus it can print this line for a set in a group or for a
+  standard profile, and the line says why. With `--since`, a changed item of that key is `UNCOVERED` (unless another check covers it). A
   `sharingRules`, `objects` or `customPermissions` item, a class with no `@AuraEnabled` method and a bundle that imports
   no Apex are items only where a check reads or selects them, so such an item goes to the `not checkable yet:` line instead.
 - In a project whose `sfdx-project.json` sets a `namespace`, a custom object name with no prefix that the org does
@@ -754,7 +852,8 @@ keep such a check in a check file.
   pkg__Foo?`); name one to use it. A group that exists but holds no grant-giving set grants nothing. A muting set
   named directly is not found, and the error says it is a muting set. A group whose file and sets are not on the branch gives
   an answer only when its `Status` is `Updated`. With a different status, the group's own set is not recalculated, so
-  the check is an ERROR that names the status, for each kind that reads the group.
+  the check is an ERROR that names the status, for each kind that reads the group. The same rule applies to a
+  session-based group.
   Measured on a scratch org on 2026-12-01: in the group's own set, a muted object or field permission has no row, a
   muted user permission is a `false` column, and a permission that the muting set does not name stays. A muting set
   cannot take Read alone. An object row that mutes only Read does not deploy ("To mute Read, first mute Create, Edit,
@@ -762,6 +861,11 @@ keep such a check in a check file.
   stores no row for it, and the group keeps Read and Edit of the field. Thus a field row in a branch muting set takes
   Read away only when it mutes `readable` and `editable`. A row that mutes only `editable` takes Edit only: this is
   not measured.
+- `--since <ref>` counts these files as changed: the commits from the merge base of `<ref>` and `HEAD`, the edits that
+  are not committed, and the new files that git does not track or ignore. A renamed file counts under its two names.
+  `replay --since` uses the same list. A ref that starts with `-` is bad usage, and the run exits 2.
+- `verify` ignores a part of a metadata file that is in an XML comment, so a grant or a rule in a comment does not count.
+  A deploy payload keeps the file as it is.
 - With `--since`, a changed file maps to an item by its path in a package directory of `sfdx-project.json`: under
   `main/default/`, under `<folder>/main/default/`, or straight under the package directory. The item key is that path
   less `main/default/` (or `<folder>/main/default/`) and its `.cls`, `.trigger` or `.<type>-meta.xml` suffix, so
@@ -771,7 +875,22 @@ keep such a check in a check file.
   package directory is not an item, and that line does not list it. A package directory of `.` (or `./`) holds every
   file of the project, so that line also lists a changed file that is not metadata (`README.md`, `package.json`); where
   a file is under more than one package directory, the longest one names its item.
-- A changed validation rule, field, layout, FlexiPage, permission set, class, LWC bundle or flow that no check covers is `UNCOVERED`, which fails the run, so a gap
+- **What the org answers for.** No check answers from the branch file of a profile or of a restriction rule, and no
+  run deploys one. The answer is from the org's copy. A muting set is the same for an object or field `grants` check.
+  With `--since`, when such an item changed, the run reads the org's copy one time with `readMetadata`, and compares it
+  with the branch file. While they are different, each check that covers the item is an ERROR, and the run exits 1:
+  `<item> on the branch differs from the org: deploy the change, then run again`. The run does the same for an item given
+  in `items`, when the project has its file. That ERROR is `<item>: the project and the org differ: retrieve or deploy,
+  then run again`. When they agree, the check gives its
+  usual answer. The order of the entries, white space, the case of a name and the project's own namespace prefix are no
+  difference.
+  - A profile: only the entries that the branch file lists are compared, because a profile file can be partial. An entry
+    that you remove from the file is thus no difference, and the check answers with the entry that the org holds. To take
+    a grant away, set it to `false`. An entry that is off, and that the org does not list, is no difference.
+  - A muting set: an entry that only the org has is also a difference, because the file is the whole set. A mute of
+    `readable` alone is not compared, because the org keeps no row for it.
+  - A restriction rule: the label, the description and the version are not compared.
+- A changed validation rule, field, record type, layout, FlexiPage, permission set, permission set group, muting set, profile, restriction rule, class, LWC bundle or flow that no check covers is `UNCOVERED`, which fails the run, so a gap
   no check claims is never silent. A class is checkable when it has an `@AuraEnabled` method, a bundle when it imports Apex, or when a check
   covers it; a deleted class or bundle no check covers is not checkable. A class in a subfolder is keyed with it
   (`classes/services/Foo`). A flow or a trigger in a subfolder of `flows/` or `triggers/` is keyed by its name only (`flows/Foo`, `triggers/Foo`), because its API name is unique. A trigger's source and its meta file are one item. The cascade map also finds triggers and record-triggered flows in subfolders. It reads a link to a file, and it does not follow a link to a folder. The class and flow lookups of `verify` do the same, and they skip a dead link. `--plan` lists each changed item with the checks that cover it and runs nothing.
@@ -819,7 +938,7 @@ keep such a check in a check file.
   `sfdx-project.json` directly.
 - Limits: the layout assignment is read from the org, so a branch that changes a profile's layout assignments is
   checked against the old one. A page check reads the persona's profile, permission sets and permission set groups for
-  field read access, a group's muting included, but not record type visibility. A file the branch adds but has not committed or staged is not in the diff.
+  field read access, a group's muting included, but not record type visibility.
 
 `test/fixture/verify-checks.json` is a worked check file.
 
@@ -913,6 +1032,11 @@ product. It still fails the run. These stay `FAIL`, because the change under tes
 org refuses, and a restart or `sf_login_as` that cannot open the route's app (`APP_UNAVAILABLE`). A failed route whose
 rerun stops before the route keeps its first failure, and its line says `rerun could not start`.
 
+`sf-tester --help` or `-h` prints the usage of `replay` and `verify`, and exits 0.
+`replay --help` and `verify --help` print the usage of that command. An unknown command exits 2, and the message names
+it. Options with no command, and a call with no arguments, print the usage and exit 2. Thus a CI job whose command is an
+empty variable fails.
+
 It exits 0 when every route passes, and 1 when a route fails or errors, any route is stale to remap (also when every route is), a
 record could not be deleted, a route cleanup failed or the run stopped on an error. It exits 2 on bad usage: no catalogue, an org alias with no
 auth here, an org that cannot be read at connect (its auth or its API, as `verify`), or no route run at all for a
@@ -944,8 +1068,9 @@ job (SIGTERM) finishes the route in hand, deletes what the run made, and exits 1
 alias owner, through the API. On a production org it prints `production org: <alias>` before it creates any; use a catalogue whose placeholders
 name them as test records.
 
-`--since <git-ref>` replays only the routes a change can reach. It reads `git diff <ref>...HEAD`, so a pull request
-is measured from where it branched, and a renamed file counts under both names. It reads every `sfdx-project.json`
+`--since <git-ref>` replays only the routes a change can reach. It reads the commits from the merge base, so a pull
+request is measured from where it branched. In a local checkout, it also reads the edits that are not committed and the
+new files that git does not ignore. A renamed file counts under both names. It reads every `sfdx-project.json`
 in the repo, tracked or new, a project in a subfolder too, and takes each one's package directories under its folder.
 
 - A new or changed catalogue entry selects itself. A changed placeholder selects every route whose `needs` reach it.
@@ -960,9 +1085,10 @@ in the repo, tracked or new, a project in a subfolder too, and takes each one's 
   smoke slice, as `(metadata)` and `(project)` (the fixture's own project files under `test/fixture/` print with no
   tag). Paths match in any case, and a package directory of `.` holds every
   file under its project's folder, which for the top `sfdx-project.json` is the whole repo.
-- The smoke slice is the first route of each container without `sideEffects`, about 36. Changes to `src/`,
-  `package.json`, `.github/workflows`, a permission set or profile, an app (every route runs in one), the fixture
-  project outside `force-app`, or a fixture or package file no route names select it.
+- The smoke slice is the first route of each container without `sideEffects`, about 36. Changes to `src/`, the
+  code of `automation-scan/` (`src/` uses it), `package.json`, `.github/workflows`, a permission set or profile, an app
+  (every route runs in one), the fixture project outside `force-app`, or a fixture or package file no route names
+  select it.
 - A tool's own file under `src/` (`list.js`, `form.js`, `nav.js`; the `TOOLS` map in `src/select.js`) also selects the
   routes with a step that file is for, under `tools`: a step of its tool, or any step aimed at a component
   (`lwcApiName`, for `lwc.js`), a modal (`inModal`, for `modal.js`) or an iframe (`frame`, for `layer.js`). A route that reaches
@@ -1031,8 +1157,9 @@ what each set grants, and the user's Id, in
 `validity.persona` and at the end of the id (`combobox@record-tab~standard-platform-user~sfui-probe-read`). So you can
 save one route once for each persona. The replay logs in as an active user with that profile and exactly those
 permission sets: the saved user while that user still matches, as two users of one persona can see different records,
-else the alias's user, else the first match by username. So Login As must be on, unless the alias's user matches and
-is the one picked; with Login As off, the replay skips the saved user. A route run as another user than the saved one
+else the alias's user, else the first match by username. The saved persona does not include a session-based permission
+set or group, and a user who holds one still matches. A user who holds a saved name only as a session-based set or
+group does not match. An assignment that expired does not count. So Login As must be on, unless the alias's user matches and is the one picked; with Login As off, the replay skips the saved user. A route run as another user than the saved one
 says so (`ran as <user>, not the saved user <id>`) on its console line and in the `--junit` output. `replay --baseline`
 keeps the saved user. If no user matches, the route is an `ERROR` with `NO_PERSONA_USER`: the org has no test user for
 it, so the product did not run. When the alias's user cannot open the app saved with the route (`APP_UNAVAILABLE`), the replay starts

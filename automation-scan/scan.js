@@ -1,10 +1,8 @@
 #!/usr/bin/env node
 'use strict';
 
-// scan: node automation-scan/scan.js <metadata dir> --object <Obj> --event <insert|update|delete|undelete> --field <Field> [--record <state.json>] --out <file.json>
-// Reads the folder with no org connection and writes one JSON file: { chain, lastWriter, ambiguous, cycles, blindSpots },
-// plus { dropped, blockedBy, ignoredState } with --record. In state.json the root object's `count` (records in the DML)
-// or `rows` (one entry per record) gives the run count; with neither, a write under a static guard is not named.
+// scan: reads a metadata folder with no org connection and writes one JSON file: { chain, lastWriter, ambiguous, cycles, blindSpots },
+// plus { dropped, blockedBy, ignoredState } with --record. See USAGE below and automation-scan/README.md for the state file.
 const fs = require('node:fs');
 const { read } = require('./read');
 const { chain } = require('./chain');
