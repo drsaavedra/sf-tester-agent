@@ -574,23 +574,27 @@ async function nodes(scope, { frame, timeout = 10_000, ...aim }) {
 }
 
 // What measure reads of an aim, with to, the reading of the one other element: both boxes in one state of the page, since
-// the first is read again after the second, and a move in between reads both again.
+// both are read again STILL_GAP_MS later, and a move of either in between reads them once more.
 const STILL_MS = 5_000;
+const STILL_GAP_MS = 100; // over some frames: inside one, an element that slides has one box
 async function relate(scope, aim, toScope, toAim) {
   const [from, other] = [{ ...aim, one: !!aim.nth, hidden: true }, { ...toAim, one: true, hidden: true }];
-  const boxes = (r) => JSON.stringify(r.elements.map((e) => [e.rect, e.hidden]));
-  for (const end = Date.now() + STILL_MS; ; await new Promise((r) => setTimeout(r, 100))) {
-    const out = await measure(scope, from);
-    const { elements: [to] } = await measure(toScope, other);
-    if (!out.count) return { ...out, to };
-    if (boxes(out) === boxes(await measure(scope, from))) {
+  const both = async () => { const out = await measure(scope, from); return { ...out, to: (await measure(toScope, other)).elements[0] }; };
+  const boxes = (r) => JSON.stringify([...r.elements, r.to].map((e) => [e.rect, e.hidden]));
+  let out = await both(); // it can wait for either element, so the time to stand still starts after it
+  for (const end = Date.now() + STILL_MS; out.count; ) {
+    await new Promise((r) => setTimeout(r, STILL_GAP_MS));
+    const was = boxes(out);
+    out = await both();
+    if (boxes(out) === was) {
       const [mine, [its]] = [await nodes(scope, from), await nodes(toScope, other)];
       const apart = (await mine[0]?.ownerFrame()) !== (await its.ownerFrame()); // a node is comparable in its own frame only
       if (!apart && await its.evaluate((el, all) => all.includes(el), mine)) throw new SfUiError('BAD_ARGS', 'expect.to is the element itself, or one of those the selector matches: aim it, or the selector, at another', { to: toAim });
-      return { ...out, to };
+      break;
     }
-    if (Date.now() >= end) throw new SfUiError('TARGET_MOVED', `the element still moved after ${STILL_MS / 1_000} s, so the two boxes were never read together: wait for it to stop, then measure again`, { boxes: out.elements.map((e) => e.rect) });
+    if (Date.now() >= end) throw new SfUiError('TARGET_MOVED', `one of the two elements still moved after ${STILL_MS / 1_000} s, so the two boxes were never read together: wait for it to stop, then measure again`, { boxes: out.elements.map((e) => e.rect), to: out.to.rect });
   }
+  return out;
 }
 
 module.exports = { onTop, measure, relate, oneFrame, read };

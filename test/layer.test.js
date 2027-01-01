@@ -289,6 +289,45 @@ test('layer relate reads two elements in one state of the page, no org', { timeo
     await moving(Infinity);
     await assert.rejects(held({ name: 'Clear' }, { name: 'Add' }, ['leftOf']), code('TARGET_MOVED', /still moved after 5 s/));
   });
+
+  // Add goes to each place in turn, once per read of it, or every 60 ms from the first read.
+  const sliding = async (places, every) => {
+    await open();
+    await page.evaluate(([lefts, every]) => {
+      const add = document.querySelector('#add');
+      const box = add.getBoundingClientRect.bind(add);
+      const go = () => { if (lefts.length) add.style.left = `${lefts.shift()}px`; };
+      let started;
+      add.getBoundingClientRect = () => { if (!every) setTimeout(go); else started ??= setInterval(go, every); return box(); };
+    }, [places, every]);
+  };
+
+  await t.test('a to that moves beside a still element is read where it stops, for a pass and for a miss', async () => {
+    await sliding([190]);
+    await page.evaluate(() => { document.querySelector('#add').style.left = '20px'; });
+    await held({ name: 'Clear' }, { name: 'Add' }, ['leftOf']); // it was over Clear when it was read first
+    await sliding([20]);
+    await assert.rejects(held({ name: 'Clear' }, { name: 'Add' }, ['leftOf']), (e) => code('MEASURE_MISMATCH')(e) && e.evidence.actual.to.x === 20);
+  });
+
+  await t.test('a to that stands still for a moment on its way has not stopped', async () => {
+    await sliding([300, 280, 260, 240, 220, 200, 180, 160, 140, 120, 100, 80, 60, 40, 20], 60);
+    await assert.rejects(held({ name: 'Clear' }, { name: 'Add' }, ['leftOf']), (e) => code('MEASURE_MISMATCH')(e) && e.evidence.actual.to.x === 20);
+  });
+
+  await t.test('the wait for an element to show takes nothing from the 5 s it has to stand still', async () => {
+    await open();
+    await page.evaluate(() => {
+      const [add, clear] = [document.querySelector('#add'), document.querySelector('.c')];
+      clear.remove();
+      setTimeout(() => {
+        document.querySelector('section').prepend(clear);
+        const box = add.getBoundingClientRect.bind(add);
+        add.getBoundingClientRect = () => { setTimeout(() => { add.style.left = '20px'; }, 50); return box(); };
+      }, 5_200);
+    });
+    await assert.rejects(held({ name: 'Clear', timeout: 10_000 }, { name: 'Add' }, ['leftOf']), code('MEASURE_MISMATCH', /leftOf is off by 70 px/));
+  });
 });
 
 // textBox on a local page: a label whose block is wider than its text, the same label with its last word in a span

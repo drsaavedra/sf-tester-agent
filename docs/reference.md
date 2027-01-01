@@ -1625,7 +1625,7 @@ Some codes have cases that their message in the table does not show:
   - With a `selector`, each match must have all the relations. No match gives `MEASURE_MISMATCH`. When more than 50 match and the first 50 pass, the
     answer is `BAD_ARGS`, because the tool did not read the others.
   - `MEASURE_MISMATCH` gives the two boxes in `actual`, and the relations that are not true in `failed`. An element that has no box, or that CSS hides, has no relation.
-- `TARGET_MOVED` from `sf_measure` with `relations`: the element continued to move for 5 s, thus the tool did not read the two boxes together.
+- `TARGET_MOVED` from `sf_measure` with `relations`: one of the two elements continued to move for 5 s, thus the tool did not read the two boxes together.
   Wait until it stops, then measure again.
 - `AMBIGUOUS` for a component (`lwcApiName`): more than one copy shows. `copies` gives the text of each copy and the components that it is in. When the page
   has the component in more than one place, `places` gives them. Give `lwcNth`, a number from 1. `nth` counts the elements in the component, not
