@@ -705,7 +705,7 @@ async function saveRun(led, title, steps, weak, from) {
   const replay = (id, file) => `node ${sq(join(__dirname, 'cli.js'))} replay --catalogue ${sq(file)} --org ${sq(led.org)} --only '^${id}$'`;
   try {
     if (led.saveRoutes === false) return no('SAVE_ROUTES_OFF'); // sf_start's saveRoutes, off by default on production
-    const checked = (list) => list.some((x) => !x.weak && x.tool in checks.FAIL && (!checks.NEEDS_EXPECT.includes(x.tool) || x.args.expect) && !checks.ofDensity(x.tool, x.args.expect?.path) && !(x.tool === 'sf_list' && checks.LIST_UNCHECKED.includes(x.args.action)));
+    const checked = (list) => list.some((x) => x.tool in checks.FAIL && checks.proves(x.tool, x.args.expect, x.weak) && (!checks.NEEDS_EXPECT.includes(x.tool) || x.args.expect) && !(x.tool === 'sf_list' && checks.LIST_UNCHECKED.includes(x.args.action)));
     // A negative scenario's step that fails on purpose is never captured, so its route would pass what it should refuse.
     if (led.kinds.get(title) === 'negative') return no('NEGATIVE');
     if (!steps.length) return no('NO_STEPS');

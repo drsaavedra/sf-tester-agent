@@ -524,7 +524,7 @@ test('a pass of the density alone proves nothing, and still clears its own fail;
     assert.deepEqual([checks.decide([failed], 'positive', 'PASS'), checks.decide([failed, passed], 'positive', 'PASS')], ['FAIL', 'PASS'], `${tool}: a density read as null first`);
   }
   const api = { path: '/x', expect: { path: 'density', equals: 1 } };
-  assert.equal(checks.ofDensity('sf_api', api.expect.path), false);
+  assert.deepEqual([checks.proves('sf_api', api.expect), checks.proves('sf_api', api.expect, true), checks.proves('sf_measure', api.expect)], [true, false, false]);
 });
 
 test('expectReading passes within the tolerance and throws MEASURE_MISMATCH outside it, for a number, a boolean and a missing path', () => {
