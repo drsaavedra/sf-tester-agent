@@ -12,7 +12,7 @@ Generated from `test/fixture-components/manifest.md`. A box is ticked only when 
 
 | Component | Can be tested | Tool | In the fixture | Note |
 |---|---|---|---|---|
-| [lightning-button](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-button) | [x] | sf_click, sf_wait, sf_toasts | in fixture |  |
+| [lightning-button](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-button) | [x] | sf_click, sf_wait, sf_toasts, sf_measure, sf_press | in fixture |  |
 | [lightning-button-group](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-button-group) | [x] | sf_click, sf_wait | deployed |  |
 | [lightning-button-icon](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-button-icon) | [x] | sf_click | in fixture |  |
 | [lightning-button-icon-stateful](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-button-icon-stateful) | [x] | sf_click, sf_measure | in fixture |  |
@@ -55,9 +55,9 @@ Generated from `test/fixture-components/manifest.md`. A box is ticked only when 
 | [lightning-dual-listbox](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-dual-listbox) | [x] | sf_click, sf_measure | in fixture |  |
 | [lightning-file-upload](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-file-upload) | [x] | sf_upload_file | in fixture |  |
 | [lightning-input type=text](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-input) | [x] | sf_fill, sf_click | in fixture |  |
-| [lightning-input type=checkbox](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-input) | [x] | sf_click, sf_measure | in fixture |  |
+| [lightning-input type=checkbox](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-input) | [x] | sf_click, sf_measure, sf_press | in fixture |  |
 | [lightning-input type=checkbox-button](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-input) | [x] | sf_click, sf_measure | in fixture |  |
-| [lightning-input type=toggle](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-input) | [x] | sf_click, sf_measure | in fixture |  |
+| [lightning-input type=toggle](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-input) | [x] | sf_click, sf_measure, sf_press | in fixture |  |
 | [lightning-input type=date](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-input) | [x] | sf_fill, sf_press, sf_measure | in fixture |  |
 | [lightning-input type=datetime](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-input) | [x] | sf_fill, sf_measure | in fixture |  |
 | [lightning-input type=time](https://developer.salesforce.com/docs/platform/lightning-component-reference/guide/lightning-input) | [x] | sf_fill, sf_press, sf_wait | in fixture |  |

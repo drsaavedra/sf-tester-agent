@@ -1651,6 +1651,33 @@ Some codes have cases that their message in the table does not show:
   - With a `selector`, each match must have all the relations. No match gives `MEASURE_MISMATCH`. When more than 50 match and the first 50 pass, the
     answer is `BAD_ARGS`, because the tool did not read the others. When one of the first 50 fails, the message also tells how many it did not read.
   - `MEASURE_MISMATCH` gives the two boxes in `actual`, and the relations that are not true in `failed`. An element that has no box, or that CSS hides, has no relation.
+- `control` in the result of `sf_measure` is what a screen reader gets for the element. Chrome's accessibility tree gives it. It is there with `control: true`, or
+  when `expect.path` is in it, for example `elements.0.control.name`.
+  - `role` is the word that Chrome uses, and it can be different from the ARIA word. An `<img>` is `image`, a date box is `Date`, and a `lightning-input` toggle is `switch`.
+  - `named` is `false` when `name` has nothing that a person can read, for example only spaces or characters of an icon font.
+  - The states are `disabled`, `checked`, `expanded`, `selected`, `pressed`, `required` and `readonly`. `disabled` is always there. A different state that is not
+    there is not known: it is not `false` (L71 in [Known limits](known-limits.md#layout-readings)).
+  - An element that Chrome keeps out of the tree has the role `none`, and `ignored` gives the reason.
+  - For a label, `control` is that of the control that the label is for. SLDS hides a checkbox or a toggle and draws its label. `rect`, `styles` and
+    `contrast` stay those of the label.
+- `contrast` in the result of `sf_measure` is the contrast of the text in the element, as WCAG 2 AA (1.4.3) measures it. It is there with `contrast: true`, or when `expect.path`
+  is in it. To check it, use `expect: { "path": "elements.0.contrast.ok", "value": true }`. With a `selector`, this path checks only the first match.
+  - `needs` is 4.5, or 3 for large text (24 px, or 18.66 px and bold). `ratio` is the measured value, and `ok` tells if it is sufficient. When the element has more
+    than one text, the answer is for the `text` with the lowest margin.
+  - A disabled control and its label have no minimum: `ok` is `true`, with `exempt: "disabled"`.
+  - `unknown` gives the reason when the tool cannot calculate the contrast. Examples are a gradient, an image, a filter, a text shadow, a layer over the text, and colours that continue to change.
+    There is then no `ok`. If a different text in the element is too low, the answer is that text, with `ok: false`.
+- `sf_press` with `to` is a check that Tab reaches a control. `key` is `Tab` or `Shift+Tab`. The tool starts where the focus is, and presses the key one time or more until the control
+  has the focus. The answer has `presses`, `control` and `focusShows`. Then press `Enter` or `Space` without `to`, and check what that did.
+  - `focusShows` tells if the focus shows. The tool compares pictures of the control, and of 8 px around it, with the focus and without it. With `focusShows: true` in the call,
+    a focus that does not show gives `FOCUS_NOT_SHOWN`.
+  - A text box can show its focus only by its text cursor, and WCAG 2.4.7 accepts that. `focusShows` is then `true`, with `shownBy: "text cursor"`.
+  - To make the pictures, each `sf_press` with `to` takes the focus away from the control and gives it back, by script. This also occurs without `focusShows: true`. Thus the blur and focus handlers of
+    the page run, and an inline edit can save or close. An error that shows after the call can come from the tool.
+- `NOT_REACHED` from `sf_press`: the focus did not get to the control in 200 presses. The tool stops before that when the focus comes back to an earlier control, or stays in one place for 10 presses.
+  `stops` gives the last controls that had the focus. In a tab set or a radio group, Tab reaches only one item, and the arrow keys reach the others. Thus give the selected tab as `to`, and then press the arrow keys.
+- `CANNOT_TELL` from `sf_measure` or `sf_press`: the tool could not measure the contrast, or could not tell if the focus shows. It is not a pass and not a fail: report it as not measured. Its check record has
+  `pass: null` and `weak: true`. It does not remove an earlier FAIL. A saved route that gets it stops there and fails.
 - `TARGET_MOVED` from `sf_measure` with `relations`: one of the two elements continued to move for 5 s, thus the tool did not read the two boxes together.
   Wait until it stops, then measure again.
 - `AMBIGUOUS` for a component (`lwcApiName`): more than one copy shows. `copies` gives the text of each copy and the components that it is in. When the page
@@ -1706,7 +1733,7 @@ Some codes have cases that their message in the table does not show:
 - `NO_CHECK`: no check ran in the scenario, none ran after its page opened, or each one is weak. A check is weak when its `expect` copies
   a reading of the same run. An `sf_wait` with `any` is weak when only an error toast met it and the condition names no `type`. The
   types are `success`, `error`, `warning` and `info`. An `sf_wait` with `gone` is weak when it has `cutShort: true`: `timeoutMs` ended before the 3 s.
-  An `sf_wait` with `maybeUnsaved: true` is weak too. A check of only `density` does not count: it can fail a scenario, but it does not prove the layout. An `sf_wait` with `gone: true` on `Refresh Now`
+  An `sf_wait` with `maybeUnsaved: true` is weak too, and a check that gave `CANNOT_TELL`. A check of only `density` does not count: it can fail a scenario, but it does not prove the layout. An `sf_wait` with `gone: true` on `Refresh Now`
   does not count either: it only shows that the density was saved.
 - `NO_ENTRY`: the route does not open its own page, so it cannot replay alone. With a `message`, `sf_go` with `to: "back"` went to a page, or closed a window, that no step of the scenario opened.
 - Any code from the table, when saving threw it, such as `NO_CATALOGUE` or `DUPLICATE_ID`.
@@ -1726,6 +1753,7 @@ Two records are the same check when all of these are the same:
   `sf_wait` is its `lwcNth`, when you give it: waits on two copies of a component are two checks. Without `lwcNth`, a wait has no target, and a wait for the
   same condition in a different component is the same check. A wait that passes with `lwcNth` also removes an earlier FAIL of the same condition without
   `lwcNth`. A pass without `lwcNth` does not remove a FAIL with one, because it does not tell which copy passed.
+  The target of an `sf_press` with `to` is the `key` and `to`. A call with `focusShows: true` and a call without it are two checks.
 - The user, in `user`. An `sf_api` read with `as: "admin"` has the owner of the org alias as its user.
 - The page size, in `viewport`, when the check reads the page. An `sf_wait` in a popup has the size of the first page. After `sf_viewport` resizes a popup
   that opened with its own size, a wait in it has the size of the popup and `popup: true`, thus it is a different check. An `sf_api` check and an `sf_assert_field` with `via: "api"` have no `viewport`.

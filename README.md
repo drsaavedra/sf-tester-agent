@@ -14,6 +14,7 @@ Apex and Jest tests while I build. Test Driven Verification after.
 
 - **[What each user sees.](#the-page-as-that-user)** 52 MCP tools, one per thing a user does, driven by Playwright in your installed Chrome, as the real user through Login As. It checks what a page, a modal or a hover panel shows that user. It finds its way from the org's metadata and the accessibility tree, never from screenshots. Lookups, Dynamic Forms, list views, vanishing toasts and covered text are handled once, in code.
 - **[How it looks, from the CSS.](#look-and-layout-from-the-css)** It reads each element's computed style: an SLDS class, an exact colour, a corner radius, a size in px. The expected value comes from the design system or the prototype, never from the screen.
+- **[Keyboard, focus, name and contrast.](#look-and-layout-from-the-css)** When the brief asks for accessibility, it checks that Tab reaches a control and its focus shows, that a screen reader gets its name and state, and that its text meets WCAG AA contrast.
 - **[Each user's access, layer by layer.](#access-layer-by-layer)** The reason a thing doesn't show. Before any page opens, it reads whether each user is set up. Then it checks permissions, field security, sharing, Apex class access and screen flows, for the persona's profile and permission sets. A failed check names its layer, and a missing permission names the permission sets that give it. When a page test fails, explain names the likely cause.
 - **[Regression replay with no model.](#replay-with-no-model)** A passing scenario saves its tool calls as a route, and CI replays it with no model and no tokens. Each route is checked against the org first, and a stale one is refused by name. `--since` replays only what a diff can reach.
 - **[Verdicts you can check.](#evidence-you-can-check)** Code decides PASS or FAIL from checks it can read back, such as a saved value or a shown text, and on a positive scenario it can overrule the agent. Every pass needs a control: a check that could have failed. The tester can't deploy or edit code. Where it loses, and where a verdict can still be wrong, are listed below.
@@ -137,12 +138,16 @@ The browser has already turned the SLDS classes and styling hooks into a compute
 | A hover or focus style | `sf_hover`, then `sf_measure` |
 | A narrower window | `sf_viewport`, then `sf_measure` |
 | Text that wraps or is cut off | `sf_measure` with `textBox` |
+| Text contrast, WCAG AA | `sf_measure` with `contrast` |
+| What a screen reader gets: role, name, state | `sf_measure` with `control` |
+| Tab reaches it, and its focus shows | `sf_press` with `to` and `focusShows` |
 
 - **The expected value comes from the spec,** the design system or the prototype, never from the first run's screen.
 - **A value is compared exactly as the browser writes it,** letter case included. A computed colour reads as `rgb(6, 106, 254)`. A styling hook reads with any `var()` resolved and in the letter case the org declares, so the SLDS docs' `#066AFE` is `#066afe` in the org.
 - **Only a box size, a position or a relation takes a px tolerance,** and of the relations "in one row" takes none. A style such as `border-radius: 240px` must match exactly.
 - **A relation between two elements is one check,** such as "left of the Add button" or "in one row". It reads both boxes together, and a miss returns both. It compares where they sit, not whether a user sees them ([L67](docs/known-limits.md#layout-readings)).
 - **CSS says what was set, not that a user sees it.** `sf_on_top` checks that nothing covers the element.
+- **Accessibility checks aren't a WCAG audit.** Each one answers one question about one control or text. Contrast over a gradient or an image comes back as not measured, never as a pass. One saved route runs them on a fixture page, and it fails with a pale text and with a button out of the Tab order ([L69 to L71](docs/known-limits.md#layout-readings)).
 - **Style checks are new.** One tested route checks a style: a brand button's SLDS class, styling hook, colours, radius and height against the SLDS 2 styling hooks, and each check fails when its expected value changes ([measured](bench/README.md#other-measurements-the-readme-quotes)). Most of my runs check what shows.
 
 ## Access, layer by layer
