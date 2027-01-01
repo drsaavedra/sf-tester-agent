@@ -97,7 +97,7 @@ const collect = composed((root) => {
 });
 
 // The elements, from what collect found and the kind of each maybe: { kind, i, label, box, unit, el, more, ports }. i is the place in maybe of it, or of the
-// control a text labels; unit the box of both; el what its look is read from, if any. selectors, for a prototype, adds within (those that hold it) and row.
+// control a text labels; unit the box of both; el what its look is read from, if any. selectors, for a prototype, adds within (those that hold it), row and spot (where the file holds it).
 const list = composed((found, { kinds, selectors }) => {
   const order = new Map(found.all.map((n, k) => [n, k]));
   const clips = (css) => [css.overflowX, css.overflowY].some((o) => /hidden|clip/.test(o));
@@ -185,7 +185,9 @@ const list = composed((found, { kinds, selectors }) => {
     if (n.id && document.querySelectorAll(`#${CSS.escape(n.id)}`).length === 1) return `#${CSS.escape(n.id)}`;
     return n.parentElement ? `${pathOf(n.parentElement)} > ${n.localName}:nth-child(${[...n.parentElement.children].indexOf(n) + 1})` : n.localName;
   };
+  const spotOf = (n) => { const p = parentOf(n); return p ? `${spotOf(p)}/${[...p.childNodes].indexOf(n)}` : ''; };
   for (const e of selectors ? out : []) {
+    e.spot = spotOf(found.all[e.at]);
     const above = chain(found.all[e.at]).filter((a) => a.nodeType === 1);
     e.within = selectors.filter((s) => above.some((a) => a.matches(s)));
     const row = above.findLast((a) => order.has(a) && order.has(a.parentElement) && a.matches('tr, li, [role=row], [role=listitem], [role=treeitem]'));
@@ -261,7 +263,7 @@ const look = (el, { rules, more }) => {
   return out;
 };
 
-const PLACE = Symbol('place'); // where an element stands, hidden from every answer: { box, ports, unit, of }, and within and row of list
+const PLACE = Symbol('place'); // where an element stands, hidden from every answer: { box, ports, unit, of }, and within, row and spot of list
 
 // The boxes of two places, each cut to what scrolls it and not the other: a row far down a list stands in the list. One scrolled out has no height.
 // part: box, or unit: a control and its label as one box.
@@ -313,7 +315,7 @@ async function elementsOf(root, behind, keep, selectors) {
     let id = base;
     for (let n = 2; ids.has(id); n += 1) id = `${base} #${n}`;
     ids.add(id);
-    return Object.defineProperty({ id, kind: e.kind, ...(e.kind === 'control' && { role }), label, ...(e.kind === 'control' && { state }) }, PLACE, { value: { box: e.box, ports: e.ports, unit: e.unit, of: e.i, within: e.within, row: e.row } });
+    return Object.defineProperty({ id, kind: e.kind, ...(e.kind === 'control' && { role }), label, ...(e.kind === 'control' && { state }) }, PLACE, { value: { box: e.box, ports: e.ports, unit: e.unit, of: e.i, within: e.within, row: e.row, spot: e.spot } });
   });
   return { elements, els, more: raw.map((e) => !!e.more), pictures };
 }
@@ -587,8 +589,9 @@ async function against(scope, elements, { ignore = [], only }, keep) {
 }
 
 // sf_prototype over read and compare. run: the prototypes of one test run, a Map of each file in one state at one page size to
-// { of, hash, selectors, elements, blocked, pictures, compared, ignored }, the last two as the keys of elements.
+// { of, hash, selectors, elements, blocked, pictures, compared, ignored }, the last two as the keys and the spots of elements.
 const keyOf = (e) => JSON.stringify(e); // all that is drawn of it, so one that another state draws in another way is another to check
+const stateOf = ({ path: file, press, text }) => JSON.stringify([file, press, text]);
 const ROWS = 8; // a longer list is data, and its first row stands for it
 const [IDS, FAILS, NOTES] = [200, 20, 10]; // the most of each that an answer lists
 
@@ -611,9 +614,8 @@ async function drawn(run, browser, { path: file, root, press, text, viewport, se
   if (was && selectors.every((s) => was.selectors.includes(s))) return was;
   const all = [...new Set([...(was?.selectors ?? []), ...selectors])];
   const now = { of, hash, selectors: all, compared: was?.compared ?? new Set(), ignored: was?.ignored ?? new Set(), ...await read(browser, { path: file, root, press, text, viewport, selectors: all }) };
-  // A look that no compare used gives way to one of the same state with a root of its own, or at the size the page has now.
-  const state = (o) => JSON.stringify([o.path, o.press, o.text]);
-  for (const [k, e] of run) if (k !== key && !e.compared.size && state(e.of) === state(of) && (!e.of.root || e.of.root === root)) run.delete(k);
+  // What was read of an older version of the file goes, and a look that no compare used gives way to the same one at the size the page has now.
+  for (const [k, e] of run) if (k !== key && e.of.path === file && (e.hash !== hash || (!e.compared.size && stateOf(e.of) === stateOf(of) && e.of.root === root))) run.delete(k);
   run.set(key, now);
   return now;
 }
@@ -661,7 +663,7 @@ async function hold(run, browser, scope, { ignore = [], only, ...args }) {
   });
   const keep = ({ passed, failed = [] }) => {
     const [asked, out] = [new Set([...passed, ...failed.map((x) => x.id)]), new Set(ignored.flatMap((x) => x.ids))];
-    for (const e of now.elements) if (asked.has(e.id)) now.compared.add(keyOf(e)); else if (out.has(e.id)) now.ignored.add(keyOf(e));
+    for (const e of now.elements) for (const [set, its] of [[now.compared, asked], [now.ignored, out]]) if (its.has(e.id)) set.add(keyOf(e)).add(e[PLACE].spot);
   };
   try {
     const out = await compare(scope, now.elements, { ignore: ignored, only });
@@ -675,12 +677,12 @@ async function hold(run, browser, scope, { ignore = [], only, ...args }) {
   }
 }
 
-// What the run held to each prototype, with the elements no compare reached and no ignore named (noCheck). One that two states of a file draw
-// alike needs one check at a page size.
+// What the run held to each prototype, with the elements no compare reached and no ignore named (noCheck). At a page size, one of a state is told by its
+// spot in the file, whatever root it was read under, and one that two states draw alike needs one check.
 function report(run) {
   return [...run.values()].map(({ of, elements, pictures }) => {
     const beside = [...run.values()].filter((e) => e.of.path === of.path && e.of.viewport === of.viewport);
-    const inAny = (set) => (e) => beside.some((b) => b[set].has(keyOf(e)));
+    const inAny = (set) => (e) => beside.some((b) => b[set].has(stateOf(b.of) === stateOf(of) ? e[PLACE].spot : keyOf(e)));
     const rest = elements.filter((e) => !inAny('compared')(e));
     const left = rest.filter((e) => !inAny('ignored')(e));
     return { ...of, elements: elements.length, compared: elements.length - rest.length, ignored: rest.length - left.length, ...(left.length && { noCheck: idsOf(left) }), ...(pictures && { pictures }) };

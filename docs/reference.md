@@ -294,10 +294,11 @@ The answer of a `compare` has these parts:
 A `compare` is a check of its scenario and a step of its saved route. The route has no `read` step, because each `compare` draws the file. The
 catalogue keeps the path of the file relative to its own folder, thus keep the two together. A replay compares the page with the file as it is at that time.
 
-`sf_end` returns `prototypes`, and `sf_scenario` `end` with `close: true` returns it in `closed`. It has one entry for each file, state and page size. An
+`sf_end` returns `prototypes`, and `sf_scenario` `end` with `close: true` returns it in `closed`. It has one entry for each file, `root`, state and page size. An
 entry gives the number of `elements`, and how many of them a check `compared` or an `ignore` named (`ignored`). `noCheck` gives the `ids` with neither.
-An element that two states draw the same needs one check. An element that one user compared is not in `noCheck`, also when a different user did not
-compare it. The `user` of each check record shows who did.
+An element that two states draw the same needs one check. In one state the tool tells an element by its place in the file, thus an element that you
+compared with one `root` is not in the `noCheck` of a read with a different `root` or with none. When the file changes, the entries of the older file
+go. An element that one user compared is not in `noCheck`, also when a different user did not compare it. The `user` of each check record shows who did.
 For a list of more than 8 rows, `rows` gives the number of rows, and only the first row has its `ids` in the answer.
 
 What a `compare` does not see is in [known limits](known-limits.md#prototypes).

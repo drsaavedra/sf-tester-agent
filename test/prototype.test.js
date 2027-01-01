@@ -185,6 +185,35 @@ test('a dialog that the page hides from assistive tech has controls that are unr
   assert.deepEqual([none.code, /^NOT_FOUND: nothing was compared/.test(none.message), none.noCheck], ['NOT_FOUND', true, ['button:Save']]);
 });
 
+test('the end of a run lists of the whole file only what no compare read under any root, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const write = folder(t);
+  // Two states side by side, each with a button of its own that looks like the other one once read alone.
+  const file = (more = '') => write('beside.html', `<h1>Notes</h1><section id="many"><h2>Crew</h2><button>Add</button></section><section id="none"><h2>Nobody</h2><button>Add</button></section>${more}`);
+  const at = { path: file(), viewport: { width: 1000, height: 700 } };
+  await page.setContent('<h2>Crew</h2><button>Add</button>');
+  const look = (run, args) => prototype.show(run, page.context().browser(), { ...at, ...args });
+  const hold = (run, args) => prototype.hold(run, page.context().browser(), page.locator('body'), { ...at, ...args });
+  const left = (run) => prototype.report(run).map((x) => [x.root, x.noCheck?.ids]);
+  for (const first of [true, false]) {
+    const run = new Map();
+    if (first) await look(run);
+    await hold(run, { root: '#many' });
+    if (!first) await look(run);
+    const all = [undefined, ['heading:Notes', 'heading:Nobody', 'button:Add #2']];
+    assert.deepEqual(left(run), first ? [all, ['#many', undefined]] : [['#many', undefined], all], `the whole file ${first ? 'first' : 'last'}`);
+    await look(run, { root: '#none' });
+    assert.deepEqual(left(run).at(-1), ['#none', ['heading:Nobody', 'button:Add']], 'its own button, though it reads like the one that was compared');
+    await hold(run, { ignore: [{ selector: '#none, h1', reason: 'another state' }] });
+    assert.deepEqual(left(run).map(([, ids_]) => ids_), [undefined, undefined, undefined]);
+  }
+  const run = new Map();
+  await hold(run, { root: '#many' });
+  file('<p>New</p>');
+  await look(run, { root: '#none' });
+  assert.deepEqual(left(run).map(([root]) => root), ['#none'], 'what was compared was the file before');
+});
+
 test('a press that loads the file again leaves the state it brought, and the answer says so, no org', { timeout: 30_000 }, async (t) => {
   const { read } = await reader(t);
   const state = `<p id="s">Old</p><script>const go = () => { document.querySelector('#s').textContent = 'New'; };</script>`;
@@ -687,13 +716,13 @@ test('on a run: a short answer, and what no compare reached, no org', { timeout:
     assert.deepEqual(prototype.report(run).map((x) => x.noCheck?.ids.length), [undefined, 3, 3]);
   });
 
-  await t.test('a look that nothing was compared with gives way to a closer one, and a file that changed is read again', async () => {
+  await t.test('a look that nothing was compared with gives way to the same one at another size, and a file that changed is read again', async () => {
     const html = '<p>Note</p><main><h1>Crew</h1></main><section><h2>Plan</h2></section>';
     const at = write('looks.html', html);
     const roots = async (...looks) => { const run = new Map(); for (const x of looks) await (x.held ? held : showing)(run, { path: at, ...x }); return [...run.values()].map((e) => [e.of.root, e.of.viewport]); };
     await open(html);
     const narrow = { width: 500, height: 956 };
-    assert.deepEqual(await roots({}, { root: 'main' }), [['main', '1470x956']]);
+    assert.deepEqual(await roots({}, { root: 'main' }), [[undefined, '1470x956'], ['main', '1470x956']], 'the whole file can hold another state beside the screen');
     assert.deepEqual(await roots({ root: 'main' }, { root: 'main', viewport: narrow }), [['main', '500x956']]);
     assert.deepEqual(await roots({ root: 'main' }, { root: 'section' }), [['main', '1470x956'], ['section', '1470x956']], 'two screens of one file');
     assert.deepEqual(await roots({ held: true }, { root: 'main' }), [[undefined, '1470x956'], ['main', '1470x956']], 'one that was compared stays');
