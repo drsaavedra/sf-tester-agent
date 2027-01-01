@@ -666,11 +666,12 @@ test('an sf_measure expect is a path with a value, or relations with to, each ai
   for (const good of [undefined, { path: 'count', value: null }, { relations, to }, { relations, to: { inModal: true } }, { relations, to: { selector: 'b', nth: 2 } }]) assert.equal(code(good), undefined, JSON.stringify(good));
   for (const bad of [{}, { path: 'count' }, { value: 1 }, { relations }, { to }, { relations, to, path: 'count' }, { relations, to, value: 1 }, { relations, to: { role: 'img' } }, { relations, to: { selector: 'b', text: 'x' } }]) assert.equal(code(bad), 'BAD_ARGS', JSON.stringify(bad));
   for (const empty of [{}, { selector: '' }, { inModal: false }]) assert.throws(() => checks.checkExpect({ expect: { relations, to: empty }, name: 'Clear', lwcApiName: 'card' }), { code: 'BAD_ARGS', message: /expect\.to names no element/ }, JSON.stringify(empty));
-  for (const inside of [{ frame: 'iframe' }, { frame: 'iframe', inModal: true }]) assert.throws(() => checks.checkExpect({ expect: { relations, to: inside }, name: 'Clear' }), { code: 'BAD_ARGS', message: /gives a frame and no element in it.* its selector in place of frame/ }, JSON.stringify(inside));
+  for (const inside of [{ frame: 'iframe' }, { frame: 'iframe', inModal: true }]) assert.throws(() => checks.checkExpect({ expect: { relations, to: inside }, name: 'Clear' }), { code: 'BAD_ARGS', message: /expect\.to gives a frame and no element in it.* its selector in place of frame/ }, JSON.stringify(inside));
+  for (const inside of [{ frame: 'iframe' }, { frame: 'iframe', lwcApiName: 'card' }]) assert.throws(() => checks.checkExpect({ expect: { relations, to }, ...inside }), { code: 'BAD_ARGS', message: /the call gives a frame and no element in it/ }, JSON.stringify(inside));
   const nothing = { code: 'BAD_ARGS', message: /the call names no element/ };
   for (const expect of [undefined, { path: 'count', value: 1 }, { relations, to }]) {
     for (const aim of [{}, { role: 'img' }, { inModal: false }, { selector: '', lwcApiName: 'card' }]) assert.throws(() => checks.checkExpect({ expect, ...aim }), nothing, JSON.stringify([expect, aim]));
-    for (const aim of [{ inModal: true }, { frame: 'iframe' }, { lwcApiName: 'card' }]) assert.doesNotThrow(() => checks.checkExpect({ expect, ...aim }), JSON.stringify([expect, aim]));
+    for (const aim of [{ inModal: true }, { lwcApiName: 'card' }, ...(expect?.relations ? [] : [{ frame: 'iframe' }])]) assert.doesNotThrow(() => checks.checkExpect({ expect, ...aim }), JSON.stringify([expect, aim]));
   }
   assert.throws(() => checks.checkExpect({ expect: { relations, to: { selector: '', lwcApiName: 'card' } }, name: 'Clear' }), { code: 'BAD_ARGS', message: /expect\.to names no element/ }, 'an empty selector beside a place');
   for (const one of [{ name: '' }, { lwcApiName: 'card' }, { frame: 'iframe', name: 'In' }, { selector: 'iframe' }]) assert.equal(code({ relations, to: one }), undefined, JSON.stringify(one));
