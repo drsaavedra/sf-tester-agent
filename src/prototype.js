@@ -236,13 +236,16 @@ const list = composed((found, { kinds, selectors }) => {
 });
 
 // What the page's CSS says of each element, in the order of the cascade: { said: [[property, value, important]], counts }. counts is false where
-// the rule names any element (*), or a state that a press leaves (hover, focus).
+// the rule names any element (*), or needs a state that a press leaves (hover, focus), on the element or in a rule that it is nested in.
 const rulesOf = (els) => matched(els, ({ matchedCSSRules, inlineStyle }) => {
   const rules = matchedCSSRules.filter(({ rule }) => rule.origin === 'regular').map(({ rule, matchingSelectors }) => ({
-    said: said(rule.style), counts: matchingSelectors.some((k) => !/(^|[\s>+~])\*$|:(hover|focus|active)/.test(rule.selectorList.selectors[k].text)),
+    said: said(rule.style), counts: matchingSelectors.map((k) => rule.selectorList.selectors[k].text).some((s) => !/(^|[\s>+~])\*$/.test(s) && stateless(s)) && (rule.nestingSelectors ?? []).every((s) => listOf(s).some(stateless)),
   }));
   return inlineStyle ? [...rules, { said: said(inlineStyle), counts: true }] : rules;
 });
+// Whether a selector needs no such state: one in :not() asks for the page at rest. listOf: the selectors of a list, parted by the commas outside brackets.
+const stateless = (selector) => !/:(hover|focus|active)/i.test(selector.replace(/:not\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)/gi, ''));
+const listOf = (selectors) => { let depth = 0; return [...selectors].map((c) => { depth += (c === '(') - (c === ')'); return c === ',' && !depth ? '\n' : c; }).join('').split('\n'); };
 const said = (style) => style.cssProperties.filter((p) => !p.disabled).map((p) => [p.name, p.value.replace(/\s*!important$/i, ''), !!p.important]);
 // pick of what Chrome's own styles pane reads for each element.
 async function matched(els, pick) {

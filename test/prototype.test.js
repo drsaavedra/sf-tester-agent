@@ -420,6 +420,12 @@ test('the look that the file\'s own CSS sets on the element itself, no org', { t
     assert.deepEqual(ids(await read('<p><b>Two</b> <i>parts</i></p>')), ['text:Two parts']);
   });
 
+  await t.test('a rule counts when it needs no hover or focus, also by :not() and in the rule that it is nested in', async () => {
+    const color = async (css) => (await read(`<style>${css}</style><div><p>Here</p><button>Go</button></div>`, { press: ['Go'] })).elements[0].style?.color;
+    for (const css of ['div:focus-within p{color:red}', 'div:focus-within{p{color:red}}', 'body{div:focus-within{p{color:red}}}', 'div:is(.zz, :focus-within){p{color:red}}']) assert.equal(await color(css), undefined, css);
+    for (const css of ['p:not(:hover){color:red}', 'div:not(:is(.a, :hover)) p{color:red}', 'div:not(:hover){p{color:red}}', 'div, div:focus-within{p{color:red}}']) assert.equal(await color(css), RED.color, css);
+  });
+
   await t.test('at rest: no hover or focus of the button pressed last, and past a transition', async () => {
     const html = '<style>button{color:red;background:#fff;transition:background 2s} button:hover{color:blue} button:focus{color:green} .on{background:#000} p{color:red;animation:blink 1s infinite} @keyframes blink{to{opacity:.5}}</style><button onclick="this.className=\'on\'">Here</button><p>Blinks</p>';
     const r = await read(html, { press: ['Here'] });

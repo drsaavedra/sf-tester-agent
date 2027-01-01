@@ -267,7 +267,8 @@ The tester uses `sf_prototype`, which has two actions:
 
 - `read` draws the file in a separate browser, at the size of the tested page. It lists each control, each heading, and each text that no control
   holds. An element has an `id`, its label and its state. It also has the nearest element on its left (`rightOf`) and above it (`below`). `style` has
-  only the colours and the sizes that a CSS rule of the file sets on that element. An inherited value or a rule for `*` does not count.
+  only the colours and the sizes that a CSS rule of the file sets on that element. An inherited value or a rule for `*` does not count. A rule that needs `:hover`, `:focus` or `:active` does not count
+  either, also when a different rule holds it. One with that state in `:not()` counts.
   The tool reads the file with each animation at its end, thus an element that fades in later is in the list. An animation that did not start stays
   so, unless its end shows an element that is hidden now: a message that fades out later is in the list too, also when a script or a `press` shows it first.
 - `compare` holds each element to the component, the modal or the page. It compares the label, the state, the position and the
