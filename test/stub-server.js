@@ -116,8 +116,9 @@ lib.lwc.locate = (s, ...args) => { looked = args; return locate(s, ...args); };
 let moves = 0;
 // A click on the text "navigate" moves the page to a new URL, as a link does.
 lib.act.click = async (page, args) => { if (args?.name === 'Nowhere') throw new lib.SfUiError('NOT_FOUND', 'stub: no such target'); if (args?.text === 'navigate') { const to = `https://x/lightning/r/Stub__c/001STUB0000000A/view?n=${(moves += 1)}`; page.url = () => to; } return { [lib.AT]: { clicked: new Date().toISOString() } }; };
-// A drag answers with what it was given.
-lib.drag.drag = async (page, { source, to, by }) => ({ dragged: { source, to, by }, [lib.AT]: { released: new Date().toISOString() } });
+// A drag answers with what it was given, the frame that its target's scope is in and the last look for a component.
+lib.layer.oneFrame = async (scope, frame) => ({ contentFrame: () => ({ locator: () => ({ frame }) }) });
+lib.drag.drag = async (page, { source, to, toScope, by }) => ({ dragged: { source, to, by, ...(toScope?.frame && { frame: toScope.frame }), ...(toScope && toScope !== page && { looked }) }, [lib.AT]: { released: new Date().toISOString() } });
 lib.act.fill = async (_, { name }) => (/pass/i.test(name) ? lib.act.SECRET : undefined); // what a password box answers
 // STUB_APEX: the calls sf_apex reads, each [sent, got] in characters; sent below 0 puts the token after that many.
 // STUB_APEX_STOPS: a file that gets a line for each stop.

@@ -1287,6 +1287,16 @@ const scopeOf = async (s, { recordId, lwcApiName, lwcNth: nth, flexiPageApiName,
   return (await lib.layer.oneFrame(scope, frame, 20_000)).contentFrame().locator('body');
 };
 
+// Where the other element of a call is looked for: in the place its aim names, else where the call's own is. foundBy stays that of the call's own.
+// enter: go inside its frame too; without it the frame is the caller's to open.
+const otherEnd = async (scope, recordId, { frame, lwcApiName, lwcNth: nth, flexiPageApiName, inModal, ...target }, { enter = true } = {}) => {
+  if (!(lwcApiName || inModal || frame)) return { toScope: scope, target };
+  const { foundBy } = state;
+  const toScope = await scopeOf(need(), { recordId, lwcApiName, lwcNth: nth, flexiPageApiName, inModal, frame: enter ? frame : undefined });
+  state.foundBy = foundBy;
+  return { toScope, target, placed: true };
+};
+
 tool('sf_upload_file', 'Give files to the one file input in a component (recordId + lwcApiName), the newest modal (inModal), or the page, as the file picker would, or to the one name or nth picks (the Upload Files button of a related list counts as one); presses Done on the Upload Files dialog, waiting for it however late once the uploader sends its request; at.fileSet and at.done say when. unconfirmed: no dialog and no request of Lightning\'s uploader was seen, so read the page. Throws NO_SINGLE_FILE_INPUT (inputs lists their names), and UPLOAD_FAILED when the dialog shows an alert, not every file uploaded, or a related list\'s button opened none (count, alerts; it closes the dialog once the page has finished opening it, so the page stays usable, and closed says whether it did; viewport says whether the page behind was seen hidden first).',
   { paths: z.array(z.string()).describe('absolute file paths'), name: z.string().optional().describe('the input\'s label or accessible name'), nth: z.number().int().min(1).optional().describe('1-based, in page order: which of several inputs, or of several with that name'), ...where },
   async ({ paths, name, nth, ...at }) => lib.files.upload(need(), await scopeOf(state.s, at), paths, { name, nth }));
@@ -1355,10 +1365,9 @@ tool('sf_drag', 'Drag an element, aimed as sf_click aims, with the mouse: to ano
   async ({ name, role, text, row, column, nth, to, by, ...at }) => {
     lib.drag.check({ to, by });
     const scope = await scopeOf(need(), at);
-    const { lwcApiName, lwcNth: copy, flexiPageApiName, inModal, frame, ...target } = to || {};
-    const toScope = lwcApiName || inModal || frame ? await scopeOf(need(), { recordId: at.recordId, lwcApiName, lwcNth: copy, flexiPageApiName, inModal, frame }) : scope;
+    const { toScope, target } = to ? await otherEnd(scope, at.recordId, to) : {};
     if (formHere()) state.form.touched = true; // as a click
-    return lib.drag.drag(scope, { source: { name, role, text, row, column, nth }, to: to && target, toScope, by });
+    return lib.drag.drag(scope, { source: { name, role, text, row, column, nth }, to: target, toScope, by });
   });
 
 tool('sf_viewport', 'Resize the page viewport in CSS px so the layout reflows (a breakpoint, a narrower window), and return viewport as the page reads it. A session starts at 1470x956, a 13-inch MacBook Air screen, and keeps a resize until sf_start restarts it; a window that opens with a size of its own keeps that until you resize in it.',
@@ -1390,10 +1399,8 @@ tool('sf_measure', 'Layout readings in CSS px of the viewport, for one element b
     limitMeasure({ expect, ...own });
     const scope = await scopeOf(need(), at);
     if (expect?.relations) {
-      const { lwcApiName, lwcNth: copy, flexiPageApiName, inModal, frame: inside, ...target } = expect.to;
-      const placed = lwcApiName || inModal || inside;
-      const toScope = placed ? await scopeOf(need(), { recordId: at.recordId, lwcApiName, lwcNth: copy, flexiPageApiName, inModal }) : scope;
-      return checks.expectRelations(await lib.layer.relate(scope, own, toScope, { ...target, frame: placed ? inside : frame }), expect);
+      const { toScope, target, placed } = await otherEnd(scope, at.recordId, expect.to, { enter: false }); // measure opens the frame, for rects in page px
+      return checks.expectRelations(await lib.layer.relate(scope, own, toScope, { ...target, frame: placed ? expect.to.frame : frame }), expect);
     }
     const out = await lib.layer.measure(scope, own);
     return expect ? checks.expectReading(out, expect) : out;

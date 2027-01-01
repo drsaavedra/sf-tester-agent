@@ -224,6 +224,11 @@ test('a layout relation decides a scenario, is captured with its to, and is chec
   const elsewhere = beside('Clear', { to: { name: 'Add', lwcApiName: 'copy', lwcNth: 2, flexiPageApiName: 'Page' } });
   assert.deepEqual(await given({ ...elsewhere, recordId: '001STUB0000000A', lwcApiName: 'deep', frame: 'iframe' }),
     { to: { name: 'Add' }, placed: true, looked: ['001STUB0000000A', 'copy', { flexiPageApiName: 'Page', nth: 2 }] }, 'on the same record');
+  assert.deepEqual((await given({ ...beside('Clear', { to: { name: 'Add', frame: '#its' } }), frame: 'iframe' })).to, { name: 'Add', frame: '#its' });
+  // foundBy is how the element itself was found, in a drag too, never how the other one was.
+  const from = { name: 'Clear', recordId: '001STUB0000000A', lwcApiName: 'deep' };
+  for (const [tool, args] of [['sf_measure', { ...elsewhere, ...from }], ['sf_drag', { ...from, to: elsewhere.expect.to }]]) assert.deepEqual((await call(tool, args)).body.foundBy, { via: 'deep' }, tool);
+  assert.equal((await call('sf_drag', { text: 'Card', to: { text: 'Done', frame: '#its' } })).body.dragged.frame, '#its', 'a drag goes inside the frame of its target');
   for (const expect of [{ relations: ['leftOf'] }, { relations: ['leftOf'], to: {} }, { relations: ['leftOf'], to: { role: 'img' } }, { relations: ['leftOf'], to: { name: 'Add', lwcNth: 2 } }, { relations: ['nextTo'], to: { name: 'Add' } }, { relations: [], to: { name: 'Add' } }, { relations: ['leftOf'], to: { nmae: 'Add' } }, { path: 'count' }]) {
     const { body } = await call('sf_run_route', { steps: [{ tool: 'sf_open_record', args: { recordId: '001STUB0000000A' } }, { tool: 'sf_measure', args: { name: 'Clear', expect } }] });
     assert.deepEqual([body.code, body.evidence?.step, body.ran], ['BAD_ARGS', 1, undefined], JSON.stringify(body));
