@@ -1110,7 +1110,8 @@ tool('sf_whoami', 'The user Id the page runs as, app (the Lightning app the page
   const userId = await lib.session.whoAmI(s);
   const list = await lib.session.apps(s).catch((e) => e);
   const inApp = list instanceof Error ? { app: null, apps: null, appReason: String(list.message).slice(0, 300) } : { ...(await appNow(s, list)), apps: list.map(({ id, ...a }) => a) };
-  // Last: the app lookup waits for a page that still loads, which names no density yet.
+  // Last: the app lookup waits for a page that still loads, which names no density yet. When the apps could not be read,
+  // nothing waited, so a page still loading gives null here: a second call reads it.
   return { userId, density: await lib.session.density(lib.window.base(s)), ...inApp };
 });
 
