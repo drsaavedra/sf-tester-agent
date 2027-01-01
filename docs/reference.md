@@ -1617,7 +1617,9 @@ Some codes have cases that their message in the table does not show:
 - `visible` of `sf_measure` and `sf_on_top` is 0 for an element that CSS hides with `visibility` or `content-visibility`. `inView` of `sf_measure` does not count it.
 - `density` in the result of `sf_measure` and `sf_on_top` is the display density of the page: `Comfy` or `Compact`. Each user has a display density, thus two
   users can see two layouts of the same page. `MEASURE_MISMATCH` gives it in the evidence. `sf_whoami` gives it for the first page of the session.
-  - `density` is `null` when the page does not tell it: a page that is not Lightning, or a page that did not load fully. `null` does not mean `Comfy`.
+  - `density` is `null` when the page does not tell it: a page that is not Lightning, a page that did not load fully, or a page that closed.
+    It is also `null` when Salesforce gives a density that the tool does not know, or when the page loads again at a different density during the reading.
+    `null` does not mean `Comfy`.
   - No tool sets the density. A user changes it in the user menu (`View profile`), and `Refresh Now` saves it and loads the page again. Immediately after
     that click, `density` can be the old value. Do an `sf_wait` for `Refresh Now` with `gone: true` first.
   - To make a saved route check its density, do an `sf_measure` with `expect: { "path": "density", "value": "Compact" }` on an element of the page. A replay at a
