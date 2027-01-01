@@ -324,21 +324,34 @@ What a `compare` does not see is in [known limits](known-limits.md#prototypes).
 ### Check each state of a design
 
 A screen can have more states than the normal one: empty, loading, error, long text, many rows, or what a user with less access sees. The tester
-plans one scenario for each state that the requirement, the brief or the prototype draws or names. It does not add a state that none of them
-draws or names. Thus, to get a check of a state, draw it in the prototype or name it in the brief. For the view of a user with less access, also
-name that user in the brief.
+plans one scenario for each state that the requirement, the brief or the prototype draws or names, and for each user that the state is for. It does
+not add a state scenario if none of them draws or names the state. Thus, to get a check of a state, draw it in the prototype or name it in the brief.
+This limit is only for state scenarios. On an org that is not production, the tester also does checks from the rules of the org that try to break the
+change. Such a check can show an error that the prototype does not draw.
 
-The tester makes the records that a state needs, with the prefix of the brief (`SMOKE TEST` by default). It makes none if the brief tells it not to. On a
-production org, it makes only the records that the brief asks for.
+For the view of a user with less access, name that user in the brief, and write what the user cannot open or see. If you do not, the access check
+before the run can find the access missing, and the run stops with `SETUP NEEDED`.
+
+If the brief names no record for a state and the org has none in that state, the tester makes the record. The name starts with the prefix of the brief
+(`SMOKE TEST` by default). The tester makes none if the brief tells it not to. On a production org, it makes only the records that the brief asks for.
+For a state with many rows, give the number of rows in the brief or the prototype. Without a number, the tester uses a list that is there already. If there
+is no such list, the state is not tested.
 
 The report shows what occurred with each drawn state:
 
 - The page comes to the state: the scenario gives the result of its checks.
-- The tester cannot bring the page to the state: the scenario is a FAIL, and the report gives the cause.
-- The tester did not run the state: the report names the state and gives the reason.
+- The tester does what leads to the state, and the page does not come to it: the scenario is a FAIL, and the report gives the cause.
+- The tester has no means to cause the state, such as an error of the server: the report shows the state as not tested, with the reason. If the
+  scenario started before the tester found this, its result is a FAIL with a reason that starts with `not tested:`.
 
-With a prototype, the tester uses `press` for a state behind a click, and `root` for a state that the file draws beside other states. A state that
-shows only after a user types has a limit: see L76 in [known limits](known-limits.md#prototypes).
+With a prototype, the tester uses `press` for a state behind a click, and `root` for a state that the file draws beside other states. These cases
+have a limit or a different check:
+
+- A control that the normal state draws and this state does not: `compare` does not tell you that the page shows it (L69 in
+  [known limits](known-limits.md#prototypes)). Thus the tester uses `sf_wait` with `gone: true` to make sure that the page does not show it.
+- A state that is too short for a `compare`, such as loading: the tester uses `sf_watch`, and then `sf_wait` for what replaces the state. The report
+  shows the other elements of that state as not checked.
+- A state that shows only after a user types: see L76 in [known limits](known-limits.md#prototypes).
 
 ## Explain a FAIL
 
