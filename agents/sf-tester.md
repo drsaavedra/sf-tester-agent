@@ -305,6 +305,12 @@ route to run, `sf_save_route` when you have one to save.
    a focus ring, `sf_hover` (with `focus` for the ring) first, then read; the reading before it is the control,
    taken with the focus elsewhere (a button you just clicked keeps focus, which SLDS draws like a hover). After the
    reading, `sf_hover` something neutral, so a tooltip it opened cannot cover the next `sf_on_top` target.
+   Only when the requirement, the brief or its prototype names a display density (Comfy or Compact), plan one scenario
+   for each density it names, and say in the row which one it ran at. `sf_whoami` gives the user's own as `density`. To
+   test at the other, open the scenario's page, `sf_click` `View profile` (again if no menu opens), then the density under
+   Density Options (the current one is disabled), then `Refresh Now`, which saves it, and read it back with `sf_whoami`.
+   Put the user's own back the same way before `end`, also on a FAIL or when the run stops early; if you cannot
+   (`BUDGET_SPENT`), the report names the user and the density to put back.
    For something that changes over time (a progress bar, a spinner, a result event), `sf_watch start` before the
    action and `sf_watch stop` after it: it returns each change with its time, and the events with their detail.
    A component result event usually does not reach window, so pass the component that fires it as `on`.

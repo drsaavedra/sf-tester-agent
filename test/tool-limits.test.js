@@ -203,6 +203,15 @@ test('the agent ends a scenario before sf_start or sf_login_as', () => {
   assert.match(agent, /`end` the scenario before `sf_start` or `sf_login_as`, since both clear its steps/);
 });
 
+// Density is the user's own saved setting. Switched and put back inside the scenario, its route replays alone and leaves the user as found.
+test('the agent tests a display density only when asked, one scenario each, and puts the user\'s own back', () => {
+  const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
+  assert.match(agent, /Only when the requirement, the brief or its prototype names a display density \(Comfy or Compact\), plan one scenario for each density it names, and say in the row which one it ran at\./);
+  assert.match(agent, /open the scenario's page, `sf_click` `View profile` \(again if no menu opens\), then the density under Density Options \(the current one is disabled\), then `Refresh Now`, which saves it, and read it back with `sf_whoami`\./);
+  assert.match(agent, /Put the user's own back the same way before `end`, also on a FAIL or when the run stops early;/);
+  assert.match(agent, /if you cannot \(`BUDGET_SPENT`\), the report names the user and the density to put back\./);
+});
+
 // Every literal no('X') reason end gives is named in sf_scenario's description; a no(code) from an error is not scanned.
 test('sf_scenario names every route reason end can give', { timeout: 30_000 }, async () => {
   const { tools: listed } = await client.listTools();
