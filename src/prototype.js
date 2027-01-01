@@ -34,12 +34,11 @@ function drawerOf(browser, timeout) {
   const launched = browser.browserType().launch({ channel: browserChannel(), timeout, args: NO_UDP, handleSIGTERM: false, handleSIGINT: false, handleSIGHUP: false }).then(keepChrome);
   const own = { launched, ready: launched.then(async (b) => { await b.newPage(); return b; }) }; // a page that stays: with none open between two reads, Chrome sometimes quits
   drawers.set(browser, own);
-  const forget = () => { if (drawers.get(browser) === own) drawers.delete(browser); };
+  const close = () => drop(browser, own);
   own.ready.then((b) => {
-    b.on('disconnected', forget);
-    const close = () => drop(browser, own);
+    b.on('disconnected', close);
     if (browser.isConnected()) browser.on('disconnected', close); else close();
-  }, forget);
+  }, () => {}); // the read that meets this error lets it go
   return own;
 }
 // Lets go of it and closes it, now or once it has started. One that did not start has nothing to close, and its read told why.
@@ -49,7 +48,7 @@ function drop(browser, own) {
 }
 
 // Opens the file in a context of its own and runs run(page, blocked), blocked being the addresses it asked for, all by the deadline. A browser that
-// quit can still look open, so one found closed is started again, once: a read changes nothing. One that gave no page by the deadline is let go.
+// quit can still look open, so one found closed is started again, once: a read changes nothing. One that gave no page is let go, and only that one.
 async function inside(browser, file, viewport, deadline, run, again = true) {
   const by = (p) => byDeadline(p, deadline, 'the file');
   const body = fs.readFileSync(file);
@@ -72,10 +71,10 @@ async function inside(browser, file, viewport, deadline, run, again = true) {
     page = await by(context.newPage());
     return await by(run(page, blocked));
   } catch (e) {
-    if (!page && e.name === 'TimeoutError') drop(browser, drawer);
-    if (!again || !/has been closed/.test(e.message)) throw e;
+    const quit = /has been closed/.test(e.message);
+    if (!page || quit) drop(browser, drawer);
+    if (!again || !quit) throw e;
   } finally { if (page) await context.close(); }
-  drawers.delete(browser);
   return inside(browser, file, viewport, deadline, run, false);
 }
 

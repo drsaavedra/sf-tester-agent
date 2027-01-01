@@ -169,6 +169,31 @@ test('a state behind a press, no org', { timeout: 90_000 }, async (t) => {
     await other.close();
   });
 
+  await t.test('of the browsers that draw, only the one that failed is let go, and it is closed', async () => {
+    const other = await launch.call(chromium, { channel: session.browserChannel() });
+    const file = write('two.html', '<p>Here</p>');
+    const closes = async (b) => { for (const until = Date.now() + 10_000; b.isConnected() && Date.now() < until;) await new Promise((ok) => { setTimeout(ok, 50); }); return !b.isConnected(); };
+    const before = launched.length;
+    await prototype.read(other, { path: file });
+    // Two reads meet the same browser as it quits, the second told later, when the first has started another.
+    const old = launched.at(-1);
+    let n = 0;
+    old.newContext = async () => { n += 1; if (n === 2) await new Promise((ok) => { setTimeout(ok, 1_500); }); throw new Error('browser.newContext: Target page, context or browser has been closed'); };
+    assert.deepEqual((await Promise.all([1, 2].map(() => prototype.read(other, { path: file })))).map(ids), [['text:Here'], ['text:Here']]);
+    assert.deepEqual([n, launched.length - before], [2, 2], 'the second takes the one that the first started');
+    assert.deepEqual([await closes(old), launched.at(-1).isConnected()], [true, true], 'the one that failed is closed, though it was still open');
+
+    await launched.at(-1).close();
+    const starts = chromium.launch;
+    let bare;
+    chromium.launch = async (...args) => { bare = await launch.apply(chromium, args); bare.newPage = async () => { throw new Error('no page for you'); }; return bare; };
+    await assert.rejects(prototype.read(other, { path: file }), /no page for you/);
+    assert.equal(await closes(bare), true, 'one that gave no first page');
+    chromium.launch = starts;
+    assert.deepEqual(ids(await prototype.read(other, { path: file })), ['text:Here']);
+    await other.close();
+  });
+
   await t.test('a browser that quits each time is started again once, and then it is the error', async () => {
     const other = await chromium.launch({ channel: session.browserChannel() });
     const before = launched.length;
