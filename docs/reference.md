@@ -100,7 +100,7 @@ can prove nothing. There are six reasons:
 
 After promotion, a rerun is one `sf_run_route` call with the record ids filled in. The server holds the tester to it: when
 `sf_scenario` `start` names a planned positive scenario whose requirement is the requirement of a tested route (case, spaces, quotes and a full stop at the end do not count) in
-the catalogue (in the session's app, or a route that names no app), `start` returns `routeFirst` (each route's id, its
+the catalogue (in the session's app, or a route that names no app), `start` returns `routeFirst` (each route's id, its `task`, its
 `placeholders`, the `values` they were saved with, and its `sf_run_route` call), and each tool that opens,
 reads through or acts on the page is refused `ROUTE_FIRST` until `sf_run_route` replays one of those routes in the
 scenario: its id with its saved steps, where a `{{name}}` placeholder is a wildcard and a `{{stepN.path}}`
@@ -113,6 +113,12 @@ of that requirement gets no `routeFirst` until `sf_end`, an `end` with `close: t
 retried `start` keeps a refusal that a replay lifted, keeps one that is still due, and sets one when its plan brings the
 requirement. Looks, logins and the records of the run stay allowed. In the benchmark run of 2026-10-20 (6 routes, 3 runs each, 18 runs per arm), a generic Playwright MCP agent took 12 model turns and 460k tokens,
 sf-tester exploring took 10 and 455k, and sf-tester replaying the saved route took 4 and 169k. The benchmark is in [bench](../bench/README.md).
+
+If the plan has more than one positive scenario with the same requirement and the same `persona`, such as the states of a screen, the title tells which
+route is for which scenario. `start` then returns only the routes whose `task` is the title of the scenario (case, spaces, quotes and a full stop at the end do not
+count). If there is none, `start` returns no `routeFirst`, and no tool is refused. A replay then lifts the refusal for that title only.
+A retried `start` with such a plan drops a refusal for the route of a different title. Thus, keep the title of
+a scenario the same from run to run.
 
 Before a saved route runs, `sf_run_route` checks it against the org with no browser: the hash of its app, of the
 FlexiPage it ends on, and of what each persona permission set grants (object, field, tab, Apex class, Visualforce
@@ -337,20 +343,29 @@ If the brief names no record for a state and the org has none in that state, the
 For a state with many rows, give the number of rows in the brief or the prototype. Without a number, the tester uses a list that is there already. If there
 is no such list, the state is not tested.
 
+The states of a screen share a requirement, thus the title of a scenario tells which saved route is for which state. The tester makes each title from the
+requirement, the state and the user.
+
 The report shows what occurred with each drawn state:
 
 - The page comes to the state: the scenario gives the result of its checks.
 - The tester does what leads to the state, and the page does not come to it: the scenario is a FAIL, and the report gives the cause.
 - The tester has no means to cause the state, such as an error of the server: the report shows the state as not tested, with the reason. If the
-  scenario started before the tester found this, its result is a FAIL with a reason that starts with `not tested:`.
+  scenario started before the tester found this, its result is a FAIL with a reason that starts with `not tested:`. The report does not put it in the
+  list of what to fix.
+- The tester did not run the state for a different reason: the report names the state and gives the reason.
 
 With a prototype, the tester uses `press` for a state behind a click, and `root` for a state that the file draws beside other states. These cases
 have a limit or a different check:
 
 - A control that the normal state draws and this state does not: `compare` does not tell you that the page shows it (L69 in
-  [known limits](known-limits.md#prototypes)). Thus the tester uses `sf_wait` with `gone: true` to make sure that the page does not show it.
-- A state that is too short for a `compare`, such as loading: the tester uses `sf_watch`, and then `sf_wait` for what replaces the state. The report
-  shows the other elements of that state as not checked.
+  [known limits](known-limits.md#prototypes)). Thus the tester uses `sf_wait` with `gone: true` and `exact` to make sure that the page does not show it.
+  For a control with no drawn text, such as an icon, the tester uses `sf_measure` with a selector such as `role=button[name="Delete"]`. The expected
+  value of `rendered` is 0. The tester does this only for a control in the area that the drawings of the two states show.
+- A state that can be too short for a `compare`, such as loading: the tester tries `compare` first. If the state is gone before the read, the tester uses
+  `sf_watch` with a sample each 50 ms, and the samples give the result. If no sample shows the state, the state is not tested. The report shows the
+  other elements of that state as not checked. A replay of the saved route does not check that the state shows, and the report tells you this.
+- A state that shows only while the page opens: the state is not tested, because a page load stops `sf_watch`.
 - A state that shows only after a user types: see L76 in [known limits](known-limits.md#prototypes).
 
 ## Explain a FAIL
