@@ -137,6 +137,15 @@ test('a state behind a press, no org', { timeout: 90_000 }, async (t) => {
   });
 });
 
+test('a press that loads the file again leaves the state it brought, and the answer says so, no org', { timeout: 30_000 }, async (t) => {
+  const { read } = await reader(t);
+  const state = `<p id="s">Old</p><script>const go = () => { document.querySelector('#s').textContent = 'New'; };</script>`;
+  for (const button of ['<form method="post"><button onclick="go()">Go</button></form>', '<form><button onclick="go()">Go</button></form>', '<a href="" onclick="go()">Go</a>', '<button onclick="go(); location.reload()">Go</button>']) {
+    const r = await read(`${state}${button}`, { press: ['Go'] });
+    assert.deepEqual([r.elements[0].id, r.blocked], ['text:New', [button.startsWith('<form>') ? '?' : 'the file itself, again']], button);
+  }
+});
+
 test('a file is read in the charset it names, else as UTF-8, no org', { timeout: 30_000 }, async (t) => {
   const { read } = await reader(t);
   const label = async (meta, as) => (await read(Buffer.from(`${meta}<button>Équipage</button>`, as))).elements[0].label;

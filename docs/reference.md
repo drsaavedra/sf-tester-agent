@@ -286,7 +286,8 @@ The answer of a `compare` has these parts:
   element has the focus, is also in `unread`. The cause can be the last click of the tester. The reason tells how to compare again: `sf_hover` on
   another element, or `sf_press` with `Tab`.
 - `pictures` counts the images, the icons outside a control, the canvases and the iframes: the tool does not compare them. `blocked` of a `read` gives the
-  addresses that the file asked for. Report these and `unread` as not checked.
+  addresses that the file asked for. `the file itself, again` is a form or a link that loads the file again: the tool does not let it, thus the state
+  that a `press` brought stays. Report these and `unread` as not checked.
 
 A `compare` is a check of its scenario and a step of its saved route. The route has no `read` step, because each `compare` draws the file. The
 catalogue keeps the path of the file relative to its own folder, thus keep the two together. A replay compares the page with the file as it is at that time.

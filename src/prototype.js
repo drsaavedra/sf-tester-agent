@@ -52,10 +52,11 @@ async function inside(browser, file, viewport, timeout, run) {
   try {
     await context.addInitScript(() => { delete window.RTCPeerConnection; delete window.webkitRTCPeerConnection; });
     const blocked = new Set();
+    let given = false; // once: a form or a link that loads the file again would bring back its first state
     await context.route(() => true, (route) => {
       const request = route.request();
-      if (request.url() === HOME) return route.fulfill({ body, contentType });
-      blocked.add(request.url().replace(HOME, '').slice(0, 200));
+      if (request.url() === HOME && !given) { given = true; return route.fulfill({ body, contentType }); }
+      blocked.add(request.url().replace(HOME, '').slice(0, 200) || 'the file itself, again');
       return request.isNavigationRequest() ? route.fulfill({ status: 204 }) : route.abort(); // 204: the page stays as it is
     });
     const page = await context.newPage();
