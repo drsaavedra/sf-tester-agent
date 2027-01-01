@@ -2357,6 +2357,22 @@ test('end save: a route that switches the display density stays a candidate and 
   }
 });
 
+// The same route saved by hand: the tester's word that it is sound does not promote it either.
+test('sf_save_route with promote keeps a route that switches the display density a candidate, and says why', { timeout: 30_000 }, async (t) => {
+  const { call, file } = await serve(t, { env: { SF_TESTER_PROMOTE: 'auto' } });
+  const click = (text) => ({ tool: 'sf_click', args: { text } });
+  const save = async (id, steps, promote) => (await call('sf_save_route', { id, component: id, container: 'x', interaction: 'i', task: 't', requirement: 'r', promote, route: [opened, ...steps, { tool: 'sf_api', args: check }] })).body;
+  const out = await save('switch@x', [click('Compact'), click('Refresh Now')], true);
+  assert.deepEqual([out.promoted, out.note], [false, 'kept a candidate, as a replay may fail or prove nothing: step 1 sf_click switches the display density, a setting saved on the user: a replay that stops before the route puts it back leaves it switched, and the next replay cannot click the density that is already on'], JSON.stringify(out));
+  const plain = await save('plain@x', [click('Compact')], true);
+  assert.deepEqual([plain.promoted, plain.note], [true, undefined], JSON.stringify(plain));
+  const unasked = await save('unasked@x', [click('Compact'), click('Refresh Now')]);
+  assert.deepEqual([unasked.promoted, unasked.note], [false, undefined], JSON.stringify(unasked));
+  const bare = await save('bare@x', [{ tool: 'sf_click' }], true); // a click with no args is no switch
+  assert.equal(bare.promoted, true, JSON.stringify(bare));
+  assert.deepEqual(lists(file), [[['plain@x', 'tested'], ['bare@x', 'tested']], [['switch@x', 'candidate'], ['unasked@x', 'candidate']]]);
+});
+
 // Why a success toast that met one of several conditions is no doubt: the step is saved with that toast's type.
 test('end save: a promoted wait for either of two toasts fails a replay that shows the error toast', { timeout: 30_000 }, async (t) => {
   const wait = (...any) => [open, ['sf_press', { key: 'Late' }], ['sf_wait', { any, timeoutMs: 1_500 }], ['sf_api', check]];

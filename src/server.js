@@ -672,11 +672,13 @@ const savedPast = (steps, i) => steps[i].refused === DUPLICATE && steps[i + 1]?.
 // The last click on a density before the first Refresh Now that saves one; -1 with none. An earlier one can be a page's own button,
 // and a later switch is the put-back.
 const densitySwitch = (steps) => {
-  const clicks = (x, ...names) => x.tool === 'sf_click' && names.includes(x.args.name ?? x.args.text);
+  const clicks = (x, ...names) => x.tool === 'sf_click' && names.includes(x.args?.name ?? x.args?.text);
   const density = (x) => clicks(x, ...Object.values(lib.session.DENSITY));
   const saved = steps.findIndex((x, i) => clicks(x, 'Refresh Now') && steps.slice(0, i).some(density));
   return steps.slice(0, Math.max(saved, 0)).findLastIndex(density);
 };
+const SWITCHES = 'switches the display density, a setting saved on the user: a replay that stops before the route puts it back leaves it switched, and the next replay cannot click the density that is already on';
+const MAY_FAIL = 'kept a candidate, as a replay may fail or prove nothing: ';
 // Why a replay of a passing route may fail or prove nothing, one reason a step: the end save keeps such a route for a person.
 // ponytail: only sf_create_record makes a record here; one a button or a flow made reads as not made, which keeps a draft.
 function doubtsOf(steps) {
@@ -684,7 +686,7 @@ function doubtsOf(steps) {
   let form;
   const switched = densitySwitch(steps);
   return steps.flatMap(({ tool, recordId, doubt, edited, refused, curedBlock, secret }, i) => {
-    if (i === switched) return [`step ${i} ${tool} switches the display density, a setting saved on the user: a replay that stops before the route puts it back leaves it switched, and the next replay cannot click the density that is already on`];
+    if (i === switched) return [`step ${i} ${tool} ${SWITCHES}`];
     if (['sf_create_record', 'sf_edit_record', 'sf_edit_inline'].includes(tool)) form = tool;
     if (doubt) return [`step ${i} ${tool} ${doubt}`];
     if (secret) return [`step ${i} ${tool} typed a password, which is not kept: a replay needs a value for {{${secret}}}`];
@@ -817,7 +819,7 @@ async function saveRun(led, title, steps, weak, from) {
     if (promoted && want) (led.lifted ??= new Set()).add(want);
     const notes = [literals.length ? `kept a candidate that sf_promote_route refuses: ${lib.combinations.literalMessage(literals)}`
       : unread && 'kept a candidate: a record\'s Name could not be read, so a created Name may be left in a step; check the steps before sf_promote_route',
-    doubts.length && `kept a candidate, as a replay may fail or prove nothing: ${doubts.join('; ')}`].filter(Boolean);
+    doubts.length && `${MAY_FAIL}${doubts.join('; ')}`].filter(Boolean);
     return { saved: true, id: saved.id, file, replay: replay(saved.id, file), promoted, ...(warning && { warning }), ...(swapped.length && { placeholders: swapped }), ...(literals.length ? { literals } : unread && { unread }), ...(notes.length && { note: notes.join('. ') }) };
   } catch (e) {
     const code = e.code ?? 'UNEXPECTED';
@@ -1723,7 +1725,7 @@ tool('sf_run_route', 'Run a known route in one call: steps, each another sf-test
 
 // planRoute is sf_run_route's own check, so a saved route is one it would run.
 // ponytail: a {{placeholder}} in a number or boolean arg is refused here; fill it before checking if that bites.
-tool('sf_save_route', 'Save a route by hand to your own route catalogue: one that sf_scenario end did not save (its reason says why), or a failed route you recovered. Run it once with sf_run_route first, and pass the validity that run returned, so a replay can say what changed behind a failure. It is saved as a candidate, which sf_combinations lists at once. With promote it joins the tested routes that replays and CI run, except that a persona route, a route with replaces, and any route while SF_TESTER_PROMOTE is set to something other than auto stay candidates for a person to promote; promoted in the result says which.\nUse a {{name}} placeholder, listed in needs, for each record id and name, or {{stepN.path}} for one that a step returns. A record Id, or the Name of a record the run made, is refused, naming what to use; a record the run made whose Id no step held is not caught by its Name.\nA route saved after sf_login_as is a persona route: it keeps that user\'s profile and permission sets, also on its id, and a replay logs in as a user who matches. Pass the session that logged in, before its sf_end, and leave sf_login_as out of the steps. An sf_verify_checks step leaves out org and since.',
+tool('sf_save_route', 'Save a route by hand to your own route catalogue: one that sf_scenario end did not save (its reason says why), or a failed route you recovered. Run it once with sf_run_route first, and pass the validity that run returned, so a replay can say what changed behind a failure. It is saved as a candidate, which sf_combinations lists at once. With promote it joins the tested routes that replays and CI run, except that a persona route, a route with replaces, one that switches the display density, and any route while SF_TESTER_PROMOTE is set to something other than auto stay candidates for a person to promote; promoted in the result says which.\nUse a {{name}} placeholder, listed in needs, for each record id and name, or {{stepN.path}} for one that a step returns. A record Id, or the Name of a record the run made, is refused, naming what to use; a record the run made whose Id no step held is not caught by its Name.\nA route saved after sf_login_as is a persona route: it keeps that user\'s profile and permission sets, also on its id, and a replay logs in as a user who matches. Pass the session that logged in, before its sf_end, and leave sf_login_as out of the steps. An sf_verify_checks step leaves out org and since.',
   {
     id: z.string().min(1).describe('component@container, unique in the catalogue; a persona is added to it'),
     component: z.string().min(1).describe('the base component, e.g. lightning-combobox'),
@@ -1765,9 +1767,11 @@ tool('sf_save_route', 'Save a route by hand to your own route catalogue: one tha
     }
     // A persona's route is run as another user by a replay: a person judges that, never the tester, so promote saves a candidate.
     const held = !!promote && !!entry.validity?.persona;
+    const switched = promote ? densitySwitch(entry.route) : -1;
     const { mode, warning } = promoteMode();
-    const promoted = mode === 'auto' && !!promote && !held && !entry.replaces; // a remap waits for a person, who retires the stale route
+    const promoted = mode === 'auto' && !!promote && !held && switched < 0 && !entry.replaces; // a remap waits for a person, who retires the stale route
     const note = [held && 'a persona route is not promoted by the tester: saved as a candidate, which a person promotes with sf_promote_route',
+      switched >= 0 && `${MAY_FAIL}step ${switched} ${entry.route[switched].tool} ${SWITCHES}`,
       entry.validity?.persona && !entry.validity.page && 'a persona route is saved with no baseline: replay --baseline reads one once it is tested and green'].filter(Boolean).join('; ');
     return { ...lib.combinations.save(entry, { file, promoted }), promoted, mode, ...(note && { note }), ...(warning && { warning }) };
   });

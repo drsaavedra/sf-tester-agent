@@ -252,7 +252,7 @@ test('the route tools\' descriptions carry the validity and persona rules', { ti
   const { tools: listed } = await client.listTools();
   const said = (name) => listed.find((t) => t.name === name).description;
   assert.match(said('sf_combinations'), /validity/);
-  assert.match(said('sf_save_route'), /With promote it joins the tested routes that replays and CI run, except that a persona route, a route with replaces, and any route while SF_TESTER_PROMOTE is set to something other than auto stay candidates for a person to promote/);
+  assert.match(said('sf_save_route'), /With promote it joins the tested routes that replays and CI run, except that a persona route, a route with replaces, one that switches the display density, and any route while SF_TESTER_PROMOTE is set to something other than auto stay candidates for a person to promote/);
   assert.match(listed.find((t) => t.name === 'sf_save_route').inputSchema.properties.promote.description, /never for a persona route/);
   assert.match(said('sf_run_route'), /unread/);
   assert.match(said('sf_run_route'), /An sf_verify_checks step leaves out org/);

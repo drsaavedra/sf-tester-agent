@@ -86,6 +86,7 @@ can prove nothing. There are six reasons:
   already hold the new value. Then the save fails (`SAVE_UNCHANGED`, `VALUE_ALREADY_SET` or `OWNER_ALREADY_SET`) or proves nothing.
 - The route switches the display density (an `sf_click` on `Comfy` or `Compact`, then one on `Refresh Now`). The org saves the density on the
   user. Thus a replay that stops before the route puts it back leaves the user at the other density. The next replay then clicks a disabled option.
+  `sf_save_route` with `promote` also keeps such a route a candidate.
 - An error toast met a condition of an `sf_wait`, or the `sf_wait` had two or more conditions in `any` and no success toast met
   one of them. The run does not show which result is correct. A success toast is not a reason: the saved step keeps the type
   of the toast, so a replay that shows an error toast in its place fails.
