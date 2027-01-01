@@ -2159,8 +2159,7 @@ const routeOf = (id, task) => ({ id, task, requirement: 'The list shows the crew
 test('route first: of two states of a requirement, each waits only on the route saved under its own title', { timeout: 30_000 }, async (t) => {
   const { call, file } = await serve(t);
   tested(file, [routeOf('empty@x', 'List: empty as qa1'), routeOf('full@x', 'List: full as qa1')]);
-  const [other] = states('List as qa2');
-  await call('sf_scenario', { plan: [...states('List: error as qa1', 'list: Empty as qa1.', 'List: full as qa1'), { ...other, persona: 'qa2' }] });
+  await call('sf_scenario', { plan: states('List: error as qa1', 'list: Empty as qa1.', 'List: full as qa1') });
   const fresh = await call('sf_scenario', { start: 'List: error as qa1' });
   assert.equal(fresh.body.routeFirst, undefined, JSON.stringify(fresh.body));
   assert.equal((await call(...open)).isError, false, 'a state with no route of its own acts without a replay');
@@ -2173,8 +2172,21 @@ test('route first: of two states of a requirement, each waits only on the route 
   assert.deepEqual(next.body.routeFirst?.map((r) => r.id), ['full@x'], 'the replay of one state does not free another');
   const again = await call('sf_scenario', { end: 'List: full as qa1', result: 'FAIL', reason: 'probe', start: 'list: Empty as qa1.' });
   assert.equal(again.body.routeFirst, undefined, 'a state replayed once goes free for the rest of the run');
-  const alone = await call('sf_scenario', { end: 'list: Empty as qa1.', result: 'FAIL', reason: 'probe', start: 'List as qa2' });
-  assert.deepEqual(alone.body.routeFirst?.map((r) => r.id), ['empty@x', 'full@x'], 'nor does it free the one scenario of another user');
+});
+
+test('route first: a state drawn for one more user waits only on the route saved under its own title', { timeout: 30_000 }, async (t) => {
+  const { call, file } = await serve(t);
+  tested(file, [routeOf('empty@x', 'List: empty as qa1'), routeOf('less@x', 'List: full as qa3')]);
+  const as = (persona, title) => ({ ...states(title)[0], persona });
+  await call('sf_scenario', { plan: [...states('List: empty as qa1', 'List: full as qa1'), as('qa2', 'List: full as qa2'), as('qa3', 'List: full as qa3')] });
+  const fresh = await call('sf_scenario', { start: 'List: full as qa2' });
+  assert.equal(fresh.body.routeFirst, undefined, JSON.stringify(fresh.body));
+  assert.equal((await call(...open)).isError, false, 'it acts without a replay of another user\'s route');
+  const own = await call('sf_scenario', { end: 'List: full as qa2', result: 'FAIL', reason: 'probe', start: 'List: full as qa3' });
+  assert.deepEqual(own.body.routeFirst?.map((r) => r.id), ['less@x'], 'control: one with a route of its own waits on that one');
+  assert.equal((await call('sf_run_route', { id: 'less@x', steps: replayed })).isError, false);
+  const next = await call('sf_scenario', { end: 'List: full as qa3', result: 'FAIL', reason: 'probe', start: 'List: empty as qa1' });
+  assert.deepEqual(next.body.routeFirst?.map((r) => r.id), ['empty@x'], 'its replay frees no state of another user');
 });
 
 test('route first: a negative scenario or another user\'s does not make a requirement a set of states', { timeout: 30_000 }, async (t) => {

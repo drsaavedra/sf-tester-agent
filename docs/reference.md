@@ -115,7 +115,8 @@ requirement. Looks, logins and the records of the run stay allowed. In the bench
 sf-tester exploring took 10 and 455k, and sf-tester replaying the saved route took 4 and 169k. The benchmark is in [bench](../bench/README.md).
 
 If the plan has more than one positive scenario with the same requirement and the same `persona`, such as the states of a screen, the title tells which
-route is for which scenario. `start` then returns only the routes whose `task` is the title of the scenario (case, spaces, quotes and a full stop at the end do not
+route is for which scenario. This applies to each user of that requirement, also to a user with only one scenario of it.
+`start` then returns only the routes whose `task` is the title of the scenario (case, spaces, quotes and a full stop at the end do not
 count). If there is none, `start` returns no `routeFirst`, and no tool is refused. A replay then lifts the refusal for that title only.
 A retried `start` with such a plan drops a refusal for the route of a different title. Thus, keep the title of
 a scenario the same from run to run.

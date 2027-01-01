@@ -292,11 +292,12 @@ function charge(led, name, args) {
 // Route first: in a scenario whose requirement matches a tested route, the tools that act on the org or the page wait
 // until sf_run_route ran that route; looks, logins and the run's records stay allowed (finding 2026-12-06 (b)).
 const ACTS = [...CLASSES.readSideEffect, ...CLASSES.uiWrite];
-// More than one positive scenario of a requirement as one user, such as the states of a screen: the requirement does not
-// tell whose route one is, the title it was saved under does.
+// More than one positive scenario of a requirement as any one user, such as the states of a screen: for every user of it
+// the requirement does not tell whose route one is, the title it was saved under does.
 const shared = (led, title) => {
-  const of = (t) => [led.plan?.[t]?.requirement, led.plan?.[t]?.persona].map(checks.words).join('\0');
-  return Object.keys(led.plan ?? {}).filter((t) => led.kinds.get(t) !== 'negative' && of(t) === of(title)).length > 1;
+  const of = (t, key) => checks.words(led.plan?.[t]?.[key]);
+  const users = Object.keys(led.plan ?? {}).filter((t) => led.kinds.get(t) !== 'negative' && of(t, 'requirement') === of(title, 'requirement')).map((t) => of(t, 'persona'));
+  return new Set(users).size < users.length;
 };
 // A replay, or a route saved promoted, frees its scenario for the rest of the run, and its requirement when no other one shares it.
 const ownKey = (title, want) => JSON.stringify([title, want]);
