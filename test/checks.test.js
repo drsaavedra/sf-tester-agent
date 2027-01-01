@@ -515,6 +515,18 @@ test('the record of a layout check names the density it ran at, pass or fail, an
   }
 });
 
+test('a pass of the density alone proves nothing, and still clears its own fail; an API value at a path of that name is a proof', () => {
+  for (const tool of checks.LAYOUT) {
+    const args = { name: 'A', expect: { path: 'density', value: 'Compact' } };
+    const passed = checks.map(tool, args, { density: 'Compact' });
+    const failed = checks.map(tool, args, undefined, Object.assign(new Error('x'), { code: 'MEASURE_MISMATCH', evidence: { actual: null, density: null } }));
+    assert.equal(checks.weak('PASS', [passed]), true, tool);
+    assert.deepEqual([checks.decide([failed], 'positive', 'PASS'), checks.decide([failed, passed], 'positive', 'PASS')], ['FAIL', 'PASS'], `${tool}: a density read as null first`);
+  }
+  const api = { path: '/x', expect: { path: 'density', equals: 1 } };
+  assert.equal(checks.ofDensity('sf_api', api.expect.path), false);
+});
+
 test('expectReading passes within the tolerance and throws MEASURE_MISMATCH outside it, for a number, a boolean and a missing path', () => {
   const out = { onTop: true, elements: [{ rect: { y: -94 } }] };
   assert.equal(checks.expectReading(out, { path: 'elements.0.rect.y', value: -90, tolerance: 4 }), out);

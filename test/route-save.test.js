@@ -2335,21 +2335,32 @@ test('a check of the density is kept in the route, and a replay at another densi
   }
 });
 
+test('a check of the density alone proves no PASS and saves no route, and its fail counts', { timeout: 30_000 }, async (t) => {
+  const { call, saved } = await serve(t, { env: { STUB_DENSITY: ',,Compact' } }); // the first call reads it twice
+  const held = ['sf_measure', { selector: 'x', expect: { path: 'density', value: 'Compact' } }];
+  const ends = async (title, calls) => { const { body } = await run(call, title, 'PASS', calls); return [body.verdict, body.weak, body.route?.reason]; };
+  assert.deepEqual(await ends('Not read', [open, held, ['sf_api', check]]), ['FAIL', undefined, undefined]);
+  assert.deepEqual(await ends('Alone', [open, held]), ['PASS', true, 'NO_CHECK']);
+  assert.deepEqual(await ends('Checked too early', [['sf_api', check], open, held]), ['PASS', undefined, 'NO_CHECK']);
+  assert.deepEqual(saved(), []);
+});
+
 // The switch is saved on the user, and its put-back is a later step that a replay which fails never reaches.
 test('end save: a route that switches the display density stays a candidate and says why; a click on one of its words alone does not', { timeout: 30_000 }, async (t) => {
   const { call } = await serve(t, { env: { SF_TESTER_PROMOTE: 'auto', STUB_DENSITY: 'Compact' } });
   const click = (by, label) => ['sf_click', { [by]: label }];
   const held = ['sf_measure', { selector: 'x', expect: { path: 'density', value: 'Compact' } }];
+  const tall = ['sf_measure', { selector: 'x', expect: { path: 'elements.0.rect.height', value: 200 } }]; // the proof, which a density is not
   const refresh = click('text', 'Refresh Now');
-  const there = [click('name', 'View profile'), click('text', 'Compact'), refresh, held];
+  const there = [click('name', 'View profile'), click('text', 'Compact'), refresh, held, tall];
   for (const [title, calls, step] of [
     ['Switches and puts back', [open, ...there, click('name', 'View profile'), click('text', 'Comfy'), refresh], 3], // the viewport step that a layout check adds counts
     ['Clicks a Compact of the page, then switches', [open, click('name', 'Compact'), ...there], 4],
     ['Switches by name', [open, click('name', 'Comfy'), click('name', 'Refresh Now'), ['sf_api', check]], 1],
-    ['Holds the user\'s own', [open, held]],
-    ['Clicks a Compact of the page', [open, click('name', 'Compact'), held]],
-    ['Refreshes only', [open, refresh, held]],
-    ['Refreshes, then clicks a Compact', [open, refresh, click('name', 'Compact'), held]],
+    ['Holds the user\'s own', [open, held, tall]],
+    ['Clicks a Compact of the page', [open, click('name', 'Compact'), held, tall]],
+    ['Refreshes only', [open, refresh, held, tall]],
+    ['Refreshes, then clicks a Compact', [open, refresh, click('name', 'Compact'), held, tall]],
   ]) {
     const out = (await run(call, title, 'PASS', calls)).body.route;
     assert.deepEqual([out.saved, out.promoted], [true, step === undefined], `${title}: ${JSON.stringify(out)}`);
