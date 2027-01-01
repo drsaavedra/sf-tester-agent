@@ -47,12 +47,13 @@ async function find(s, { timeout = 30_000, body = false, inModal = false } = {})
     if (now.hiddenBy) dialog.hiddenBy = now.hiddenBy;
     // One dialog can replace or cover another while a step looks in it: act.js then asks for the newer one.
     dialog.mark = now.mark;
+    dialog.over = now.over;
     dialog.newer = () => open(s, { timeout: 0 }).then((d) => (d && d.mark !== now.mark ? d : null));
     return dialog;
   }
 }
 
-// In the page: marks the dialog a user works in now and answers its mark and, when an ancestor hides it from assistive
+// In the page: marks the dialog a user works in now and answers its mark, whether a true modal shows (over) and, when an ancestor hides it from assistive
 // tech, that ancestor as an opening tag. A true modal (aria-modal) while one shows: an open utility panel or docked
 // composer is a dialog too, and may sit after it in the page. DOM order is not stacking order: a modal the page hid when
 // a newer one opened over it loses to that one (R7), and to a panel painted over it (the Quick Text panel, a duplicate
@@ -78,7 +79,7 @@ const newest = composed((els, mark) => {
   const top = all.findLast((x) => x.modal && !x.by) || all.findLast((x) => !x.by && (!form || over(x.d, form.d))) || form || all.at(-1);
   if (!top) return null;
   if (!top.d.hasAttribute('data-sf-ui-dialog')) top.d.setAttribute('data-sf-ui-dialog', mark);
-  return { mark: top.d.getAttribute('data-sf-ui-dialog'), hiddenBy: top.by && `<${top.by.tagName.toLowerCase()}${top.by.className ? ` class="${String(top.by.className).slice(0, 60)}"` : ''}>` };
+  return { mark: top.d.getAttribute('data-sf-ui-dialog'), over: Boolean(form) || top.d.matches(':modal'), hiddenBy: top.by && `<${top.by.tagName.toLowerCase()}${top.by.className ? ` class="${String(top.by.className).slice(0, 60)}"` : ''}>` };
 });
 
 // What sf_modal snapshot answers: the snapshot, or for a dialog the page hides from assistive tech, its text and the hider.
@@ -101,6 +102,14 @@ function drawn(d) {
 // The newest dialog, or null when none shows within the wait: "is a dialog still open" answered without a TIMEOUT.
 async function open(s, { timeout = 5_000, body = false } = {}) {
   return find(s, { timeout, body }).catch((e) => { if (e.code !== 'NO_DIALOG') throw e; return null; });
+}
+
+// Whether a true modal is open and el (a handle) is on the page itself and not in the dialog a user works in now.
+async function covers(page, el) {
+  if (await el.ownerFrame() !== page.mainFrame()) return false;
+  const dialog = await open({ page }, { timeout: 0 });
+  if (!dialog?.over) return false;
+  return Boolean(await dialog.evaluate(composed((d, inner) => !chain(inner).includes(d)), el, { timeout: 1_000 }).catch((e) => { if (e.name !== 'TimeoutError' && !lost(e)) throw e; })); // it closed
 }
 
 // The dialog's name (composed.js labelOf), or NO_NAME, as for one that went.
@@ -140,4 +149,4 @@ async function close(dialog, { timeout = 30_000 } = {}) {
   return next ? { behind: await nameOf(next) } : undefined;
 }
 
-module.exports = { find, open, close, read, nameOf, NO_NAME, CLOSE_ERROR };
+module.exports = { find, open, covers, close, read, nameOf, NO_NAME, CLOSE_ERROR };

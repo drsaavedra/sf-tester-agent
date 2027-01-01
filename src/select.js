@@ -70,7 +70,7 @@ const TOOLS = {
   'src/layer.js': ['sf_on_top', 'sf_measure', '.frame'],
   'src/list.js': ['sf_list'],
   'src/lwc.js': ['sf_lwc_read', '.lwcApiName'],
-  'src/modal.js': ['sf_modal', 'sf_launch_action', '.inModal'],
+  'src/modal.js': ['sf_modal', 'sf_launch_action', 'sf_prototype', '.inModal'],
   'src/nav.js': ['sf_open_record', 'sf_open_tab', 'sf_open_list', 'sf_open_related_list', 'sf_search', 'sf_form_model', 'sf_page_snapshot'],
   'src/prototype.js': ['sf_prototype'],
   'src/semantics.js': ['sf_measure', 'sf_press.to', 'sf_prototype'],

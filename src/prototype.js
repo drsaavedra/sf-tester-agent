@@ -11,6 +11,7 @@ const { held, read: controlsOf } = require('./semantics');
 const { newContext, resolve } = require('./act');
 const { RELATIONS, RELATION_PX } = require('./checks');
 const { READ_CHARS, size } = require('./fit');
+const modal = require('./modal');
 const { VIEWPORT, browserChannel, byDeadline, distance, end, keepChrome } = require('./session');
 
 const HOME = 'https://prototype.invalid/'; // a web address, since Chrome lets no web page load a file: URL
@@ -80,7 +81,8 @@ const settle = (page) => page.evaluate(([quiet, limit]) => new Promise((ok) => {
 
 // Every node under root in the order the page holds them (all), and the elements that can have a role of their own (maybe). behind: root is under an open dialog.
 const collect = composed((root) => {
-  const modal = [...document.querySelectorAll(':modal')].at(-1);
+  // Opened last is on top, wherever the file holds it: its backdrop takes the mouse in the middle too.
+  const modal = chain(hitAt(innerWidth / 2, innerHeight / 2)).find((n) => n.nodeType === 1 && n.matches(':modal')) ?? [...document.querySelectorAll(':modal')].at(-1);
   if (modal && !chain(root).includes(modal)) { if (!chain(modal).includes(root)) return { behind: true, maybe: [] }; root = modal; }
   const [all, maybe] = [[], []];
   const walk = (n) => {
@@ -534,7 +536,10 @@ async function against(scope, elements, { ignore = [], only }, keep) {
   const asked = new Set(elements.filter((e) => !ignored.has(e.id) && (!only || only.includes(e.id))));
   if (!asked.size) throw new SfUiError('BAD_ARGS', 'no element is left to compare', { elements: elements.length, ignored: ignored.size });
 
-  const { elements: theirs, els, more } = await elementsOf(keep(await scope.elementHandle()), 'what is compared is behind a dialog that is open: compare the dialog, or close it first', keep);
+  const root = keep(await scope.elementHandle());
+  const behind = 'what is compared is behind a dialog that is open: compare the dialog (inModal), or close it first';
+  if (await modal.covers(scope.page(), root)) throw new SfUiError('NOT_FOUND', behind);
+  const { elements: theirs, els, more } = await elementsOf(root, behind, keep);
   const pairs = pairUp(elements, theirs, ignored, asked);
   const instead = inPlaceOf(elements, theirs, pairs, ignored);
   const [failures, notes, gaps] = [new Map(), {}, {}];

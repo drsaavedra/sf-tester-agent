@@ -14,7 +14,8 @@ const { pathToFileURL } = require('node:url');
 const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
 const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio.js');
 const { chromium } = require('playwright-core');
-const { prototype, session } = require('..');
+const lib = require('..');
+const { prototype, session } = lib;
 const { localPage, connectClient } = require('./helpers');
 
 const folder = (t) => {
@@ -135,6 +136,33 @@ test('a state behind a press, no org', { timeout: 90_000 }, async (t) => {
     for (const until = Date.now() + 10_000; launched[2].isConnected() && Date.now() < until;) await new Promise((ok) => { setTimeout(ok, 50); });
     assert.equal(launched[2].isConnected(), false);
   });
+});
+
+test('with two dialogs open the one opened last is read, wherever the file holds it, no org', { timeout: 30_000 }, async (t) => {
+  const { read } = await reader(t);
+  const html = `<button onclick="edit.showModal()">Edit</button><dialog id="confirm"><p>Delete it?</p><button>Yes</button></dialog><dialog id="edit"><button onclick="document.querySelector('#confirm').showModal()">Delete</button></dialog>`;
+  assert.deepEqual(ids(await read(html, { press: ['Edit'] })), ['button:Delete'], 'control: one dialog');
+  assert.deepEqual(ids(await read(html, { press: ['Edit', 'Delete'] })), ['text:Delete it?', 'button:Yes']);
+  await assert.rejects(read(html, { press: ['Edit', 'Delete'], root: '#edit' }), { code: 'NOT_FOUND' });
+  const inner = '<button onclick="a.showModal()">Edit</button><dialog id="a"><button onclick="b.showModal()">Delete</button><dialog id="b"><button>Yes</button></dialog></dialog>';
+  assert.deepEqual(ids(await read(inner, { press: ['Edit', 'Delete'] })), ['button:Yes'], 'one inside the other');
+});
+
+test('compare refuses what a modal of Lightning covers, and takes what is in it, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const { elements } = await prototype.read(page.context().browser(), { path: folder(t)('go.html', '<button>Go</button>') });
+  const on = async (html, scope = 'body') => { await page.setContent(html); return prototype.compare(typeof scope === 'string' ? page.locator(scope) : await scope(), elements).then((r) => r.passed.length, (e) => e.code); };
+  const dialog = (attrs, style, inner = '<button>Go</button>') => `<section role="dialog" ${attrs} style="position:fixed;inset:${style}"><div id="in">${inner}</div></section>`;
+  const html = (...args) => `<main><button>Go</button></main>${dialog(...args)}`;
+  const modal = ['aria-modal="true"', '20% 30%'];
+  assert.deepEqual([await on(html(...modal)), await on(html(...modal), 'main')], ['NOT_FOUND', 'NOT_FOUND']);
+  assert.deepEqual([await on(html(...modal), '#in'), await on(html(...modal), () => lib.modal.find({ page }, { inModal: true }))], [1, 1], 'a component in the modal, and the modal');
+  assert.equal(await on(html('', 'auto 0 0 70%', 'Notes')), 1, 'control: a utility panel beside the page covers nothing');
+  assert.equal(await on(html('aria-modal="true" hidden', '20% 30%')), 1, 'control: a modal that does not show');
+  assert.equal(await on(`<main><button>Go</button></main><dialog open>Note</dialog>`), 1, 'control: a dialog that is no modal');
+  await page.setContent(`<iframe srcdoc="<button>Go</button>"></iframe>${dialog(...modal, 'Ask')}`);
+  await page.frameLocator('iframe').getByRole('button').waitFor();
+  assert.equal((await prototype.compare(page.frameLocator('iframe').locator('body'), elements)).passed.length, 1, 'what is in a frame is not told from here');
 });
 
 test('a press that loads the file again leaves the state it brought, and the answer says so, no org', { timeout: 30_000 }, async (t) => {

@@ -272,7 +272,8 @@ The tester uses `sf_prototype`, which has two actions:
 
 These parameters tell the tool what to compare:
 
-- `root`: a CSS selector of the one part of the file that is the screen, when the file also holds notes.
+- `root`: a CSS selector of the one part of the file that is the screen, when the file also holds notes. When a `<dialog>` is open, the tool reads only the
+  dialog on top. For a dialog that the file draws with a different element, give its selector as `root`.
 - `press`: the names of the buttons to click in the prototype first, for a state behind a click. `text`: a text to wait for after that.
 - `ignore`: the elements that are not the design, such as sample data, by `ids` or by a `selector` of the prototype. Each one must have a `reason`.
 - `only`: the `ids` to compare now, when the page shows the other elements in a different state.
@@ -1744,7 +1745,7 @@ Some codes have cases that their message in the table does not show:
 - `BAD_ARGS` from `sf_prototype`: the path is not the absolute path of an `.html` file that exists, `root` or a `selector` is not a CSS selector, or an `ignore` has no `reason`. It is also the answer
   when `ids` or `only` name an element that the file does not have, or when `only` names an ignored element. No element left to compare gives it too.
 - `NOT_FOUND` from `sf_prototype`: `root`, a name in `press` or the `selector` of an `ignore` matches nothing, or the file draws no element. If the file needs the web to draw, the
-  message tells you to save it as one file. It is also the answer when an open dialog is above `root`, or above the part of the page to compare.
+  message tells you to save it as one file. It is also the answer when an open dialog is above `root`, or above the part of the page to compare: use `inModal` for the dialog, or close it.
 - `AMBIGUOUS` from `sf_prototype`: more than one element of the file matches `root`. `TIMEOUT`: the file did not load in 30 s, or a `press` or a `text` took more than 5 s.
   It is also the answer when the page does not give its elements in 30 s. Then nothing was compared, and the call is not a check.
 - `AMBIGUOUS` for a component (`lwcApiName`): more than one copy shows. `copies` gives the text of each copy and the components that it is in. When the page
