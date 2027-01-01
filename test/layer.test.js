@@ -315,6 +315,19 @@ test('layer relate reads two elements in one state of the page, no org', { timeo
     await assert.rejects(held({ name: 'Clear' }, { name: 'Add' }, ['leftOf']), (e) => code('MEASURE_MISMATCH')(e) && e.evidence.actual.to.x === 20);
   });
 
+  await t.test('two elements that never show together hold nothing', async () => {
+    await open();
+    await page.evaluate(() => {
+      const [add, clear] = [document.querySelector('#add'), document.querySelector('.c')];
+      const [its, mine] = [add, clear].map((e) => e.getBoundingClientRect.bind(e));
+      let read; // Add is hidden when it is read first, and shows once Clear, read again, hides
+      add.style.visibility = 'hidden';
+      add.getBoundingClientRect = () => { read = true; return its(); };
+      clear.getBoundingClientRect = () => { if (read) setTimeout(() => { clear.style.visibility = 'hidden'; add.style.visibility = ''; }); return mine(); };
+    });
+    await assert.rejects(held({ selector: '.c', nth: 1 }, { selector: '#add' }, ['leftOf']), code('MEASURE_MISMATCH', /"Clear" has no box or is hidden/));
+  });
+
   await t.test('the wait for an element to show takes nothing from the 5 s it has to stand still', async () => {
     await open();
     await page.evaluate(() => {

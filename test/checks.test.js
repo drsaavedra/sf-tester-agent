@@ -678,6 +678,7 @@ test('a relation is recorded with both boxes, and its key holds the relations an
     return checks.finish(led, 'Beside', 'PASS').verdict;
   };
   assert.equal(verdict(args(['sameRow', 'leftOf'], { name: 'Add' }, { tolerance: 1 })), 'PASS', 'the same check, tried again');
+  assert.equal(verdict(args(['leftOf', 'sameRow', 'leftOf'], { name: 'Add' })), 'PASS', 'a relation named twice is the same check');
   assert.equal(verdict(args(['leftOf', 'sameRow'], { name: 'Save' })), 'FAIL', 'another element');
   assert.equal(verdict(args(['leftOf'], { name: 'Add' })), 'FAIL', 'fewer relations');
   assert.equal(verdict(args(['leftOf', 'sameRow'], { name: 'Add' }, { tolerance: 9 })), 'FAIL', 'a wider tolerance');
