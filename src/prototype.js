@@ -47,14 +47,27 @@ function drop(browser, own) {
   own.launched.then((b) => end({ browser: b }).catch((e) => console.error(`the browser of the prototypes did not close: ${e.message}`)), () => {});
 }
 
+// Whether a <meta> gives the charset where Chrome looks for one: in the head, which ends at the first tag that cannot stand in one, and in the first 1,024
+// bytes. What a comment, a script or the value of an attribute (srcdoc) holds is no tag.
+const TOKEN = /<!--[^]*?(?:-->|$)|<(script|style|title)\b(?:"[^"]*"|'[^']*'|[^"'>])*>[^]*?<\/\1\s*>|<(\/?[a-z][^\s/>]*)((?:"[^"]*"|'[^']*'|[^"'>])*)>/gi;
+function namesCharset(html) {
+  let head = true;
+  for (const { 2: tag, 3: attributes, index } of html.matchAll(TOKEN)) {
+    if (!tag) continue; // a comment, or a script with what it holds
+    head &&= /^(html|head|\/?(meta|link|base|noscript|object|script|style|title))$/i.test(tag);
+    if (!head && index >= 1024) return false;
+    if (/^meta$/i.test(tag) && /charset\s*=/i.test(attributes)) return true;
+  }
+  return false;
+}
+
 // Opens the file in a context of its own and runs run(page, blocked), blocked being the addresses it asked for, all by the deadline. A browser that
 // quit can still look open, so one found closed is started again, once: a read changes nothing. One that gave no page is let go, and only that one.
 async function inside(browser, file, viewport, deadline, run, again = true) {
   const by = (p) => byDeadline(p, deadline, 'the file');
   const body = fs.readFileSync(file);
-  // A browser puts the charset of this header above the file's own, so it is given only for a file that names none where a browser looks: in its head.
-  const [head] = body.toString('latin1').replace(/<!--[^]*?(-->|$)|<(script|style|title)\b[^]*?<\/\2\s*>/gi, '').split(/<\/head\s*>|<body[\s>]/i);
-  const contentType = /<meta\s[^>]*charset\s*=/i.test(head) ? 'text/html' : 'text/html; charset=utf-8';
+  // A browser puts the charset of this header above the file's own, so it is given only for a file that names none where a browser looks.
+  const contentType = namesCharset(body.toString('latin1')) ? 'text/html' : 'text/html; charset=utf-8';
   // The routes miss a WebSocket and a preconnect, which the dead proxy takes, and both miss WebRTC: NO_UDP, and no constructor for a browser that ignores it.
   const drawer = drawerOf(browser, left(deadline));
   let [context, page] = [];

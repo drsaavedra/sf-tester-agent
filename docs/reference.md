@@ -260,7 +260,8 @@ accounts that can edit only test records.
 
 When the screen has a prototype, add the line `Prototype: <absolute path>` to the brief. The path is that of an `.html` file on your disk. If the
 prototype is an artifact, save it to a file first. Save it as one file: the tool gives it no network, thus a script or a style from the web does not load.
-The tool reads the file in the charset that a `<meta>` in its head gives. Without one, it reads the file as UTF-8.
+The tool reads the file in the charset that a `<meta>` in its head, or in its first 1,024 bytes, gives. Without one, it reads the file as UTF-8. In a file
+with no `<head>` tag, the head ends at the first tag that cannot be in a head.
 
 The tester uses `sf_prototype`, which has two actions:
 

@@ -357,11 +357,16 @@ test('a press that loads the file again leaves the state it brought, and the ans
 
 test('a file is read in the charset it names, else as UTF-8, no org', { timeout: 30_000 }, async (t) => {
   const { read } = await reader(t);
-  const label = async (meta, as) => (await read(Buffer.from(`${meta}<button>Équipage</button>`, as))).elements[0].label;
+  const label = async (meta, as) => (await read(Buffer.from(`${meta}<button>Équipage</button>`, as))).elements.at(-1).label;
   assert.deepEqual([await label('<meta charset="windows-1252">', 'latin1'), await label('<meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">', 'latin1'), await label('<meta charset="utf-8">', 'utf8'), await label('', 'utf8'), await label('<meta name="description" content="No charset here">', 'utf8')], Array(5).fill('Équipage'));
   const long = `<!-- ${'note '.repeat(300)} -->`;
   for (const [name, meta, as] of [['after a long comment', `<head>${long}<meta charset="windows-1252"></head><body>`, 'latin1'], ['in a comment', '<!-- <meta charset="windows-1252"> -->', 'utf8'],
-    ['in a script', '<script>const old = \'<meta charset="windows-1252">\';</script>', 'utf8'], ['in the body', `<head><title>Crew</title></head><body>${long}<meta charset="windows-1252">`, 'utf8']]) assert.equal(await label(meta, as), 'Équipage', name);
+    ['in a script', '<script>const old = \'<meta charset="windows-1252">\';</script>', 'utf8'], ['in the body', `<head><title>Crew</title></head><body>${long}<meta charset="windows-1252">`, 'utf8'],
+    // With neither a head nor a body tag, the head ends at the first tag that cannot stand in one.
+    ['far down a file with no head', `<p>${'word '.repeat(300)}</p><meta charset="windows-1252">`, 'utf8'], ['in a frame far down', `<p>${'word '.repeat(300)}</p><iframe srcdoc="<meta charset=windows-1252>hi"></iframe>`, 'utf8'],
+    ['in a frame at the start', '<iframe srcdoc="<meta charset=windows-1252>hi"></iframe>', 'utf8'], ['at the start of the body', '<!doctype html><body><meta charset=windows-1252>', 'latin1'],
+    ['after a long style, with no head', `<title>Crew</title><style>/* ${'note '.repeat(300)} */</style><meta charset="windows-1252">`, 'latin1']]) assert.equal(await label(meta, as), 'Équipage', name);
+  for (const [tag, as] of [['object', 'latin1'], ['noscript', 'latin1'], ['template', 'utf8'], ['svg', 'utf8']]) assert.equal(await label(`<!-- ${'note '.repeat(300)} --><${tag}></${tag}><meta charset="windows-1252">`, as), 'Équipage', `after ${tag}, where Chrome ${as === 'utf8' ? 'stops looking' : 'still looks'}`);
 });
 
 test('a file as it stands after a press, its animations at their end, no org', { timeout: 30_000 }, async (t) => {
