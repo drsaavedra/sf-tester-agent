@@ -1493,6 +1493,29 @@ test('an expect equal to an earlier reading of the same aim is marked weak, not 
   assert.deepEqual([other.pass, other.weak], [true, undefined]);
 });
 
+test('an expect on control or contrast turns its reading on, and one that cannot tell saves no route and proves nothing', { timeout: 30_000 }, async (t) => {
+  const { call, saved } = await serve(t);
+  const hold = (selector, key, value) => ['sf_measure', { selector, expect: { path: `elements.0.${key}`, value } }];
+  const has = async (args) => { const { elements: [e] } = (await call('sf_measure', { selector: 'x', ...args })).body; return ['control' in e, 'contrast' in e]; };
+  assert.deepEqual([await has({}), await has({ control: true }), await has({ contrast: true })], [[false, false], [true, false], [false, true]]);
+  const ok = await run(call, 'Readable', 'PASS', [open, hold('x', 'control.role', 'button'), hold('x', 'contrast.ok', true)]);
+  assert.deepEqual([ok.body.verdict, ok.body.weak, ok.body.route?.saved], ['PASS', undefined, true], JSON.stringify(ok.body));
+  assert.deepEqual(saved().at(-1).route.at(-1).args, hold('x', 'contrast.ok', true)[1]);
+  const unsaid = await run(call, 'Over a gradient', 'PASS', [open, hold('.gradient', 'contrast.ok', true)], false);
+  assert.deepEqual([unsaid.body.weak, unsaid.body.route, unsaid.body.checks.map((c) => [c.pass, c.weak, c.reason])], [true, { saved: false, reason: 'NO_CHECK' }, [[null, true, 'cannot tell: a gradient']]], JSON.stringify(unsaid.body));
+  assert.equal((await call('sf_measure', hold('.gradient', 'contrast.ok', true)[1])).body.code, 'CANNOT_TELL');
+  const pale = await run(call, 'Pale', 'PASS', [open, hold('.pale', 'contrast.ok', true)], false);
+  assert.equal(pale.body.verdict, 'FAIL', JSON.stringify(pale.body));
+});
+
+test('a name or a ratio equal to an earlier reading of the same aim is marked weak; a role or an ok is not', { timeout: 30_000 }, async (t) => {
+  const { call } = await serve(t);
+  const hold = (key, value) => ['sf_measure', { selector: 'x', expect: { path: `elements.0.${key}`, value } }];
+  const end = await run(call, 'Copied name', 'PASS', [['sf_measure', { selector: 'x', control: true, contrast: true }],
+    hold('control.name', 'Save'), hold('contrast.ratio', 9.15), hold('control.role', 'button'), hold('contrast.ok', true)]);
+  assert.deepEqual(end.body.checks.map((c) => [c.pass, c.weak]), [[true, true], [true, true], [true, undefined], [true, undefined]], JSON.stringify(end.body));
+});
+
 test('a style equal to an earlier reading of the same aim is marked weak, a keyword too; a differing style or another string is not', { timeout: 30_000 }, async (t) => {
   const { call } = await serve(t);
   const styles = ['background-color', 'position'];

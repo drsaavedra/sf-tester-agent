@@ -218,6 +218,56 @@ test('layer measure, no org', { timeout: 30_000 }, async (t) => {
   });
 });
 
+// What a screen reader gets and the contrast of the text, each only when asked, beside the layout reading and a relation.
+test('layer measure adds control and contrast only when asked, no org', { timeout: 60_000 }, async (t) => {
+  const page = await localPage(t);
+  const body = page.locator('body');
+  const open = (html) => page.setContent(`<style>body { background: #fff; margin: 0 } button { color: #000; background: #fff; border: 0 }</style>${html}`);
+  const pick = ({ elements }) => elements.map((e) => [e.control?.name, e.contrast?.ok, e.contrast?.ratio]);
+  await open('<button>Save</button><button aria-label="Close" style="color:#ccc">x</button><p style="background:linear-gradient(#fff, #000)">Words</p>');
+
+  await t.test('neither without being asked, one without the other, and each on its own element', async () => {
+    const [plain, control, contrast, both] = await Promise.all([{}, { control: true }, { contrast: true }, { control: true, contrast: true }].map((more) => layer.measure(body, { selector: 'button', ...more })));
+    assert.deepEqual(plain.elements.map((e) => ['control' in e, 'contrast' in e]), [[false, false], [false, false]]);
+    assert.deepEqual(pick(control), [['Save', undefined, undefined], ['Close', undefined, undefined]]);
+    assert.deepEqual(pick(contrast), [[undefined, true, 21], [undefined, false, 1.6]]);
+    assert.deepEqual(pick(both), [['Save', true, 21], ['Close', false, 1.6]]);
+    assert.deepEqual(both.elements.map((e) => e.rect), plain.elements.map((e) => e.rect));
+  });
+
+  await t.test('one element by name, a component itself, a gradient, no match, and the first 50 of more', async () => {
+    assert.deepEqual(pick(await layer.measure(body, { name: 'Close', control: true, contrast: true })), [['Close', false, 1.6]]);
+    assert.equal((await layer.measure(page.locator('button').first(), { control: true })).elements[0].control.role, 'button');
+    const words = await layer.measure(body, { selector: 'p', contrast: true });
+    assert.equal(words.elements[0].contrast.unknown, 'a gradient');
+    assert.throws(() => expectReading(words, { path: 'elements.0.contrast.ok', value: true }), { code: 'CANNOT_TELL' });
+    assert.deepEqual((await layer.measure(body, { selector: '.none', timeout: 100, control: true, contrast: true })).elements, []);
+    await open('<button>Many</button>'.repeat(52));
+    const many = await layer.measure(body, { selector: 'button', control: true });
+    assert.deepEqual([many.count, many.elements.length, many.elements[49].control.name], [52, 50, 'Many']);
+  });
+
+  await t.test('beside a relation, for each match and not for the one it is held to', async () => {
+    await open('<button>Save</button><button style="color:#ccc">Copy</button><p id="low">Under</p>');
+    const r = await layer.relate(body, { selector: 'button', control: true, contrast: true }, body, { selector: '#low' });
+    assert.equal(expectRelations(r, { relations: ['above'] }), r);
+    assert.deepEqual([pick(r), r.to.control, r.to.contrast], [[['Save', true, 21], ['Copy', false, 1.6]], undefined, undefined]);
+  });
+
+  await t.test('in an iframe, and not told when the frame is faded, mixed or hidden around it', async () => {
+    const framed = async (css, { around = '', button = '' } = {}) => {
+      await open(`<div style="${around}"><iframe style="${css}" srcdoc="<body style='background:#fff'><button ${button} style='color:#000;background:#fff'>In</button>"></iframe></div>`);
+      return (await layer.measure(body, { frame: 'iframe', selector: 'button', control: true, contrast: true })).elements[0];
+    };
+    const plain = await framed('');
+    assert.deepEqual([plain.control.name, plain.contrast.ok], ['In', true]);
+    const mixed = 'its frame is faded or mixed with the page';
+    for (const [css, around] of [['opacity:.3'], ['', 'opacity:.3'], ['filter:invert(1)'], ['mix-blend-mode:multiply'], ['mask-image:linear-gradient(#000, #0000)']]) assert.equal((await framed(css, { around })).contrast.unknown, mixed, css || around);
+    assert.ok((await framed('content-visibility:hidden')).contrast.unknown, 'a hidden frame');
+    assert.equal((await framed('opacity:.3', { button: 'disabled' })).contrast.exempt, 'disabled', 'a disabled control has no minimum in any frame');
+  });
+});
+
 // Two controls and the button they sit beside, a hidden and a boxless one, and the button's own row, which it is centred in.
 test('layer relate reads two elements in one state of the page, no org', { timeout: 60_000 }, async (t) => {
   const page = await localPage(t);

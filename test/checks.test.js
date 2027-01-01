@@ -642,6 +642,46 @@ test('tolerance widens a px key only: a count compares exactly', () => {
   assert.deepEqual(near.map(([path, value]) => code({ path, value, tolerance: 2 })), Array(4).fill(undefined));
 });
 
+test('an expect on a contrast that is unknown throws CANNOT_TELL, whatever it expects, and a miss gives the reading', () => {
+  const [unknown, low] = [{ unknown: 'a gradient', text: 'Words' }, { ratio: 1.6, needs: 4.5, ok: false, text: 'Words' }];
+  const out = { count: 2, elements: [{ contrast: unknown, control: { role: 'button', name: '' } }, { contrast: low }] };
+  const miss = (path, value) => { try { checks.expectReading(out, { path, value }); } catch (e) { return e; } };
+  for (const [key, value] of [['ok', true], ['ok', false], ['ratio', null], ['unknown', 'a gradient'], ['text', 'Words']]) {
+    const e = miss(`elements.0.contrast.${key}`, value);
+    assert.deepEqual([e?.code, e?.evidence.unknown], ['CANNOT_TELL', 'a gradient'], key);
+  }
+  assert.match(miss('elements.0.contrast.ok', true).message, /elements\.0\.contrast\.ok cannot be told for "Words": a gradient\. This is no pass and no fail/);
+  const [pale, nameless] = [miss('elements.1.contrast.ok', true), miss('elements.0.control.name', 'Save')];
+  assert.deepEqual([pale.code, pale.evidence.reading, nameless.code, nameless.evidence.reading], ['MEASURE_MISMATCH', low, 'MEASURE_MISMATCH', out.elements[0].control]);
+  assert.equal(miss('elements.1.contrast.ok', false), undefined);
+});
+
+test('told names the reading that only an expect path into it turns on', () => {
+  assert.deepEqual(['elements.0.control.name', 'elements.12.contrast.ok', 'elements.0.contrast', 'elements.0.styles.contrast', 'elements.0.contrasts', 'count', undefined].map(checks.told),
+    ['control', 'contrast', 'contrast', undefined, undefined, undefined, undefined]);
+});
+
+test('a CANNOT_TELL record passes nothing, fails nothing and never takes the place of a fail', () => {
+  const args = { selector: 'p', expect: { path: 'elements.0.contrast.ok', value: true } };
+  const unsaid = checks.map('sf_measure', args, null, fail('CANNOT_TELL', { unknown: 'a gradient', density: 'Comfy' }));
+  assert.deepEqual([unsaid.pass, unsaid.weak, unsaid.reason, unsaid.actual, unsaid.density], [null, true, 'cannot tell: a gradient', null, 'Comfy']);
+  const failed = checks.map('sf_measure', args, null, fail('MEASURE_MISMATCH', { actual: false }));
+  const passed = checks.map('sf_measure', args, { elements: [{ contrast: { ok: true } }] });
+  const end = (...list) => {
+    const led = checks.ledger(new Map(), 'a');
+    checks.begin(led, 'Readable');
+    led.checks.push(...list);
+    const { verdict, weak } = checks.finish(led, 'Readable', 'PASS');
+    return [verdict, weak];
+  };
+  assert.deepEqual(end(unsaid), ['PASS', true], 'alone it proves nothing');
+  assert.deepEqual(end(failed, unsaid), ['FAIL', undefined], 'after a fail the fail stands');
+  assert.deepEqual(end(unsaid, failed), ['FAIL', undefined]);
+  assert.deepEqual(end(unsaid, passed), ['PASS', undefined]);
+  assert.deepEqual(end(failed, unsaid, passed), ['PASS', undefined], 'a later real pass still replaces the fail');
+  assert.equal(checks.map('sf_measure', { selector: 'p' }, null, fail('CANNOT_TELL', {})), null, 'no expect, no check');
+});
+
 // A box and the one it is held to, as the layout reading gives them. TO is 100 by 40 px at 200, 100.
 const rect = (x, y, width, height) => ({ x, y, width, height, right: x + width, bottom: y + height });
 const TO = { tag: 'button', label: 'Add', rect: rect(200, 100, 100, 40) };

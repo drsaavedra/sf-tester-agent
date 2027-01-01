@@ -4,6 +4,8 @@
 const { SfUiError } = require('./errors');
 const { GONE_MS, oneAim } = require('./act');
 const FAIL = { sf_assert_field: ['FIELD_VALUE_MISMATCH', 'FIELD_NOT_SHOWN'], sf_api: ['VALUE_MISMATCH'], sf_wait: ['TIMEOUT', 'TEXT_COVERED', 'TEXT_LEFT'], sf_measure: ['MEASURE_MISMATCH'], sf_on_top: ['MEASURE_MISMATCH'], sf_list: ['SORT_NOT_APPLIED', 'LIST_MISMATCH', 'SEARCH_NOT_APPLIED', 'SELECTION_MISMATCH', 'NOT_DELETED', 'ROW_STILL_SHOWN', 'NOT_SAVED', 'FILTER_NOT_SAVED', 'NOT_MOVED', 'RECORD_NOT_SHOWN', 'OWNER_NOT_CHANGED'] };
+// The code of a check whose value the page does not let it read: its record passes nothing and fails nothing.
+const CANNOT_TELL = 'CANNOT_TELL';
 // sf_list actions that confirm only that a view rendered (display) or a dialog opened (mass): no check.
 const LIST_UNCHECKED = ['display', 'mass'];
 // Tools that check only when called with expect; without it they are readings.
@@ -154,7 +156,7 @@ const latest = (checks) => {
   const last = new Map();
   const key = (c, target) => JSON.stringify([c.tool, c.oracle, target, c.expected, c.user, c.viewport]);
   for (const c of checks) {
-    if (c.pass && c.weak && last.has(key(c, c.target))) continue;
+    if (c.pass !== false && c.weak && last.has(key(c, c.target))) continue;
     if (c.pass && !c.weak) last.delete(key(c));
     last.set(key(c, c.target), c);
   }
@@ -186,7 +188,7 @@ const recorded = (ledgers, idOf, tool, handler, ranAs) => async (args, extra = {
   if (rec) {
     Object.assign(rec, ran?.());
     if (rec.weak) led.copies.add(args); // names the call to its captured step
-    // A px number or a style string equal to an earlier reading of the same aim was copied from it. Only those are flagged:
+    // A px number, a style string, a name or a contrast ratio equal to an earlier reading of the same aim was copied from it. Only those are flagged:
     // any other value (a true, a null, a count, a share, a tag) is a shape a requirement states.
     const aim = LAYOUT.includes(tool) && JSON.stringify(pick(args, AIM));
     if (aim && args.expect && copiable(args.expect) && led.readings.some((r) => r.tool === tool && r.aim === aim && at(r.out, args.expect.path) === args.expect.value)) { Object.assign(rec, { weak: true, reason: 'expect copied from a reading in this run' }); led.copies.add(args); } // copies names the call to its captured step
@@ -202,18 +204,23 @@ const recorded = (ledgers, idOf, tool, handler, ranAs) => async (args, extra = {
 // The keys a layout result gives in px; every other number (count, rendered, inView, a share) is not a measure.
 const PX = ['x', 'y', 'width', 'height', 'left', 'top', 'right', 'bottom'];
 const isPx = (path) => PX.includes(path.split('.').at(-1));
-// A value a run can copy from a reading: a px number, or a computed style string.
-const copiable = ({ path, value }) => (typeof value === 'number' && isPx(path)) || (typeof value === 'string' && path.split('.').at(-2) === 'styles');
+// A value a run can copy from a reading: a px number, a computed style string, an accessible name or a contrast ratio.
+const copiable = ({ path, value }) => (typeof value === 'number' && isPx(path)) || /\.(control\.name|contrast\.ratio)$/.test(path) || (typeof value === 'string' && path.split('.').at(-2) === 'styles');
+
+// The reading a path is in that sf_measure takes only when asked: control, contrast, or undefined.
+const told = (path = '') => path.match(/^elements\.\d+\.(control|contrast)(?:\.|$)/)?.[1];
 
 // A layout reading held to a value: expect.path is dotted keys into the result, and a number may differ by tolerance px.
 // The value comes from the requirement or a design, or from a first reading a person approved, never from the run itself.
 function expectReading(out, { path, value, tolerance = 0 }) {
   const actual = at(out, path);
+  const reading = told(path) && at(out, path.split('.', 3).join('.'));
+  if (reading?.unknown) throw new SfUiError(CANNOT_TELL, `${path} cannot be told${reading.text ? ` for "${reading.text}"` : ''}: ${reading.unknown}. This is no pass and no fail: report it as not measured`, { path, expected: value, ...reading });
   // Tolerance is for px keys. A count, a share (visible, 0 to 1), a boolean, a string or null compares exactly.
   const px = typeof value === 'number' && typeof actual === 'number' && isPx(path);
   const ok = px ? Math.abs(actual - value) <= tolerance : actual === value;
   const fading = at(out, path.split('.', 2).join('.'))?.fading; // of the element the path names: elements.0
-  if (!ok) throw new SfUiError('MEASURE_MISMATCH', `${path} is ${JSON.stringify(actual ?? null)}, not ${JSON.stringify(value)}${px && tolerance ? ` (tolerance ${tolerance} px)` : ''}${fading ? '; a fade was still running: wait for it to end, then measure again' : ''}`, { path, expected: value, tolerance, actual: actual ?? null, ...(fading && { fading }) });
+  if (!ok) throw new SfUiError('MEASURE_MISMATCH', `${path} is ${JSON.stringify(actual ?? null)}, not ${JSON.stringify(value)}${px && tolerance ? ` (tolerance ${tolerance} px)` : ''}${fading ? '; a fade was still running: wait for it to end, then measure again' : ''}`, { path, expected: value, tolerance, actual: actual ?? null, ...(reading && { reading }), ...(fading && { fading }) });
   return out;
 }
 
@@ -287,9 +294,9 @@ const waited = ({ text, gone, exact, stays }) => (gone || exact || stays ? { tex
 // The record a call makes, or null: a tool that does not check, or an error that is not a check outcome.
 function map(tool, args, out, err) {
   const code = err && err.code; // a raw Playwright TimeoutError has none: the thing was never looked for
-  if (!(tool in FAIL) || (err && !FAIL[tool].includes(code)) || (NEEDS_EXPECT.includes(tool) && !args.expect)) return null;
+  if (!(tool in FAIL) || (err && code !== CANNOT_TELL && !FAIL[tool].includes(code)) || (NEEDS_EXPECT.includes(tool) && !args.expect)) return null;
   if (tool === 'sf_list' && LIST_UNCHECKED.includes(args.action)) return null;
-  const pass = !err;
+  const pass = code === CANNOT_TELL ? null : !err;
   const got = (err ? err.evidence : out) || {};
   const make = (oracle, expected, actual, target, extra) => ({ tool, oracle, ...(target && { target }), expected, actual, pass, ...extra });
   if (tool === 'sf_assert_field') {
@@ -306,7 +313,7 @@ function map(tool, args, out, err) {
   }
   if (LAYOUT.includes(tool)) {
     const { path, value, tolerance, relations, to } = args.expect;
-    const drawn = pick(got, ['density']); // outside the key, so it changes no verdict
+    const drawn = { ...pick(got, ['density']), ...(pass === null && { weak: true, reason: `cannot tell: ${got.unknown}` }) }; // outside the key
     // The same relations in another order are one check; box is the first match's, or the one that failed.
     if (relations) return make('layout', [...new Set(relations)].sort(), pass ? { box: out.elements[0].rect, to: out.to.rect, ...(out.count > 1 && { count: out.count }) } : got.actual, { ...pick(args, AIM), to, tolerance: tolerance ?? RELATION_PX }, drawn);
     // The aim is in the key: a pass on one element must not replace a fail on another that shares the path.
@@ -334,4 +341,4 @@ function map(tool, args, out, err) {
   }
 }
 
-module.exports = { noteAccess, accessOf, samePersona, keyed, words, decide, isPx, LAYOUT, NEEDS_EXPECT, LIST_UNCHECKED, at, AIM, RELATIONS, checkExpect, expectRelations, expectReading, record, SAVES_DENSITY, proves, weak, ledger, noteError, noteApex, free, sweep, begin, finish, latest, drain, recorded, waited, map, FAIL };
+module.exports = { noteAccess, accessOf, samePersona, keyed, words, decide, isPx, LAYOUT, NEEDS_EXPECT, LIST_UNCHECKED, told, at, AIM, RELATIONS, checkExpect, expectRelations, expectReading, record, proves, SAVES_DENSITY, weak, ledger, noteError, noteApex, free, sweep, begin, finish, latest, drain, recorded, waited, map, FAIL };
