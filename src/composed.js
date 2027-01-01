@@ -44,14 +44,15 @@ const SHARED = `
   // A text in the letters that CSS draws (as: its text-transform). before: the character before it.
   const cased = (said, as, before = ' ') => (as === 'none' ? said : as === 'uppercase' ? said.toUpperCase() : as === 'lowercase' ? said.toLowerCase()
     : as === 'capitalize' ? said.replace(/[\\p{L}\\p{N}\\p{M}'’·_]+/gu, (w, k) => (!k && /[\\p{L}\\p{N}\\p{M}]/u.test(before) ? w : w.replace(/[\\p{L}\\p{N}]/u, (ch) => ch.toUpperCase()))) : said);
-  // The text a user reads in a box (an input or a textarea), null for any other element or text drawn as dots. Never a password's:
-  // marked here too, as act.js does at a press, so one that the page then switches to show is still one. boxText: not one just as typed.
-  const heldIn = (n, css = getComputedStyle(n)) => {
-    if (!n.matches('textarea, input')) return null;
+  // Whether n draws its text as dots, so that no tool tells it. A password is marked, as act.js does at a press: one that the page
+  // then switches to show is still one.
+  const secret = (n, css = getComputedStyle(n)) => {
     if (n.type === 'password') n.setAttribute('data-sf-ui-password', '');
-    return /^(textarea|text|search|tel|url|email|number)$/.test(n.type) && !n.hasAttribute('data-sf-ui-password')
-      && /^(none)?$/.test(css.webkitTextSecurity ?? '') && css.visibility === 'visible' ? cased(n.value, css.textTransform) : null;
+    return n.hasAttribute('data-sf-ui-password') || !/^(none)?$/.test(css.webkitTextSecurity ?? '');
   };
+  // The text a user reads in a box (an input or a textarea), null for any other element or a secret. boxText: not one just as typed.
+  const heldIn = (n, css = getComputedStyle(n)) => (n.matches('textarea, input') && !secret(n, css)
+    && /^(textarea|text|search|tel|url|email|number)$/.test(n.type) && css.visibility === 'visible' ? cased(n.value, css.textTransform) : null);
   const boxText = (n) => { const held = heldIn(n); return held !== null && typedIn(n) === 'typed' ? null : held; };
   // The text under root as the page draws it, a new line after a box, a line end or a gap (parted), without skip; bare: with text nodes of no box.
   // at: each element's part of it and of boxes (each box, what it holds, typedIn: in no line of the text). nodes: each text node's start.

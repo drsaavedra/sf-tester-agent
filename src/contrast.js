@@ -1,9 +1,10 @@
 'use strict';
 
 // The contrast of the text an element draws (WCAG 1.4.3), worked out from every layer that paints under it. What cannot be worked out is unknown, never a pass.
+const { composed } = require('./composed');
 const { held } = require('./semantics');
 
-// Runs in a world of its own, where LWC's synthetic shadow has not changed the page's reads, so it uses nothing from composed.js.
+// Runs in a world of its own, where LWC's synthetic shadow has not changed the page's reads, so its walk needs nothing from composed.js.
 // ponytail: not seen: another element's own text or outer shadow under the text, a pseudo element in the flow, a closed shadow root.
 async function contrastOf(el) {
   const MAX_LINES = 300;
@@ -195,22 +196,20 @@ async function contrastOf(el) {
         range.setStart(n, start);
         range.setEnd(n, n.data.trimEnd().length);
         const count = range.getClientRects().length;
-        for (let i = 0; i < count; i++) yield { box, css: css(own), rect: () => range.getClientRects()[i], text: n.data, ...(own.matches('svg *') && !own.closest('foreignObject') && { why: 'text in an svg' }) };
+        for (let i = 0; i < count; i++) yield { box, css: css(own), rect: () => range.getClientRects()[i], text: secret(own, css(own)) ? 'password' : n.data, ...(own.matches('svg *') && !own.closest('foreignObject') && { why: 'text in an svg' }) };
         return;
       }
       if (n.nodeType !== 1 || css(n).display === 'none') return;
       const seen = css(n).visibility === 'visible' && n.checkVisibility();
       if (seen) for (const p of ['::before', '::after']) {
         const c = getComputedStyle(n, p);
-        if (/"[^"]*[\p{L}\p{N}]|counters?\(/u.test(c.content) && c.display !== 'none' && c.visibility === 'visible') yield { box: n, css: c, rect: () => n.getBoundingClientRect(), text: c.content, why: `the text of a ${p}` };
+        if (/"[^"]*[\p{L}\p{N}]|counters?\(/u.test(c.content) && c.display !== 'none' && c.visibility === 'visible') yield { box: n, css: c, rect: () => n.getBoundingClientRect(), text: secret(n, c) ? 'password' : c.content, why: `the text of a ${p}` };
       }
       if (n.matches('iframe, object, embed') && seen) yield { box: n, css: css(n), rect: () => n.getBoundingClientRect(), text: '', why: 'the page in a frame' };
       if (!n.matches('input, textarea, select')) { for (const c of kids(n)) yield* linesOf(c); return; }
       if (!seen || /^(hidden|checkbox|radio|range|color|image)$/.test(n.type)) return;
-      const secret = n.type === 'password' || n.hasAttribute('data-sf-ui-password');
-      if (n.type === 'password') n.setAttribute('data-sf-ui-password', ''); // still one when the page switches it to show
       const empty = n.matches(':placeholder-shown');
-      const words = n.localName === 'select' ? n.selectedOptions[0]?.label : empty ? n.placeholder : secret ? n.value && 'password' : n.value || (/^(text|search|tel|url|email|number|textarea)$/.test(n.type) ? '' : n.type);
+      const words = n.localName === 'select' ? n.selectedOptions[0]?.label : empty ? n.placeholder : secret(n, css(n)) ? n.value && 'password' : n.value || (/^(text|search|tel|url|email|number|textarea)$/.test(n.type) ? '' : n.type);
       if (!words) return;
       const c = empty ? getComputedStyle(n, '::placeholder') : css(n);
       // Where the text is: inside the padding, and in a textarea its first line.
@@ -322,7 +321,7 @@ async function read(els) {
     for (const objectId of ids) {
       const { node } = await cdp.send('DOM.describeNode', { objectId });
       const { object } = await cdp.send('DOM.resolveNode', { backendNodeId: node.backendNodeId, executionContextId });
-      const { result, exceptionDetails } = await cdp.send('Runtime.callFunctionOn', { objectId: object.objectId, functionDeclaration: `function () { return (${contrastOf})(this); }`, returnByValue: true, awaitPromise: true });
+      const { result, exceptionDetails } = await cdp.send('Runtime.callFunctionOn', { objectId: object.objectId, functionDeclaration: `function () { return (${composed(contrastOf)})(this); }`, returnByValue: true, awaitPromise: true });
       if (exceptionDetails) throw new Error(`the contrast read failed: ${exceptionDetails.exception?.description ?? exceptionDetails.text}`);
       out.push(result.value);
     }
