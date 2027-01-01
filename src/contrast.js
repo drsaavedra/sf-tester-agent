@@ -203,7 +203,7 @@ async function contrastOf(el) {
       const seen = css(n).visibility === 'visible' && n.checkVisibility();
       if (seen) for (const p of ['::before', '::after']) {
         const c = getComputedStyle(n, p);
-        if (/"[^"]*[\p{L}\p{N}]|counters?\(/u.test(c.content) && c.display !== 'none' && c.visibility === 'visible') yield { box: n, css: c, rect: () => n.getBoundingClientRect(), text: secret(n, c) ? 'password' : c.content, why: `the text of a ${p}` };
+        if (/"[^"]*[\p{L}\p{N}]|counters?\(/u.test(c.content) && c.display !== 'none' && c.visibility === 'visible' && Number(c.opacity) > 0) yield { box: n, css: c, rect: () => n.getBoundingClientRect(), text: secret(n, c) ? 'password' : c.content, why: `the text of a ${p}` };
       }
       if (n.matches('iframe, object, embed') && seen) yield { box: n, css: css(n), rect: () => n.getBoundingClientRect(), text: '', why: 'the page in a frame' };
       if (!n.matches('input, textarea, select')) { for (const c of kids(n)) yield* linesOf(c); return; }

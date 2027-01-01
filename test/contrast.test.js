@@ -197,6 +197,7 @@ test('the contrast of a text over what is under it, no org', { timeout: 120_000 
       ['an inert part elsewhere', '<div inert style="background:#000">Off</div><p id="t">Words</p>'],
       ['a closed panel that is inert', '<div inert style="visibility:hidden;position:fixed;inset:0;background:#000">Off</div><p id="t">Words</p>'],
       ['an inert panel in a part that is not drawn', '<div style="content-visibility:hidden;position:fixed;inset:0"><div inert style="height:99px;background:#000">Off</div></div><p id="t">Words</p>'],
+      ['a tip that shows on hover', '<p id="t">Words</p>', '#t::after { content: "More"; position: absolute; opacity: 0 }'],
       ['text for a screen reader only', '<p id="t">Words<span style="position:absolute;width:1px;height:1px;overflow:hidden;color:#fff">More</span><span style="position:absolute;left:-9999px;color:#fff">More</span><span style="opacity:0">More</span></p>'],
       ['a closed details', '<div id="t">Words<details><summary>Words</summary><p style="color:#fff">More</p><svg><text y="9">More</text></svg></details><svg style="visibility:hidden;position:absolute"><text y="9">More</text></svg></div>'],
       ['a page for both schemes, in the light one', '<style>html { color-scheme: light dark } body { background: none }</style><p id="t">Words</p>'],
