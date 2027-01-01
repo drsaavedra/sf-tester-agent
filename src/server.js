@@ -1378,7 +1378,7 @@ tool('sf_viewport', 'Resize the page viewport in CSS px so the layout reflows (a
 const measureExpectZ = z.object({
   path: z.string().optional(), value: expectZ.unwrap().shape.value.optional(),
   relations: z.array(z.enum(Object.keys(checks.RELATIONS))).min(1).optional().describe('in place of path and value: every match must hold them all to the one element at to. sameRow: at least half the shorter one\'s height is shared. Centred in a box: the box as to'),
-  to: otherZ(['selector', z.string().min(1).optional()]).describe('aimed with the same keys; looked for where the element is unless it names a place of its own; a place alone is that component or modal, and an iframe itself is a selector. No key names the page around the call\'s own place: for an element there, swap the aims and the relation. A component as to needs the call\'s recordId, so one opened with no record cannot be to'),
+  to: otherZ(['selector', z.string().optional()]).describe('aimed with the same keys; looked for where the element is unless it names a place of its own; a place alone is that component or modal, and an iframe itself is a selector. No key names the page around the call\'s own place: for an element there, swap the aims and the relation. A component as to needs the call\'s recordId, so one opened with no record cannot be to'),
   tolerance: expectZ.unwrap().shape.tolerance.describe('px that a number at x, y, width, height, left, top, right or bottom may differ by, default 0; any other value compares exactly. For relations but sameRow, default 1'),
 }).optional().describe(expectZ.description);
 const limitMeasure = (args) => { checks.checkExpect(args); if (args.expect?.to) lib.drag.check({ to: args.expect.to }); };
@@ -1387,7 +1387,7 @@ tool('sf_measure', 'Layout readings in CSS px of the viewport, for one element b
   {
     expect: measureExpectZ,
     name: z.string().optional(), role: z.string().optional(), text: z.string().optional(),
-    selector: z.string().min(1).optional().describe('CSS selector, e.g. lightning-helptext or .slds-modal__container; nth picks one match only with expect.relations, else read elements.<n-1>'),
+    selector: z.string().optional().describe('CSS selector, e.g. lightning-helptext or .slds-modal__container; nth picks one match only with expect.relations, else read elements.<n-1>'),
     styles: z.array(z.string()).optional().describe('computed CSS properties to read, e.g. grid-template-columns, z-index'),
     textBox: z.boolean().optional().describe('also return textLines: the box of the text on each line'),
     ...aim, ...where,
