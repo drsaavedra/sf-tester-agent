@@ -247,6 +247,34 @@ test('layer measure adds control and contrast only when asked, no org', { timeou
     assert.deepEqual([many.count, many.elements.length, many.elements[49].control.name], [52, 50, 'Many']);
   });
 
+  await t.test('of the control itself when its label stands for it, and the rest of what is drawn', async () => {
+    // As SLDS draws them: a checkbox hidden beside its label, a toggle hidden inside it.
+    await open(`<style>input.off { position: absolute; width: 1px; height: 1px; opacity: 0 }</style>
+      <input class="off" type="checkbox" id="a"><label id="box" for="a" style="color:#ccc">Show inactive</label>
+      <label id="toggle"><span>Notify by email</span><input class="off" type="checkbox" role="switch" checked></label>
+      <label id="typed">Phone <input></label><label id="loose">Nothing</label>`);
+    const read = async (aim) => (await layer.measure(body, { ...aim, control: true, contrast: true })).elements[0];
+    const said = ({ control: { role, name, checked } }) => [role, name, checked];
+    const drawn = ({ tag, rect, contrast }) => ({ tag, rect, contrast });
+    for (const [role, name, selector, was] of [['checkbox', 'Show inactive', '#box', false], ['switch', 'Notify by email', '#toggle', true]]) {
+      const label = drawn((await layer.measure(body, { selector, contrast: true })).elements[0]);
+      for (const checked of [was, !was]) {
+        for (const aim of [{ role, name }, { selector }]) {
+          const e = await read(aim);
+          assert.deepEqual(said(e), [role, name, checked], JSON.stringify(aim));
+          assert.deepEqual(drawn(e), label, 'the box, the styles and the contrast are those of the label');
+        }
+        await page.getByRole(role, { name }).press('Space');
+      }
+    }
+    assert.equal((await read({ selector: '#box' })).contrast.ok, false);
+    assert.deepEqual(said(await read({ selector: '#typed' })), ['textbox', 'Phone', undefined]);
+    assert.equal((await read({ selector: '#loose' })).control.named, false, 'a label of no control is read as itself');
+    await open('<button>Save</button><input aria-label="Other">');
+    await page.evaluate(() => { document.querySelector('button').control = document.querySelector('input'); });
+    assert.deepEqual(said(await read({ selector: 'button' })), ['button', 'Save', undefined], 'a control property of a component is its own affair');
+  });
+
   await t.test('beside a relation, for each match and not for the one it is held to', async () => {
     await open('<button>Save</button><button style="color:#ccc">Copy</button><p id="low">Under</p>');
     const r = await layer.relate(body, { selector: 'button', control: true, contrast: true }, body, { selector: '#low' });

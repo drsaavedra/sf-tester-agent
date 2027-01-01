@@ -551,6 +551,12 @@ async function find(scope, { name, role, text, row, column, nth, selector, one, 
 
 const handlesOf = (els, timeout = 10_000) => Promise.all(els.map((el) => (el.elementHandle ? el.elementHandle({ timeout }) : el)));
 
+// A label stands for the control it is for: an aim at a checkbox SLDS hides ends on its label, which has no name or state of its own.
+async function controls(els) {
+  const own = await Promise.all(els.map((el) => el.evaluateHandle((e) => (e.localName === 'label' && e.control) || e)));
+  try { return await semantics.read(own); } finally { await Promise.all(own.map((el) => el.dispose())); }
+}
+
 // iframe: the reading of the one the scope is in, whose fade reaches what it holds. hidden: say which elements CSS hides.
 // control and contrast are read only when asked, since they take a CDP session and up to 600 ms for 50 elements.
 async function measureIn(scope, { styles = [], textBox = false, hidden = false, control = false, contrast = false, ...aim } = {}, iframe) {
@@ -565,7 +571,7 @@ async function measureIn(scope, { styles = [], textBox = false, hidden = false, 
       if (!iframe) delete e.shown;
       elements.push(Object.assign(e, { drawnOpacity: Math.round(e.drawnOpacity * (iframe?.drawnOpacity ?? 1) * 100) / 100 }, iframe?.fading && { fading: true }, hidden && (hides || iframe?.hides) && { hidden: true }));
     }
-    for (const [key, on, { read: tell }] of [['control', control, semantics], ['contrast', contrast, contrasts]]) {
+    for (const [key, on, tell] of [['control', control, controls], ['contrast', contrast, contrasts.read]]) {
       if (on) (await tell(els.slice(0, MAX_MEASURED))).forEach((told, i) => { elements[i][key] = told; });
     }
   } finally { if (asked || (aim.selector && !aim.one)) await Promise.all(els.map((el) => el.dispose())); }
