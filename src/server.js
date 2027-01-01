@@ -1093,7 +1093,7 @@ tool('sf_login_as', 'Become another user for this whole session, until sf_start 
     }
   });
 
-tool('sf_whoami', 'The user Id the page runs as, app (the Lightning app the page is in) and apps (the Lightning apps this user can open: label, developerName, console); app null and appReason when they cannot be read, and appReason beside app when it was read from the navigation bar because Lightning did not name it (after a Visualforce page). density is the user\'s display density, as sf_measure gives it.', {}, async () => {
+tool('sf_whoami', 'The user Id the page runs as, app (the Lightning app the page is in) and apps (the Lightning apps this user can open: label, developerName, console); app null and appReason when they cannot be read, and appReason beside app when it was read from the navigation bar because Lightning did not name it (after a Visualforce page). density is the display density of the session\'s first page, as sf_measure gives it.', {}, async () => {
   const s = need();
   const userId = await lib.session.whoAmI(s);
   const list = await lib.session.apps(s).catch((e) => e);
