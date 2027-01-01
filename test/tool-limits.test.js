@@ -207,12 +207,13 @@ test('the agent ends a scenario before sf_start or sf_login_as', () => {
 test('the agent tests a display density only when asked, one scenario each, and puts the user\'s own back', () => {
   const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
   assert.match(agent, /Only when the requirement, the brief or its prototype names a display density \(Comfy or Compact\), plan one scenario for each, named in the row\./);
-  assert.match(agent, /In each, hold it on an element of the page, beside the layout check: `sf_measure` with `expect: \{ path: "density", value: "Compact" \}`\. On null, once more, then report it not read\./);
-  // Read at once, the density is the old one. A click that opened no menu would be saved too, and close the menu on a replay.
-  assert.match(agent, /To test at the other, if no other run uses that user, first `sf_click` `View profile` \(no menu: `start` the scenario again and wait for its page first\), then the density, then `Refresh Now` to save it, and `sf_wait` for that with `gone: true`\./);
-  // Five calls: the menu, the density, Refresh Now, the wait and the check.
-  assert.match(agent, /Put the user's own back the same way before `end`, also on a FAIL, with 5 calls left;/);
-  assert.match(agent, /if you cannot, report the user and their own density\./);
+  assert.match(agent, /`sf_whoami` gives the user's own as `density`; read it again on null, and switch only once known\./);
+  assert.match(agent, /To test at the other, unless the brief says another run uses that user \(report it not tested\): /);
+  // In this order: a click before the page is ready opens no menu, and a density read at once is the old one.
+  assert.match(agent, /: open the scenario's page, wait for it, `sf_click` `View profile` \(no menu: `end` the scenario, then `start` it again\), the density, `Refresh Now`, then `sf_wait` for that `gone: true`\./);
+  assert.match(agent, /In each, once `sf_measure` of an element gives `density`, hold it beside the layout check: `expect: \{ path: "density", value: "Compact" \}`\. Never given: `end` FAIL, reason `not tested: \.\.\.`\./);
+  // Eight calls: the page, its wait, the menu, the density, Refresh Now, its wait, a reading of the density, and one to spare.
+  assert.match(agent, /Put the user's own back the same way before `end`, also on a FAIL or when the run stops early, with 8 calls left; else report the user and their own density\./);
 });
 
 // Every literal no('X') reason end gives is named in sf_scenario's description; a no(code) from an error is not scanned.

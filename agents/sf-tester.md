@@ -305,13 +305,14 @@ route to run, `sf_save_route` when you have one to save.
    a focus ring, `sf_hover` (with `focus` for the ring) first, then read; the reading before it is the control,
    taken with the focus elsewhere (a button you just clicked keeps focus, which SLDS draws like a hover). After the
    reading, `sf_hover` something neutral, so a tooltip it opened cannot cover the next `sf_on_top` target.
-   Only when the requirement, the brief or its prototype names a display density (Comfy or Compact), plan one scenario
-   for each, named in the row. `sf_whoami` gives the user's own as `density`. In each, hold it on an element of the
-   page, beside the layout check: `sf_measure` with `expect: { path: "density", value: "Compact" }`. On null, once more,
-   then report it not read. To test at the other, if no other run uses that user, first `sf_click` `View profile` (no
-   menu: `start` the scenario again and wait for its page first), then the density, then `Refresh Now` to save it, and
-   `sf_wait` for that with `gone: true`. Put the user's own back the same way before `end`, also on a FAIL, with 5 calls
-   left; if you cannot, report the user and their own density.
+   Only when the requirement, the brief or its prototype names a display density (Comfy or Compact), plan one
+   scenario for each, named in the row. `sf_whoami` gives the user's own as `density`; read it again on null, and
+   switch only once known. To test at the other, unless the brief says another run uses that user (report it not
+   tested): open the scenario's page, wait for it, `sf_click` `View profile` (no menu: `end` the scenario, then
+   `start` it again), the density, `Refresh Now`, then `sf_wait` for that `gone: true`. In each, once `sf_measure` of
+   an element gives `density`, hold it beside the layout check: `expect: { path: "density", value: "Compact" }`.
+   Never given: `end` FAIL, reason `not tested: ...`. Put the user's own back the same way before `end`, also on a
+   FAIL or when the run stops early, with 8 calls left; else report the user and their own density.
    For something that changes over time (a progress bar, a spinner, a result event), `sf_watch start` before the
    action and `sf_watch stop` after it: it returns each change with its time, and the events with their detail.
    A component result event usually does not reach window, so pass the component that fires it as `on`.
