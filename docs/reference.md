@@ -1625,7 +1625,7 @@ Some codes have cases that their message in the table does not show:
     one element matches `to`, the answer is `AMBIGUOUS`: give `nth`. When `to` is the element itself,
     or names no element and no place, the answer is `BAD_ARGS`.
   - With a `selector`, each match must have all the relations. No match gives `MEASURE_MISMATCH`. When more than 50 match and the first 50 pass, the
-    answer is `BAD_ARGS`, because the tool did not read the others.
+    answer is `BAD_ARGS`, because the tool did not read the others. When one of the first 50 fails, the message also tells how many it did not read.
   - `MEASURE_MISMATCH` gives the two boxes in `actual`, and the relations that are not true in `failed`. An element that has no box, or that CSS hides, has no relation.
 - `TARGET_MOVED` from `sf_measure` with `relations`: one of the two elements continued to move for 5 s, thus the tool did not read the two boxes together.
   Wait until it stops, then measure again.

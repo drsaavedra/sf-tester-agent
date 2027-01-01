@@ -655,6 +655,8 @@ test('a relation fails for one match of several, for none, and for a box that do
   assert.match(related([good], { relations: ['leftOf'] }, { ...TO, hidden: true }).message, new RegExp(`button "Add" ${blank.source}`));
   const over = { count: 51, elements: [{ tag: 'i', rect: good }], to: TO };
   assert.throws(() => checks.expectRelations(over, { relations: ['leftOf'] }), { code: 'BAD_ARGS' }, 'matches nobody read are no pass');
+  const missed = { ...over, count: 60, elements: [{ tag: 'i', rect: rect(400, 100, 50, 40) }, ...over.elements] };
+  assert.throws(() => checks.expectRelations(missed, { relations: ['leftOf'] }), { code: 'MEASURE_MISMATCH', message: /; 1 of the 2 read fail, and 58 more match but were not read$/ });
 });
 
 test('an sf_measure expect is a path with a value, or relations with to, each aimed by something', () => {
