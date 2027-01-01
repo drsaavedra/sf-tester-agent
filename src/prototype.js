@@ -383,9 +383,9 @@ const lookAgainst = composed((el, { want, text, more, px }) => {
   return { differs: {}, unread };
 });
 
-// Each element of the prototype (mine) with the one of the page (theirs) of its role and label, as a Map. Several of one label pair up in their order;
-// when the page shows more or fewer, the ones that stand as the prototype draws them. Last, any other with that label, but no text for a control.
-function pairUp(mine, theirs, ignored) {
+// Each element of the prototype (mine) with the page's (theirs) of its role and label, as a Map: several pair up in order or, when the page has more or fewer,
+// where they stand as drawn. Last, any other of that label, but no text for a control. What is not asked now gets only what the asked ones leave.
+function pairUp(mine, theirs, ignored, asked) {
   const key = (e) => `${e.role ?? e.kind}\n${e.label}`;
   const [groups, others] = [Map.groupBy(mine, key), Map.groupBy(theirs, key)];
   const pairs = new Map();
@@ -397,7 +397,8 @@ function pairUp(mine, theirs, ignored) {
     const those = others.get(k) ?? [];
     if (!those.length || pairs.has(some[0])) continue;
     // best[i][j]: the most that some from i and those from j can fit, in their order. One left over takes what is free below.
-    const score = some.map((p) => those.map((q) => (ignored.has(p.id) ? 0 : fit(p, q))));
+    // Where two fit alike, the one asked goes first: all of those together count less than one fit.
+    const score = some.map((p) => those.map((q) => (ignored.has(p.id) ? 0 : fit(p, q) * (some.length + 1)) + (asked.has(p) ? 1 : 0)));
     const best = Array.from({ length: some.length + 1 }, () => Array(those.length + 1).fill(0));
     for (let i = some.length - 1; i >= 0; i -= 1) for (let j = those.length - 1; j >= 0; j -= 1) best[i][j] = Math.max(best[i + 1][j], best[i][j + 1], best[i + 1][j + 1] + score[i][j]);
     for (let [i, j] = [0, 0]; i < some.length && j < those.length;) {
@@ -407,8 +408,11 @@ function pairUp(mine, theirs, ignored) {
   const free = new Set(theirs);
   for (const q of pairs.values()) free.delete(q);
   for (const p of mine) {
-    const q = !pairs.has(p) && p.label && [...free].find((e) => e.label === p.label && (p.kind !== 'control' || e.kind === 'control'));
-    if (q) { pairs.set(p, q); free.delete(q); }
+    if (pairs.has(p) || !p.label) continue;
+    const suits = (e) => e?.label === p.label && (p.kind !== 'control' || e.kind === 'control');
+    const q = [...free].find(suits);
+    const from = !q && asked.has(p) && mine.find((o) => !asked.has(o) && suits(pairs.get(o)));
+    if (from) { pairs.set(p, pairs.get(from)); pairs.delete(from); } else if (q) { pairs.set(p, q); free.delete(q); }
   }
   return pairs;
 }
@@ -488,7 +492,7 @@ async function compare(scope, elements, { ignore = [], only } = {}) {
   if (!asked.size) throw new SfUiError('BAD_ARGS', 'no element is left to compare', { elements: elements.length, ignored: ignored.size });
 
   const { elements: theirs, els, more } = await elementsOf(await scope.elementHandle(), 'what is compared is behind a dialog that is open: compare the dialog, or close it first');
-  const pairs = pairUp(elements, theirs, ignored);
+  const pairs = pairUp(elements, theirs, ignored, asked);
   const instead = inPlaceOf(elements, theirs, pairs, ignored);
   const [failures, notes, gaps] = [new Map(), {}, {}];
   const fail = (e, what, expected, page, extra) => { failures.set(e, { ...failures.get(e), [what]: { expected, page, ...extra } }); };

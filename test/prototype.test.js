@@ -357,6 +357,28 @@ test('compare: a page held to the prototype, no org', { timeout: 120_000 }, asyn
     assert.deepEqual((await local(html, `<button>Go</button>${html}`)).told, Object.fromEntries(['button:Go', 'button:Go #2', 'button:Go #3'].map((id) => [id, { count: 4 }])));
     const two = await localFailed('<div>One <button>Go</button></div><div><button>Go</button></div>', '<div><button>Go</button></div><div><button>Go</button></div><div>One <button>Go</button></div>');
     assert.ok(two.length && two.every((e) => !e.presence), 'both are on the page, wherever they stand');
+    const first = await localFailed('<button>Go</button><p>One <button>Go</button></p>', '<p>One <button>Go</button></p><p><button>Go</button></p><p><button>Go</button></p>');
+    assert.deepEqual(first.map((e) => e.id), ['button:Go'], 'the one beside its neighbour is not the one that moved');
+  });
+
+  await t.test('what is ignored, or not asked now, takes no element that a checked one needs', async () => {
+    const rows = '<p>Ada <button>Edit</button></p><p>Ben <button>Edit</button></p><p>Cy <button>Edit</button></p>';
+    const ignore = [{ ids: ['button:Edit', 'button:Edit #2', 'button:Edit #3', 'text:Ada', 'text:Ben', 'text:Cy'], reason: 'sample rows' }];
+    const gone = [{ id: 'button:Edit #4', presence: { expected: 'shown', page: 'not shown' } }];
+    const only = ['button:Edit #4'];
+    assert.deepEqual((await local(`${rows}<button>Edit</button>`, '<button>Edit</button>', { ignore })).passed, only);
+    assert.deepEqual((await local(`${rows}<button>Edit</button>`, '<button>Edit</button>', { only })).passed, only);
+    assert.deepEqual(await localFailed(`${rows}<button>Edit</button>`, '<p>Ada</p>', { ignore }), gone, 'control: one that the page does not show');
+
+    const two = '<p>Crew</p><h2>Crew</h2>';
+    for (const options of [{ ignore: [{ ids: ['text:Crew'], reason: 'sample' }] }, { only: ['heading:Crew'] }]) {
+      assert.deepEqual(await local(two, '<p>Crew</p>', options).then(({ passed, told }) => [passed, told]), [['heading:Crew'], { 'heading:Crew': { role: 'text' } }]);
+    }
+    assert.deepEqual(await localFailed('<p>Save</p><button>Save</button>', '<p>Save</p>', { ignore: [{ ids: ['text:Save'], reason: 'a note' }] }), [{ id: 'button:Save', presence: { expected: 'shown', page: 'not shown' } }], 'but no text for a control');
+
+    // Fewer rows than the prototype, and no neighbour to tell the buttons apart: the checked one is still the last.
+    const off = rows.replaceAll('<button>', '<button disabled>');
+    assert.deepEqual((await local(`${off}<button>Edit</button>`, '<p>Zoe <button disabled>Edit</button></p><button>Edit</button>', { ignore })).passed, only);
   });
 
   await t.test('a text is no control, and a control may be another one', async () => {
