@@ -115,4 +115,25 @@ test('replay --since selects the route whose prototype changed, from the folder 
   r.put('design/crew.html', '<h1>Crew list</h1>');
   const { out } = await plan();
   assert.deepEqual([out.find((l) => l.includes('catalogue 1')), out.at(-1)], ['  catalogue 1: app/design/crew.html', 'total 1'], 'the other route names another file');
+  fs.rmSync(path.join(r.root, 'design/crew.html'));
+  assert.equal((await plan()).out.at(-1), 'total 1', 'one that is gone changed too');
+});
+
+test('replay --since finds a prototype from the folder of the catalogue as given, through links as the replay does', { timeout: 60_000 }, async (t) => {
+  const r = repo(t, 'app');
+  const step = { tool: 'sf_prototype', args: { action: 'compare', path: '../design/crew.html' } };
+  r.put('shared/deep/own.json', JSON.stringify({ combinations: [{ ...ROUTE, route: [...ROUTE.route, step] }] }));
+  r.put('design/crew.html', '<h1>Crew</h1>');
+  fs.mkdirSync(path.join(r.root, 'routes'));
+  fs.symlinkSync('../shared/deep/own.json', path.join(r.root, 'routes/own.json'));
+  const beside = `${r.top}-link`;
+  fs.symlinkSync(r.top, beside);
+  t.after(() => fs.rmSync(beside));
+  const base = r.commit();
+  const total = async (top) => (await run(r, ['replay', '--plan', '--catalogue', path.join(top, 'app/routes/own.json'), `--since=${base}`])).out.at(-1);
+  assert.equal(await total(r.top), 'total 0', 'control: nothing changed');
+  r.put('design/crew.html', '<h1>Crew list</h1>');
+  assert.deepEqual([await total(r.top), await total(beside)], ['total 1', 'total 1'], 'the catalogue is a link, and so is a folder above it');
+  fs.rmSync(path.join(r.root, 'design/crew.html'));
+  assert.equal(await total(beside), 'total 1', 'one that is gone, through a link');
 });
