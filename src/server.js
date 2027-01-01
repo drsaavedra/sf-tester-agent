@@ -1346,16 +1346,21 @@ const expectZ = z.object({
 // The one other element of a call, aimed with the keys of its own aim and place.
 const otherZ = (...more) => z.object(Object.fromEntries(['name', 'role', 'text', 'row', 'column', 'lwcApiName', 'flexiPageApiName', 'frame'].map((k) => [k, z.string().optional()]).concat([['nth', aim.nth.describe('')], ['lwcNth', lwcNth.describe('')], ['inModal', z.boolean().optional()], ...more]))).strict().optional();
 
-// A layout reading with the display density it ran at, on a mismatch too: the record of its check names it.
-const atDensity = async (out, judge) => {
-  const read = { ...out, density: await lib.session.density(state.s.page) };
+// A layout reading with the display density it ran at, on a mismatch too: the record of its check names it. Read before and
+// after: a reload between the two leaves it unknown, so null. A page still loading first says null, and then the later read stands.
+const atDensity = async (measure, judge) => {
+  const { page } = state.s;
+  const before = await lib.session.density(page);
+  const out = await measure();
+  const after = await lib.session.density(page);
+  const read = { ...out, density: before && before !== after ? null : after };
   try { return judge ? judge(read) : read; } catch (e) { if (e.evidence) e.evidence.density = read.density; throw e; }
 };
 tool('sf_on_top', 'Stacking and clipping check on a target: an element by role and name (default button; name "" for an unnamed icon button) or by exact text, narrowed by row and column, in a component (recordId + lwcApiName), the newest modal (inModal) or the page, or with no name the component or modal itself. Returns onTop, the topmost element at its centre and inset corners (through shadow roots, with tag, label and host components), modalOpen, and visible: the share of its box inside the viewport and not cut off by an overflow ancestor (clippedBy), 0 when CSS hides it. Reaches elements an open modal hides. visible and box are the page as it is; an element past the viewport edge is scrolled to the centre for the points only, as a user scrolls to it (scrolled gives the px it moved), and the page is scrolled back, except around an iframe from another domain (a Visualforce page), after sf_wait too: open the page again before you read visible there. density is as sf_measure gives it. With expect, throws MEASURE_MISMATCH unless the value at expect.path (dotted keys into this result, e.g. onTop, visible, box.y) is expect.value.',
   { name: z.string().optional(), role: z.string().optional(), text: z.string().optional(), expect: expectZ, ...aim, ...where },
   async ({ name, role, text, expect, row, column, nth, ...at }) => {
-    const out = await lib.layer.onTop(await scopeOf(need(), at), { name, role, text, row, column, nth });
-    return atDensity(out, expect && ((read) => checks.expectReading(read, expect)));
+    const scope = await scopeOf(need(), at);
+    return atDensity(() => lib.layer.onTop(scope, { name, role, text, row, column, nth }), expect && ((read) => checks.expectReading(read, expect)));
   });
 
 tool('sf_hover', 'Put the mouse over an element aimed as sf_click aims (role and name, or exact text, narrowed by row and column, in a component, the newest modal or the page) or by selector, so a tooltip opens or a hover style applies; focus: true also focuses it as the keyboard would (a focus ring, a tooltip that opens on focus) and throws NOT_FOCUSABLE when it cannot take focus. Read what changed with sf_wait (a tooltip text on the page) or sf_measure; a tooltip mounts outside the page main area that sf_page_snapshot reads. Holds until another tool moves the mouse or the focus; focus left by an earlier click stays, and SLDS styles a focused button as hovered. at.hovered says when.',
@@ -1406,10 +1411,9 @@ tool('sf_measure', 'Layout readings in CSS px of the viewport, for one element b
     const scope = await scopeOf(need(), at);
     if (expect?.relations) {
       const { toScope, target, placed } = await otherEnd(scope, at.recordId, expect.to, { enter: false }); // measure opens the frame, for rects in page px
-      return atDensity(await lib.layer.relate(scope, own, toScope, { ...target, frame: placed ? expect.to.frame : frame }), (read) => checks.expectRelations(read, expect));
+      return atDensity(() => lib.layer.relate(scope, own, toScope, { ...target, frame: placed ? expect.to.frame : frame }), (read) => checks.expectRelations(read, expect));
     }
-    const out = await lib.layer.measure(scope, own);
-    return atDensity(out, expect && ((read) => checks.expectReading(read, expect)));
+    return atDensity(() => lib.layer.measure(scope, own), expect && ((read) => checks.expectReading(read, expect)));
   });
 
 tool('sf_toasts', 'The toasts raised since the last action (sf_click, sf_drag, sf_save, sf_press, sf_upload_file, sf_launch_action), edit (sf_fill, sf_set_fields, sf_edit_inline) or page open (sf_open_record, sf_open_tab, sf_open_list, sf_open_related_list, sf_search, sf_go, sf_create_record, sf_edit_record, and sf_form_model or sf_assert_field when they open the record) (type, title, message), even ones already gone or raised before a page load; a toast during a look (sf_api, sf_page_snapshot, sf_measure...) joins that window, and one from before the action, edit or page open never does. Waits up to 5 s for the first.', {},

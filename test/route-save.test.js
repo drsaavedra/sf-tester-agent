@@ -1398,6 +1398,15 @@ test('a layout reading, its mismatch, its check and sf_whoami name the display d
   }
 });
 
+test('a layout reading over which the page loaded again at another density names none; one on a page that loads first names it', { timeout: 30_000 }, async (t) => {
+  for (const [name, args] of [['sf_measure', { selector: 'x' }], ['sf_measure', { name: 'High', expect: { relations: ['sameRow'], to: { name: 'Add' } } }], ['sf_on_top', {}]]) {
+    const { call } = await serve(t, { env: { STUB_DENSITY: 'Comfy,Compact,Comfy,,,Compact' } });
+    const read = [];
+    for (let i = 0; i < 4; i += 1) read.push((await call(name, args)).body.density);
+    assert.deepEqual(read, [null, null, 'Compact', 'Compact'], `${name} ${JSON.stringify(args)}`);
+  }
+});
+
 test('a scenario that ends PASS with a failed sf_measure is FAIL; one expect holds the route to NO_CHECK without it', { timeout: 30_000 }, async (t) => {
   const { call, saved } = await serve(t);
   const hold = { selector: 'x', expect: { path: 'elements.0.rect.height', value: 200 } };
