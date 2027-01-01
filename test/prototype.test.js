@@ -60,6 +60,7 @@ test('what a file draws: controls, headings and the texts that none of them hold
     assert.deepEqual(ids(await read(SCREEN)).slice(0, 3), ['heading:For the reader', 'button:Empty list', 'heading:Crew'], 'control: without it the note is read too');
     await assert.rejects(read(SCREEN, { root: '#none' }), { code: 'NOT_FOUND', evidence: { root: '#none', count: 0 } });
     await assert.rejects(read(SCREEN, { root: 'div' }), { code: 'AMBIGUOUS' });
+    await assert.rejects(read(SCREEN, { root: '#screen[' }), (e) => e.code === 'BAD_ARGS' && /#screen\[ is no CSS selector/.test(e.message));
     await assert.rejects(read('<main></main><p>Out</p><img src="logo.png">', { root: 'main' }), (e) => e.code === 'NOT_FOUND' && /draws no control/.test(e.message) && e.evidence.blocked[0] === 'logo.png');
   });
 

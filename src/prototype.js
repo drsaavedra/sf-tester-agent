@@ -345,7 +345,7 @@ async function read(browser, { path: file, root = 'body', press = [], text, sele
     }
     if (text) { await page.getByText(text).locator('visible=true').first().waitFor(wait); await settle(page); }
     await page.mouse.move(-10, -10); // off the page, so the button pressed last is not read as hovered
-    const bad = await page.evaluate((all) => all.find((s) => { try { document.body.matches(s); return false; } catch { return true; } }), selectors);
+    const bad = await page.evaluate((all) => all.find((s) => { try { document.body.matches(s); return false; } catch { return true; } }), [root, ...selectors]);
     if (bad !== undefined) throw new SfUiError('BAD_ARGS', `${bad} is no CSS selector`, { selector: bad });
     const scope = page.locator(`css=${root}`);
     const count = await scope.count();

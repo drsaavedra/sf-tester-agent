@@ -1740,7 +1740,7 @@ Some codes have cases that their message in the table does not show:
   When the control does not have the focus at the end, for example because the page moved it, the evidence has `focusLost: true`, and the next key goes to a different place. The saved route does not keep such a press, as for an action that failed.
 - `TARGET_MOVED` from `sf_measure` with `relations`: one of the two elements continued to move for 5 s, thus the tool did not read the two boxes together.
   Wait until it stops, then measure again.
-- `BAD_ARGS` from `sf_prototype`: the path is not the absolute path of an `.html` file that exists, or an `ignore` has no `reason`. It is also the answer
+- `BAD_ARGS` from `sf_prototype`: the path is not the absolute path of an `.html` file that exists, `root` or a `selector` is not a CSS selector, or an `ignore` has no `reason`. It is also the answer
   when `ids` or `only` name an element that the file does not have, or when `only` names an ignored element. No element left to compare gives it too.
 - `NOT_FOUND` from `sf_prototype`: `root`, a name in `press` or the `selector` of an `ignore` matches nothing, or the file draws no element. If the file needs the web to draw, the
   message tells you to save it as one file. It is also the answer when an open dialog is above `root`, or above the part of the page to compare.
