@@ -264,16 +264,18 @@ test('the agent plans a scenario for each state the design draws, and no other',
   assert.match(five, /Report each drawn state you did not run or could not cause as not tested, with why, not under what to fix\./);
   assert.match(five, /One that does not show after you did what leads to it is a FAIL, bar a short one \(step 6\)\./);
   // The states of a screen share a requirement, so the server tells their routes apart by title.
-  assert.match(five, /Its route is found by its title: keep that simple and the same from run to run \(requirement, state, user\)\./);
+  assert.match(five, /Its route is found by its title: keep that simple and the same from run to run \(requirement, state, and the user by role as the brief names it, never a username\)\./);
   assert.match(agent, /Expect a persona to be blocked only when the brief or its prototype says so\./);
   assert.match(agent, /A persona the brief or its prototype \(Read its source\) expects to be blocked from one of them goes in a call without it, and your check for it expects that\./);
   // A drawing of a part leaves controls out, "New" is found in "New Case", and a text wait never sees an icon.
-  assert.match(agent, /Prove the same way, with `exact` and in the place you `compare`, each control that the normal state draws and this one does not, only inside the area both drawings cover\./);
+  assert.match(agent, /Prove the same way, with `exact` and in the place you `compare`, each control that the normal state draws and this one does not, only inside the area both drawings cover; report the others as not checked\./);
   assert.match(agent, /A control with no drawn text \(an icon\) takes `sf_measure` in place of `sf_wait`, by role and its `label` in `read`: `selector: 'role=button\[name="Delete"\]'`, `expect` `rendered` 0\./);
+  // A wrong name, a role that only Chrome has and an aria-hidden area all count 0 as well, so the selector proves itself first.
+  assert.match(agent, /The same selector must first read `rendered` 1 or more in the normal state: on 0 there, add `\[include-hidden\]` or use a CSS selector, and when none reads it there, report the control as not checked\./);
   // A spinner can be shorter than the gap of a watch, and a page load ends one: neither is a fault of the page.
-  assert.match(agent, /For a state that is gone before `compare` reads it \(loading\), `end` the scenario and `start` it again: `sf_watch` `start` with `everyMs` 50 on the open page, the click, `sf_wait` for what replaces it, `sf_watch` `stop`\. The samples decide\./);
-  assert.match(agent, /With no sample of it, or when it shows only while the page opens, it is not tested\./);
-  assert.match(agent, /Report its other elements as not checked, and that the saved route does not check that state\./);
+  assert.match(agent, /For a state that is gone before `compare` reads it \(loading\), `end` the scenario FAIL with the reason `not tested: gone before compare`, open its page again and `start` the same title: `sf_watch` `start` with `everyMs` 50, the click, `sf_wait` for what replaces it, `sf_watch` `stop`\. The samples decide, and you report only this second run\./);
+  assert.match(agent, /With no sample of it, it is a FAIL when the load took more than 1 s \(the click's `clicked` to the wait's `seen`\), else not tested; one that shows only while the page opens is not tested\./);
+  assert.match(agent, /Report its other elements as not checked and, on each replay too, that the saved route does not check that state\./);
   assert.match(raw.match(/^description: .*$/m)[0], /Name each state of the design that it does not draw \(empty, error\), and what a user with less access lacks\./);
 });
 

@@ -340,7 +340,7 @@ not add a state scenario if none of them draws or names the state. Thus, to get 
 This limit is only for state scenarios. On an org that is not production, the tester also does checks from the rules of the org that try to break the
 change. Such a check can show an error that the prototype does not draw.
 
-For the view of a user with less access, name that user in the brief, and write what the user cannot open or see. If you do not, the access check
+For the view of a user with less access, name that user in the brief. Write what the user cannot open or see, in the brief or in a note of the prototype. If you do not, the access check
 before the run can find the access missing, and the run stops with `SETUP NEEDED`.
 
 If the brief names no record for a state and the org has none in that state, the tester makes the record. The name starts with the prefix of the brief
@@ -349,12 +349,13 @@ For a state with many rows, give the number of rows in the brief or the prototyp
 is no such list, the state is not tested.
 
 The states of a screen share a requirement, thus the title of a scenario tells which saved route is for which state. The tester makes each title from the
-requirement, the state and the user.
+requirement, the state and the role of the user. It does not use the username, because that is different on each org. Thus give each user a role in the brief.
 
 The report shows what occurred with each drawn state:
 
 - The page comes to the state: the scenario gives the result of its checks.
-- The tester does what leads to the state, and the page does not come to it: the scenario is a FAIL, and the report gives the cause.
+- The tester does what leads to the state, and the page does not come to it: the scenario is a FAIL, and the report gives the cause. For
+  a short state, see the list below.
 - The tester has no means to cause the state, such as an error of the server: the report shows the state as not tested, with the reason. If the
   scenario started before the tester found this, its result is a FAIL with a reason that starts with `not tested:`. The report does not put it in the
   list of what to fix.
@@ -363,13 +364,15 @@ The report shows what occurred with each drawn state:
 With a prototype, the tester uses `press` for a state behind a click, and `root` for a state that the file draws beside other states. These cases
 have a limit or a different check:
 
-- A control that the normal state draws and this state does not: `compare` does not tell you that the page shows it (L69 in
+- A control that the normal state draws and this state does not: `compare` does not tell you that the page shows it (L73 in
   [known limits](known-limits.md#prototypes)). Thus the tester uses `sf_wait` with `gone: true` and `exact` to make sure that the page does not show it.
   For a control with no drawn text, such as an icon, the tester uses `sf_measure` with a selector such as `role=button[name="Delete"]`. The expected
-  value of `rendered` is 0. The tester does this only for a control in the area that the drawings of the two states show.
-- A state that can be too short for a `compare`, such as loading: the tester tries `compare` first. If the state is gone before the read, the tester uses
-  `sf_watch` with a sample each 50 ms, and the samples give the result. If no sample shows the state, the state is not tested. The report shows the
-  other elements of that state as not checked. A replay of the saved route does not check that the state shows, and the report tells you this.
+  value of `rendered` is 0. In the normal state, the same selector must find the control. If no selector finds it there, the report shows the control as
+  not checked. The tester does this check only for a control in the area that the drawings of the two states show. The report shows the others as not checked.
+- A state that can be too short for a `compare`, such as loading: the tester tries `compare` first. If the state is gone before the read, the tester opens
+  the page again and uses `sf_watch` with a sample each 50 ms. The samples give the result, and the report shows only this second run. If no sample shows the state and the load was
+  longer than 1 second, the result is a FAIL. If the load was shorter, the state is not tested. The report shows the other elements of that state as not checked.
+  A replay of the saved route does not check that the state shows, and the report of each run tells you this.
 - A state that shows only while the page opens: the state is not tested, because a page load stops `sf_watch`.
 - A state that shows only after a user types: see L76 in [known limits](known-limits.md#prototypes).
 

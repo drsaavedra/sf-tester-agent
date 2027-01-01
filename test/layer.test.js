@@ -200,8 +200,12 @@ test('layer measure, no org', { timeout: 30_000 }, async (t) => {
     await page.evaluate(() => { document.querySelector('x-icons').attachShadow({ mode: 'open' }).innerHTML = '<button aria-label="Clone"><svg></svg></button>'; });
     const rendered = async (name) => (await layer.measure(body, { selector: `role=button[name="${name}"]`, timeout: 100 })).rendered;
     assert.deepEqual(await Promise.all(['Delete', 'New Case', 'Clone', 'New', 'Edit'].map(rendered)), [1, 1, 1, 0, 0]);
+    // Under aria-hidden it reads 0 though drawn, as an Aura page marks what holds a dialog: [include-hidden] finds it, and none that CSS hides.
+    await page.evaluate(() => document.querySelector('#icons').setAttribute('aria-hidden', 'true'));
+    const all = async (name) => (await layer.measure(body, { selector: `role=button[name="${name}"][include-hidden]`, timeout: 100 })).rendered;
+    assert.deepEqual([await rendered('Delete'), await all('Delete'), await all('Edit')], [0, 1, 0]);
     await page.evaluate(() => document.querySelector('#icons').remove());
-    assert.equal(await rendered('Delete'), 0);
+    assert.deepEqual([await rendered('Delete'), await all('Delete')], [0, 0]);
   });
 
   await t.test('expect holds a measured px within its tolerance, and a count exactly', async () => {

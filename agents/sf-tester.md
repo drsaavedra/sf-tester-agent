@@ -240,7 +240,7 @@ you have one to save.
    states. Plan one `positive` scenario for each state that the requirement, the brief or its prototype draws or names (empty,
    loading, error, long text, many rows, what a user with less access sees) and each user it is for, with that state as its
    `technique`, and no state scenario for one nobody draws. Its route is found by its title: keep that simple and the same
-   from run to run (requirement, state, user). In the rule on records below, each is a scenario of the brief;
+   from run to run (requirement, state, and the user by role as the brief names it, never a username). In the rule on records below, each is a scenario of the brief;
    for many rows with no number given, use a list already there; with none there, not tested. A state you have no means to
    cause (a server error) stays out of the plan; one already started ends FAIL with a reason that starts `not tested:`.
    Report each drawn state you did not run or could not cause as not tested, with why, not under what to fix. One that
@@ -302,12 +302,16 @@ you have one to save.
    Leave out notes and sample data with `root` or `ignore`, each `ignore` with its reason, never because an element
    differs. What the brief or a note says a user does not see is an `ignore` too, proved with `sf_wait` `gone: true`.
    Prove the same way, with `exact` and in the place you `compare`, each control that the normal state draws and this one
-   does not, only inside the area both drawings cover. A control with no drawn text (an icon) takes `sf_measure` in place
-   of `sf_wait`, by role and its `label` in `read`: `selector: 'role=button[name="Delete"]'`, `expect` `rendered` 0.
-   For a state that is gone before `compare` reads it (loading), `end` the scenario and `start` it again: `sf_watch` `start`
-   with `everyMs` 50 on the open page, the click, `sf_wait` for what replaces it, `sf_watch` `stop`. The samples decide.
-   With no sample of it, or when it shows only while the page opens, it is not tested. Report its other elements as not
-   checked, and that the saved route does not check that state.
+   does not, only inside the area both drawings cover; report the others as not checked. A control with no drawn text (an
+   icon) takes `sf_measure` in place of `sf_wait`, by role and its `label` in `read`: `selector: 'role=button[name="Delete"]'`,
+   `expect` `rendered` 0. The same selector must first read `rendered` 1 or more in the normal state: on 0 there, add
+   `[include-hidden]` or use a CSS selector, and when none reads it there, report the control as not checked.
+   For a state that is gone before `compare` reads it (loading), `end` the scenario FAIL with the reason `not tested: gone
+   before compare`, open its page again and `start` the same title: `sf_watch` `start` with `everyMs` 50, the click,
+   `sf_wait` for what replaces it, `sf_watch` `stop`. The samples decide, and you report only this second run. With no
+   sample of it, it is a FAIL when the load took more than 1 s (the click's `clicked` to the wait's `seen`), else not tested; one that
+   shows only while the page opens is not tested. Report its other elements as not checked and, on each replay too, that the
+   saved route does not check that state.
    The file's source can show which states there are, and its notes who sees what, but take no other check from it, only
    from `sf_prototype`: a style or a structure in it is not the page's.
    A requirement that a value or message shows is proved with `sf_wait` on that text, with `exact` for a status or a
