@@ -2,6 +2,7 @@
 
 // Typed check records: what a checking tool compared and with which oracle. Pure, so the server and a route share it.
 const { SfUiError } = require('./errors');
+const { GONE_MS } = require('./act');
 const FAIL = { sf_assert_field: ['FIELD_VALUE_MISMATCH', 'FIELD_NOT_SHOWN'], sf_api: ['VALUE_MISMATCH'], sf_wait: ['TIMEOUT', 'TEXT_COVERED', 'TEXT_LEFT'], sf_measure: ['MEASURE_MISMATCH'], sf_on_top: ['MEASURE_MISMATCH'], sf_list: ['SORT_NOT_APPLIED', 'LIST_MISMATCH', 'SEARCH_NOT_APPLIED', 'SELECTION_MISMATCH', 'NOT_DELETED', 'ROW_STILL_SHOWN', 'NOT_SAVED', 'FILTER_NOT_SAVED', 'NOT_MOVED', 'RECORD_NOT_SHOWN', 'OWNER_NOT_CHANGED'] };
 // sf_list actions that confirm only that a view rendered (display) or a dialog opened (mass): no check.
 const LIST_UNCHECKED = ['display', 'mass'];
@@ -13,7 +14,7 @@ const at = (obj, path) => path.split('.').reduce((o, k) => o?.[k], obj);
 
 const record = (list, entry) => { list.push({ ...entry, at: new Date().toISOString() }); return list; };
 // A PASS with no check behind it has no control that could have come out red.
-// A check marked weak (an expect copied from a reading, a wait an untyped error toast met, a gone wait cut short, a wait only a box met) is no check either.
+// A check marked weak (an expect copied from a reading, a wait an untyped error toast met, a gone wait cut short, a wait that only a possibly unsaved box met) is no check either.
 const weak = (result, checks) => result === 'PASS' && !checks.some((c) => !c.weak);
 
 // A ledger per session id holds its checks, open scenario and improvements, kept apart from the browser entry so a restart
@@ -143,10 +144,8 @@ function decide(checks, kind, result) {
   if (kind === 'negative') return result;
   return latest(checks).some((c) => c.pass === false) ? 'FAIL' : result;
 }
-// The last record of each check, so a retry that passed replaces its earlier fail; the verdict and explain both read it.
-// A pass as another user, or of the page at another size, is another check and replaces nothing (2026-12-24).
-// A pass with a target also replaces the same check with none: only a wait has that, re-aimed with lwcNth.
-// A pass marked weak proves nothing, so it replaces no record, a fail least of all.
+// The last record of each check, for the verdict and explain: a retry that passed replaces its fail, but not as another user, at another
+// page size, or marked weak. A pass with a target (a wait re-aimed with lwcNth) also replaces the same check with none.
 const latest = (checks) => {
   const last = new Map();
   const key = (c, target) => JSON.stringify([c.tool, c.oracle, target, c.expected, c.user, c.viewport]);
@@ -249,7 +248,7 @@ function map(tool, args, out, err) {
     const untyped = met && met.toast != null && met.type === 'error' && !args.any[met.index]?.type;
     // A re-aimed wait is one check, so of its aim only lwcNth is in the key; what it could not see rides outside it.
     // ponytail: the same text in two components can let a pass in one hide a fail in the other; key by the resolved scope if that matters.
-    const reason = untyped ? 'met by an error toast, and the condition names no type' : got.cutShort ? 'timeoutMs ended the 3 s look for a text that was not there'
+    const reason = untyped ? 'met by an error toast, and the condition names no type' : got.cutShort ? `timeoutMs ended the ${GONE_MS / 1_000} s look for a text that was not there`
       : got.maybeUnsaved && 'only a box shows the text, and what it holds is possibly not saved: read it with sf_api or sf_assert_field';
     return make('rendered', args.any || cond, actual, args.lwcNth && { lwcNth: args.lwcNth }, { ...pick(got, ['neverSeen', 'neverSeenSince', 'coverUnchecked', 'inBox', 'maybeUnsaved']), ...(reason && { weak: true, reason }) });
   }

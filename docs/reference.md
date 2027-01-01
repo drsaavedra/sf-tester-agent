@@ -1463,7 +1463,7 @@ Some codes have cases that their message in the table does not show:
     A Korean text must start at the start of a word, but a particle can follow it.
   - With `exact`, the text is the whole text of one element, in the letter case that the page shows: a CSS `text-transform` counts. A component that draws more text round its own text does not match.
   - The text of a toast also matches in a longer word.
-- `found` in an `sf_wait` result is the text of the element that matched, cut to about 200 characters. It is the first copy that shows. The check in `sf_scenario` keeps it.
+- `found` in an `sf_wait` result is the text of the element that matched, cut to about 200 characters. It is the first copy that shows, and the text of a box only when no other text shows it. The check in `sf_scenario` keeps it.
 - `TEXT_LEFT` from `sf_wait` with `stays`: the text showed, but in the next 3 s it left, something covered it, or the page moved to a different page.
   `afterMs` tells how long it showed, `coveredBy` names the cover, and `movedTo` is the address of the other page. A text that also shows on the other page
   is not "still there". A reload of the same page is no other page. The check in `sf_scenario` keeps all three. The 3 s are not a part of `timeoutMs`. If the page does not answer
@@ -1473,9 +1473,10 @@ Some codes have cases that their message in the table does not show:
   change the verdict, so read them before you trust a PASS.
 - `maybeUnsaved` comes with `inBox` when the session typed in the box that met the `sf_wait`, or when a user can still edit that box. The value is
   possibly not saved, so the check is weak. Read the saved value with `sf_api` or `sf_assert_field`.
-- `neverSeen` knows only the page text just before each action, each page open and each `sf_login_as`, the text that a wait saw, and the toasts. Thus it can also show for a text that you
-  saw only in `sf_page_snapshot`, `sf_lwc_read` or `sf_screenshot`. With `exact`, it can also show for a text that the session read only as a part of
-  its line. The session keeps 2,000,000 characters. After it drops older text, `neverSeenSince` replaces `neverSeen`.
+- `neverSeen` knows only the page text just before each action, each page open and each `sf_login_as`, the text that a wait saw, and the toasts.
+  Thus it can also show for a text that you saw only in `sf_page_snapshot`, `sf_lwc_read` or `sf_screenshot`. With `exact`, it can also show for
+  a text that the session read only as a part of its line. The session keeps 2,000,000 characters. After it drops older text, `neverSeenSince`
+  replaces `neverSeen`.
 - Text with nothing drawn is not shown: a font size of 0, a place off the page that no scroll gets to, `content-visibility: hidden`, or a closed
   `<details>`, which shows only its first summary.
   `sf_wait` takes it as gone, also when only a part of the text is not drawn. `sf_assert_field` answers `FIELD_NOT_SHOWN` with `hidden: true`, also

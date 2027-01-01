@@ -1122,7 +1122,7 @@ async function waitFor(scope, { text, gone = false, exact = false, stays = false
     while (!read) { // a scope that leaves between the count and the read is counted again
       const there = await answer(root.count());
       if (!there) return [null, there];
-      read = await answer(root.evaluate(mark, [find, whole && words, m], { timeout: 1_000 }).then((r) => r || {}, (e) => { if (e.name === 'TimeoutError') return null; if (!lost(e) || /closed/i.test(e.message)) throw e; return 'lost'; }));
+      read = await answer(root.evaluate(mark, [find, whole && words, m], { timeout: 1_000 }).catch((e) => { if (e.name === 'TimeoutError') return null; if (!lost(e) || /closed/i.test(e.message)) throw e; return 'lost'; }));
       if (read === 'lost') return [null, 0]; // a navigation took the page
       if (!read && Date.now() >= end) return [null, null]; // a busy page answered no read in time
     }
@@ -1149,7 +1149,7 @@ async function waitFor(scope, { text, gone = false, exact = false, stays = false
     if (blocked) return false;
     if (began.newer && !staying) scope = c.gone ? began : (await answer(began.newer())) || began;
     const doc = (c.gone || staying) && (await docOf());
-    const [shown, n, inPart = {}] = await copies(patterns[index]);
+    const [shown, n, inPart = { copies: 0, held: 0 }] = await copies(patterns[index]);
     blocked = n === null;
     if (blocked) return false; // says neither shown nor gone, so what the polls before it saw stands
     unshown.set(index, inPart);
@@ -1193,7 +1193,7 @@ async function waitFor(scope, { text, gone = false, exact = false, stays = false
   const typeOf = (c) => { const types = c.toast == null ? [] : toastsFor(page, c).map((t) => norm(t.type)); return types.find((x) => x !== 'error') ?? types[0]; };
   const wents = new Map(); // gone condition's index -> whether the last action took its text away, read once
   const went = async (c, index) => { if (!wents.has(index)) wents.set(index, await inTime(wentSince(page, c, began), 2_500, false)); return wents.get(index); };
-  const done = async (h) => ({ ...(any ? { matched: { index: h.index, ...h.c, ...(typeOf(h.c) && { type: typeOf(h.c) }) }, toasts: raised(page) } : {}), ...(found.has(h.index) && { found: found.get(h.index) }), ...(inBox.has(h.index) && { inBox: true, ...(inBox.get(h.index) && { maybeUnsaved: true }) }), ...(h.c.gone && !seenOnce.has(h.index) && !(await went(h.c, h.index)) && await neverSeen(page, h.c, unshown.get(h.index).copies ?? 0)), [AT]: { seen: h.seen } });
+  const done = async (h) => ({ ...(any ? { matched: { index: h.index, ...h.c, ...(typeOf(h.c) && { type: typeOf(h.c) }) }, toasts: raised(page) } : {}), ...(found.has(h.index) && { found: found.get(h.index) }), ...(inBox.has(h.index) && { inBox: true, ...(inBox.get(h.index) && { maybeUnsaved: true }) }), ...(h.c.gone && !seenOnce.has(h.index) && !(await went(h.c, h.index)) && await neverSeen(page, h.c, unshown.get(h.index).copies)), [AT]: { seen: h.seen } });
   // The page by its address: a reload is the same page, and so is a record once its edit dialog, which has an address of its own, closed.
   const pageAt = () => { const { recordIdOf, pageKey } = require('./nav'); return recordIdOf(page.url(), '(?:view|edit)') ?? pageKey(page.url()); };
   // Looks on at a text that showed, past the time limit too, until a poll begun STAYS_MS later tells. One poll without it is no

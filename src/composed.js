@@ -46,9 +46,8 @@ const SHARED = `
       && /^(none)?$/.test(css.webkitTextSecurity ?? '') && css.visibility === 'visible' ? cased(n.value, css.textTransform) : null;
   };
   const boxText = (n) => { const held = heldIn(n); return held !== null && typedIn(n) ? null : held; };
-  // The text under root as the page draws it, on a new line after a box of its own, a line end or a gap (parted).
-  // at: the part of it that each element draws, then its part of boxes, the boxes with what each holds and if it is typed: a box's text is in no line
-  // of the page. nodes: each text node with its start. skip: text nodes to leave out. bare: with the ones that have no box.
+  // The text under root as the page draws it, a new line after a box, a line end or a gap (parted), without skip; bare: with text nodes of no box.
+  // at: each element's part of it and of boxes (each box, what it holds, if typed: in no line of the text). nodes: each text node's start.
   const drawnOf = (root, skip, bare) => {
     const [at, nodes, edges, boxes] = [new Map(), [], [], []]; // edges: the inline boxes that open or close after the last text
     let [text, tail, last, apart] = ['', ' ', null, false]; // tail: what the text ends in, drawn by last

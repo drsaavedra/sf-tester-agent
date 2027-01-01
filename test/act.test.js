@@ -10,7 +10,7 @@ const path = require('node:path');
 const { session, act, modal, api, lwc, nav, AT } = require('..');
 const { auth, env, skip, record, probe, account, stamp, localPage, startSession } = require('./helpers');
 // A scope as a wait asks it: one read that marks the copies of a text, then their count and the cover of each.
-const copiesOf = ({ count, nth }) => { let find; const shown = { or: () => shown, locator: () => shown, count: () => count(find), nth }; return { count: async () => 1, evaluate: async (_, a) => { [find] = a; }, locator: () => shown }; };
+const copiesOf = ({ count, nth }) => { let find; const shown = { or: () => shown, locator: () => shown, count: () => count(find), nth }; return { count: async () => 1, evaluate: async (_, a) => { [find] = a; return { copies: 0, held: 0 }; }, locator: () => shown }; };
 // A page whose every setContent is a page of its own, on which no wait saw a text yet.
 const freshPage = async (t) => {
   const page = await localPage(t);
@@ -3679,7 +3679,6 @@ test('waitFor gone looks 3 s for a text that was not there, no org', { timeout: 
   });
 });
 
-// No org: gone keeps its pass for text that never showed, and says so with neverSeen; text that left has none.
 // No org: "still here" after an action is proved only by a text that shows on for 3 s, so one that a slow page takes away fails.
 test('waitFor stays holds only for a text that shows on for 3 s, no org', { timeout: 90_000 }, async (t) => {
   const page = await localPage(t);
@@ -3830,6 +3829,7 @@ test('waitFor stays fails for a text that shows on, but on another page, no org'
   assert.equal(await stays(at(one, 'edit'), `history.pushState(null, '', '${at(one)}')`), 'held', 'its edit dialog closed');
 });
 
+// No org: gone keeps its pass for text that never showed, and says so with neverSeen; text that left has none.
 test('waitFor gone marks neverSeen when the text was at no time on the page, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   await page.setContent('<main><p>Loading</p></main>');

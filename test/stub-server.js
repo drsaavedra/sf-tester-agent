@@ -36,7 +36,7 @@ lib.session.start = async ({ alias }, opts = {}) => {
     return { alias, browser: {}, tokenUserId: '005stubt', apiVersion: '60.0', accessToken: TOKEN, page: { toasts: true, on: () => {}, isClosed: () => false, url: () => frontdoor, context: () => context, ariaSnapshot: async () => 'page', evaluate: async () => doc,
       // What sf_wait asks: one read that marks the copies of its text, then their count and the cover of each.
       locator: () => { let n; const shown = { or: () => shown, locator: () => shown, count: async () => n, nth: () => ({ evaluate: async () => ({ checked: 1, covered: [] }) }) };
-        return { count: async () => 1, locator: () => shown, evaluate: async (_, [find, whole]) => { looked ??= Date.now(); const ms = Date.now() - looked; n = Number(!(ms >= Number(process.env.STUB_LEAVES || Infinity) && ms < Number(process.env.STUB_BACK || Infinity)) && (process.env.STUB_TEXT || 'Done').search(whole || find) >= 0); } }; } } };
+        return { count: async () => 1, locator: () => shown, evaluate: async (_, [find, whole]) => { looked ??= Date.now(); const ms = Date.now() - looked; n = Number(!(ms >= Number(process.env.STUB_LEAVES || Infinity) && ms < Number(process.env.STUB_BACK || Infinity)) && (process.env.STUB_TEXT || 'Done').search(whole || find) >= 0); return { copies: n, held: 0 }; } }; } } };
   }
   if (alias === 'launch') throw new lib.SfUiError('STUB_LAUNCH', 'stub', { headless: opts.headless }); // the launch options sf_start passed
   // persona: a persona's own alias, whose user lacks View All Data, as session.start reads it.
