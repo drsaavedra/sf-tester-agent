@@ -527,6 +527,19 @@ test('a pass of the density alone proves nothing, and still clears its own fail;
   assert.deepEqual([checks.proves('sf_api', api.expect), checks.proves('sf_api', api.expect, true), checks.proves('sf_measure', api.expect)], [true, false, false]);
 });
 
+test('the dialog that saves a density, gone, proves no pass, also inside any, and its fail counts; shown, or another text gone, it is a proof', () => {
+  const wait = (args, out, code) => checks.map('sf_wait', args, out, code && Object.assign(new Error('x'), { code, evidence: {} }));
+  const gone = { text: 'Refresh Now', gone: true };
+  const weak = (...records) => checks.weak('PASS', records);
+  const passed = wait(gone, {});
+  assert.deepEqual([passed.weak, weak(passed), weak(wait({ text: 'refresh now', gone: true }, {}))], [undefined, true, true]);
+  const met = (index, ...any) => wait({ any }, { matched: { index, ...any[index] } });
+  assert.deepEqual([weak(met(0, gone, { text: 'Saved' })), weak(met(1, gone, { text: 'Saved' }))], [true, false]);
+  assert.deepEqual([weak(wait({ text: 'Refresh Now', exact: true }, {})), weak(wait({ text: 'Loading', gone: true }, {}))], [false, false]);
+  const failed = wait(gone, undefined, 'TIMEOUT');
+  assert.deepEqual([checks.decide([failed], 'positive', 'PASS'), checks.decide([failed, passed], 'positive', 'PASS')], ['FAIL', 'PASS']);
+});
+
 test('expectReading passes within the tolerance and throws MEASURE_MISMATCH outside it, for a number, a boolean and a missing path', () => {
   const out = { onTop: true, elements: [{ rect: { y: -94 } }] };
   assert.equal(checks.expectReading(out, { path: 'elements.0.rect.y', value: -90, tolerance: 4 }), out);

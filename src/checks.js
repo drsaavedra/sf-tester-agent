@@ -13,10 +13,13 @@ const NEEDS_EXPECT = ['sf_api', ...LAYOUT];
 const at = (obj, path) => path.split('.').reduce((o, k) => o?.[k], obj);
 
 const record = (list, entry) => { list.push({ ...entry, at: new Date().toISOString() }); return list; };
-// What can prove a PASS: a check that could have come out red. A weak one could not (its reason says why), and the density
-// alone says what was drawn, not that it is right. That check is not marked weak, so its retry clears its fail.
-const proves = (tool, compared, isWeak) => !isWeak && !(LAYOUT.includes(tool) && compared?.path === 'density');
-const weak = (result, checks) => result === 'PASS' && !checks.some((c) => proves(c.tool, c.target, c.weak));
+// What can prove a PASS: a check that could have come out red. A weak one could not (its reason says why). A density, or the
+// dialog that saves one gone, says what was drawn, not that it is right. Neither is marked weak, so a retry clears its fail.
+const SAVES_DENSITY = 'Refresh Now';
+const proves = (tool, compared, isWeak) => !isWeak && !(LAYOUT.includes(tool) && compared?.path === 'density')
+  && !(tool === 'sf_wait' && compared?.gone && words(compared.text) === words(SAVES_DENSITY));
+// What met a wait with any is the actual of its record.
+const weak = (result, checks) => result === 'PASS' && !checks.some((c) => proves(c.tool, c.tool !== 'sf_wait' ? c.target : Array.isArray(c.expected) ? c.actual : c.expected, c.weak));
 
 // A ledger per session id holds its checks, open scenario and improvements, kept apart from the browser entry so a restart
 // cannot lose them. checks holds only the open scenario's records; begin and finish swap in a new array, which is what names an instance.
@@ -331,4 +334,4 @@ function map(tool, args, out, err) {
   }
 }
 
-module.exports = { noteAccess, accessOf, samePersona, keyed, words, decide, isPx, LAYOUT, NEEDS_EXPECT, LIST_UNCHECKED, at, AIM, RELATIONS, checkExpect, expectRelations, expectReading, record, proves, weak, ledger, noteError, noteApex, free, sweep, begin, finish, latest, drain, recorded, waited, map, FAIL };
+module.exports = { noteAccess, accessOf, samePersona, keyed, words, decide, isPx, LAYOUT, NEEDS_EXPECT, LIST_UNCHECKED, at, AIM, RELATIONS, checkExpect, expectRelations, expectReading, record, SAVES_DENSITY, proves, weak, ledger, noteError, noteApex, free, sweep, begin, finish, latest, drain, recorded, waited, map, FAIL };

@@ -2345,6 +2345,24 @@ test('a check of the density alone proves no PASS and saves no route, and its fa
   assert.deepEqual(saved(), []);
 });
 
+test('a whole switch of the density, its dialog gone and the density read, proves no PASS and saves no route; a layout check beside it does', { timeout: 30_000 }, async (t) => {
+  const held = ['sf_measure', { selector: 'x', expect: { path: 'density', value: 'Compact' } }];
+  const tall = ['sf_measure', { selector: 'x', expect: { path: 'elements.0.rect.height', value: 200 } }];
+  const clicks = ['View profile', 'Compact', 'Refresh Now'].map((text) => ['sf_click', { text }]);
+  const gone = { text: 'Refresh Now', gone: true };
+  // A session each, side by side: the text leaves once a session, and a wait for one already gone takes 3 s.
+  await Promise.all([gone, { any: [gone] }].flatMap((wait) => [
+    ['Only switches', [], [], [true, 'NO_CHECK']],
+    ['Checked too early', [['sf_api', check]], [], [undefined, 'NO_CHECK']], // strong, so only the steps of the route refuse it
+    ['Checks the layout', [], [tall], [undefined, undefined]],
+  ].map(async ([title, before, after, expected]) => {
+    const { call } = await serve(t, { org: 'toasts', env: { STUB_DENSITY: 'Compact', STUB_TEXT: 'Refresh Now', STUB_LEAVES: '300' } });
+    const { body } = await run(call, title, 'PASS', [...before, open, ...clicks, ['sf_wait', wait], held, ...after]);
+    assert.deepEqual(body.checks.slice(before.length).map((c) => [c.tool, c.pass, c.weak]), [['sf_wait', true, undefined], ['sf_measure', true, undefined], ...after.map(([tool]) => [tool, true, undefined])], title);
+    assert.deepEqual([body.verdict, body.weak, body.route.reason], ['PASS', ...expected], `${title}: ${JSON.stringify(body)}`);
+  })));
+});
+
 // The switch is saved on the user, and its put-back is a later step that a replay which fails never reaches.
 test('end save: a route that switches the display density stays a candidate and says why; a click on one of its words alone does not', { timeout: 30_000 }, async (t) => {
   const { call } = await serve(t, { env: { SF_TESTER_PROMOTE: 'auto', STUB_DENSITY: 'Compact' } });
