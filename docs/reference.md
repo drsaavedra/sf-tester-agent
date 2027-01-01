@@ -11,7 +11,7 @@ This page holds the detail that the [README](../README.md) leaves out. Start wit
 - [Experience Cloud sites](#experience-cloud-sites): why a site cannot be tested yet
 - [What is in the repo](#what-is-in-the-repo)
 - [Setup](#setup): what the install commands rely on
-- [Running a test](#running-a-test): the brief, headed runs, production orgs and prototypes
+- [Running a test](#running-a-test): the brief, headed runs, production orgs, prototypes and the states of a design
 - [Explain a FAIL](#explain-a-fail): the likely cause of a FAIL, its five families and its line format
 - [Verify a metadata change with no browser](#verify-a-metadata-change-with-no-browser): the nine check kinds, `--matrix`, `--cascade` and the cascade map
   - [Tested versions](#tested-versions)
@@ -320,6 +320,25 @@ For a list of more than 8 rows, `rows` gives the number of rows, and only the fi
 entries are too long for one answer, each entry gives its first ones, and `more` and `moreRows` are the numbers of the others.
 
 What a `compare` does not see is in [known limits](known-limits.md#prototypes).
+
+### Check each state of a design
+
+A screen can have more states than the normal one: empty, loading, error, long text, many rows, or what a user with less access sees. The tester
+plans one scenario for each state that the requirement, the brief or the prototype draws or names. It does not add a state that none of them
+draws or names. Thus, to get a check of a state, draw it in the prototype or name it in the brief. For the view of a user with less access, also
+name that user in the brief.
+
+The tester makes the records that a state needs, with the prefix of the brief (`SMOKE TEST` by default). It makes none if the brief tells it not to. On a
+production org, it makes only the records that the brief asks for.
+
+The report shows what occurred with each drawn state:
+
+- The page comes to the state: the scenario gives the result of its checks.
+- The tester cannot bring the page to the state: the scenario is a FAIL, and the report gives the cause.
+- The tester did not run the state: the report names the state and gives the reason.
+
+With a prototype, the tester uses `press` for a state behind a click, and `root` for a state that the file draws beside other states. A state that
+shows only after a user types has a limit: see L76 in [known limits](known-limits.md#prototypes).
 
 ## Explain a FAIL
 
