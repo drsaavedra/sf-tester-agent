@@ -214,6 +214,25 @@ test('the end of a run lists of the whole file only what no compare read under a
   assert.deepEqual(left(run).map(([root]) => root), ['#none'], 'what was compared was the file before');
 });
 
+test('the addresses a file asked for and the ids with no check are cut and counted, no org', { timeout: 30_000 }, async (t) => {
+  const browser = (await localPage(t)).context().browser();
+  const long = (k) => `${k} ${'word '.repeat(9)}`;
+  const many = `${Array.from({ length: 150 }, (_, k) => `<p>${long(k)}</p>`).join('')}${Array.from({ length: 60 }, (_, k) => `<img src="${k}-${'x'.repeat(150)}.png">`).join('')}<button onclick="this.after('More')">Go</button>`;
+  const write = folder(t);
+  const [run, at] = [new Map(), { path: write('many.html', many), viewport: { width: 1000, height: 700 } }];
+  const r = await prototype.show(run, browser, at);
+  assert.deepEqual([r.count, r.ids.length + r.more, r.blocked.length, r.moreBlocked], [151, 151, 10, 50]);
+  assert.ok(JSON.stringify(r).length < 12_000, `${JSON.stringify(r).length} characters`);
+  await prototype.show(run, browser, { ...at, press: ['Go'] });
+  const end = prototype.report(run);
+  assert.deepEqual(end.map((x) => x.noCheck.ids.length + x.noCheck.more), [151, 152]);
+  assert.ok(end.every((x) => x.noCheck.ids.length > 20) && JSON.stringify(end).length < 9_000, `${JSON.stringify(end).length} characters for the two states`);
+  const lists = await prototype.show(run, browser, { path: write('lists.html', Array.from({ length: 12 }, (_, n) => `<ul>${Array.from({ length: 9 }, (_x, k) => `<li>${n} ${k}</li>`).join('')}</ul>`).join('')), viewport: at.viewport });
+  assert.deepEqual([lists.rows.length, lists.moreRows], [10, 2]);
+  const none = await prototype.show(run, browser, { path: write('none.html', many.slice(many.indexOf('<img'), many.indexOf('<button'))), viewport: at.viewport }).catch((e) => e);
+  assert.deepEqual([none.code, none.evidence.blocked.length, none.evidence.moreBlocked], ['NOT_FOUND', 10, 50]);
+});
+
 test('a press that loads the file again leaves the state it brought, and the answer says so, no org', { timeout: 30_000 }, async (t) => {
   const { read } = await reader(t);
   const state = `<p id="s">Old</p><script>const go = () => { document.querySelector('#s').textContent = 'New'; };</script>`;
@@ -728,7 +747,8 @@ test('on a run: a short answer, and what no compare reached, no org', { timeout:
     assert.deepEqual(await roots({ held: true }, { root: 'main' }), [[undefined, '1470x956'], ['main', '1470x956']], 'one that was compared stays');
     assert.deepEqual(await roots({}, { press: ['Crew'] }).catch((e) => e.code), 'NOT_FOUND');
     const run = new Map();
-    assert.equal((await held(run, { path: at })).passed, 3);
+    const same = await held(run, { path: at });
+    assert.equal(same.passed, 3, JSON.stringify(same));
     write('looks.html', `${html}<h3>New</h3>`);
     assert.equal((await held(run, { path: at })).failed?.[0].id, 'heading:New');
     assert.equal(prototype.report(run).length, 1);

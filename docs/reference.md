@@ -289,7 +289,7 @@ The answer of a `compare` has these parts:
   `unread`, is not in `passed`, and stays in `noCheck`. When no other element is left to compare, the answer is `NOT_FOUND`.
 - `pictures` counts the images, the icons outside a control, the canvases and the iframes: the tool does not compare them. `blocked` of a `read` gives the
   addresses that the file asked for. `the file itself, again` is a form or a link that loads the file again: the tool does not let it, thus the state
-  that a `press` brought stays. Report these and `unread` as not checked.
+  that a `press` brought stays. It has the first 10 addresses, and `moreBlocked` is the number of the others. Report these and `unread` as not checked.
 
 A `compare` is a check of its scenario and a step of its saved route. The route has no `read` step, because each `compare` draws the file. The
 catalogue keeps the path of the file relative to its own folder, thus keep the two together. A replay compares the page with the file as it is at that time.
@@ -299,7 +299,8 @@ entry gives the number of `elements`, and how many of them a check `compared` or
 An element that two states draw the same needs one check. In one state the tool tells an element by its place in the file, thus an element that you
 compared with one `root` is not in the `noCheck` of a read with a different `root` or with none. When the file changes, the entries of the older file
 go. An element that one user compared is not in `noCheck`, also when a different user did not compare it. The `user` of each check record shows who did.
-For a list of more than 8 rows, `rows` gives the number of rows, and only the first row has its `ids` in the answer.
+For a list of more than 8 rows, `rows` gives the number of rows, and only the first row has its `ids` in the answer. When the `ids` of all the entries
+are too long for one answer, each entry gives its first ones, and `more` is the number of the others.
 
 What a `compare` does not see is in [known limits](known-limits.md#prototypes).
 

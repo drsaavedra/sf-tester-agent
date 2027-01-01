@@ -364,7 +364,7 @@ async function read(browser, { path: file, root = 'body', press = [], text, sele
     if (count !== 1) throw new SfUiError(count ? 'AMBIGUOUS' : 'NOT_FOUND', `${count} elements of the prototype match root ${root}: give a selector that matches one`, { root, count });
     const { elements, pictures } = await drawnBy(await scope.elementHandle(), selectors);
     const asked = blocked.size ? { blocked: [...blocked] } : {};
-    if (!elements.length) throw new SfUiError('NOT_FOUND', `the prototype draws no control, heading or text in ${root}${blocked.size ? `; it asked for ${blocked.size} files that it does not hold (blocked), and it gets none: save it as one file` : ''}`, { root, ...asked });
+    if (!elements.length) throw new SfUiError('NOT_FOUND', `the prototype draws no control, heading or text in ${root}${blocked.size ? `; it asked for ${blocked.size} files that it does not hold (blocked), and it gets none: save it as one file` : ''}`, { root, ...first('blocked', [...blocked], NOTES) });
     return { elements, ...asked, ...(Object.keys(pictures).length && { pictures }) };
   })(), Date.now() + timeout, 'the file')).catch(timedOut('the prototype was not read', { path: file }));
 }
@@ -627,7 +627,13 @@ function briefly(elements) {
   const left = new Set(counted.flatMap(({ all }) => all.filter((e) => rowOf(e).at !== rowOf(all[0]).at)));
   return { shown: elements.filter((e) => !left.has(e)), rows: counted.map(({ all, rows }) => ({ ...(rowOf(all[0]).selector && { selector: rowOf(all[0]).selector }), rows, elements: all.length })) };
 }
-const idsOf = (elements) => { const { shown, rows } = briefly(elements); return { ids: shown.slice(0, IDS).map((e) => e.id), ...(shown.length > IDS && { more: shown.length - IDS }), ...(rows.length && { rows }) }; };
+// The ids of elements, as many as fit in room characters, and how many more there are.
+function idsOf(elements, room = READ_CHARS) {
+  const { shown, rows } = briefly(elements);
+  let n = 0;
+  for (let used = 0; n < Math.min(shown.length, IDS) && (used += size(shown[n].id) + 1) <= room;) n += 1;
+  return { ids: shown.slice(0, n).map((e) => e.id), ...(shown.length > n && { more: shown.length - n }), ...first('rows', rows, NOTES) };
+}
 
 // What the prototype draws, short: the id holds the kind and the label, and a state that is off is left out.
 async function show(run, browser, args) {
@@ -637,7 +643,7 @@ async function show(run, browser, args) {
     const on = Object.entries(state ?? {}).filter(([, v]) => v !== false);
     return { id, ...(!id.includes(label) && { label }), ...(on.length && { state: Object.fromEntries(on) }), ...e };
   });
-  const more = { ...(rows.length && { rows }), ...(pictures && { pictures }), ...(blocked && { blocked }) };
+  const more = { ...first('rows', rows, NOTES), ...(pictures && { pictures }), ...first('blocked', blocked, NOTES) };
   if (size(full) <= READ_CHARS) return { viewport: of.viewport, count: elements.length, elements: full, ...more };
   return { viewport: of.viewport, count: elements.length, ...idsOf(elements), cut: 'ids only: too much to print whole, so give root one part of the screen for the rest', ...more };
 }
@@ -680,13 +686,15 @@ async function hold(run, browser, scope, { ignore = [], only, ...args }) {
 // What the run held to each prototype, with the elements no compare reached and no ignore named (noCheck). At a page size, one of a state is told by its
 // spot in the file, whatever root it was read under, and one that two states draw alike needs one check.
 function report(run) {
-  return [...run.values()].map(({ of, elements, pictures }) => {
+  const entries = [...run.values()].map(({ of, elements, pictures }) => {
     const beside = [...run.values()].filter((e) => e.of.path === of.path && e.of.viewport === of.viewport);
     const inAny = (set) => (e) => beside.some((b) => b[set].has(stateOf(b.of) === stateOf(of) ? e[PLACE].spot : keyOf(e)));
     const rest = elements.filter((e) => !inAny('compared')(e));
     const left = rest.filter((e) => !inAny('ignored')(e));
-    return { ...of, elements: elements.length, compared: elements.length - rest.length, ignored: rest.length - left.length, ...(left.length && { noCheck: idsOf(left) }), ...(pictures && { pictures }) };
+    return { left, entry: { ...of, elements: elements.length, compared: elements.length - rest.length, ignored: rest.length - left.length, ...(pictures && { pictures }) } };
   });
+  const room = Math.floor(READ_CHARS / entries.filter((x) => x.left.length).length); // the entries share what one answer can hold
+  return entries.map(({ left, entry }) => ({ ...entry, ...(left.length && { noCheck: idsOf(left, room) }) }));
 }
 
 module.exports = { read, compare, check, show, hold, report };
