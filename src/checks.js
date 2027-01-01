@@ -68,7 +68,7 @@ function samePersona(a, b, ns) {
 }
 const accessKey = (c) => keyed([c.id, c.kind, words(c.requirement), c.expect, c.cases?.map((k) => k.expect)]);
 // What a check reads, and what its case of this name reads: neither what it expects nor how long it waits.
-function targetOf({ id, kind, requirement, persona, expect, covers, keys, selects, members, timeoutMs, handoff, cases, ...reads }, name) {
+function targetOf({ id, kind, requirement, persona, expect, covers, keys, selects, members, mutes, profileName, timeoutMs, handoff, cases, ...reads }, name) {
   const { expect: want, handoff: owner, ...own } = cases?.find((k) => k.name === name) ?? {};
   return { check: keyed(reads), row: keyed(own) };
 }

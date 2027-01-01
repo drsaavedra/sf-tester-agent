@@ -689,7 +689,7 @@ test('only a verified pass of the same access answer clears its fail', () => {
   assert.deepEqual(after('pass'), stands);
   assert.deepEqual(after('pass', 'verified', { persona: { profile: 'rep', permissionSets: ['ns__a', 'B', 'b'] } }), stands, 'the persona written another way');
   assert.deepEqual(after('pass', 'verified', { expect: { edit: true, read: true } }), stands, 'the order of the keys of expect');
-  assert.deepEqual(after('pass', 'verified', { timeoutMs: 9, covers: ['x'], handoff: 'me', members: ['m'], keys: [], selects: [] }), stands, 'keys that are not what it asks');
+  assert.deepEqual(after('pass', 'verified', { timeoutMs: 9, covers: ['x'], handoff: 'me', members: ['m'], mutes: ['s'], profileName: 'Admin', keys: [], selects: [] }), stands, 'keys that are not what it asks');
   assert.deepEqual(after('pass', 'verified', { object: 'Account' }), warned, 'the same line about another object: a warning is left');
   const twice = access([[row('fail')], [row('pass', 'verified', { object: 'Account' })], [row('pass', 'verified', { object: 'Account' })]]);
   assert.deepEqual(twice, warned, 'also when that check runs again');

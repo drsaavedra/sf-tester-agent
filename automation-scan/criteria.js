@@ -9,14 +9,22 @@ const or = (x, y) => (x === true || y === true ? true : U(x) || U(y) ? UNKNOWN :
 const not = (x) => (U(x) ? UNKNOWN : !x);
 const truth = (v) => (typeof v === 'boolean' ? v : UNKNOWN);
 
+// A 15 character Id in its 18 character form: each added character tells which of five characters are upper case.
+const id18 = (id) => (id.length === 18 ? id : id + id.match(/.{5}/g).map((five) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ012345'[[...five].reduce((n, ch, i) => n + (/[A-Z]/.test(ch) ? 2 ** i : 0), 0)]).join(''));
+// Two Ids in that form, for src/rule.js too; the four digits, as in src/nav.js idsIn, keep a pair of 15-letter words out.
+// Two texts that differ only in case stay as they are: two Ids of 15 characters, or one text code in two cases.
+const ID = /^(?=(?:\D*\d){4})[a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?$/;
+const comparable = (a, b) => (ID.test(a) && ID.test(b) && String(a).toLowerCase() !== String(b).toLowerCase() ? [id18(String(a)), id18(String(b))] : [a, b]);
+
 // Equality: a blank against a number depends on the field's blank-as-zero setting, null against "" is not documented;
-// case-only differences are not measured.
+// case-only differences are not measured; nor is a 15 against an 18 character Id of one record, which the docs do not give.
 function eq(a, b) {
   if (U(a) || U(b)) return UNKNOWN;
   if (a == null || b == null) return a == null && b == null ? true : typeof (a ?? b) === 'number' || (a ?? b) === '' ? UNKNOWN : false;
   if (typeof a !== typeof b) return UNKNOWN;
   if (a === b) return true;
-  return typeof a === 'string' && a.toLowerCase() === b.toLowerCase() ? UNKNOWN : false;
+  const [x, y] = comparable(a, b);
+  return typeof x === 'string' && x.toLowerCase() === y.toLowerCase() ? UNKNOWN : false;
 }
 const order = (a, b, f) => (typeof a === 'number' && typeof b === 'number' ? f(a, b) : UNKNOWN);
 const CMP = {
@@ -85,32 +93,17 @@ function filter(f, get) {
   return FILTER[f.operator] ? CMP[FILTER[f.operator]](left, right) : UNKNOWN;
 }
 
-// from src/rule.js filter(): "1 AND (2 OR 3)" over the results; AND beside OR with no parentheses is UNKNOWN.
+// "1 AND (2 OR 3)" over the results, read as a formula; AND beside OR with no parentheses is UNKNOWN. src/rule.js reads its filters with it too.
 function logic(expr, results) {
-  const toks = expr.match(/\(|\)|\w+/g) || [];
-  if (toks.join('') !== expr.replace(/\s+/g, '')) return UNKNOWN;
-  const levels = [{}];
-  for (const t of toks) {
-    if (t === '(') levels.push({});
-    else if (t === ')') levels.pop();
-    else if (/^(and|or)$/i.test(t)) {
-      const lv = levels.at(-1);
-      if (!lv) return UNKNOWN;
-      lv[t.toLowerCase()] = true;
-      if (lv.and && lv.or) return UNKNOWN;
-    }
+  const mixed = (level) => /\band\b/i.test(level) && /\bor\b/i.test(level);
+  let rest = expr;
+  for (let before; before !== rest;) {
+    before = rest;
+    rest = rest.replace(/\(([^()]*)\)/g, (all, level) => (mixed(level) ? all : '1'));
   }
-  let i = 0;
-  const fail = Symbol('bad');
-  const atom = () => {
-    const t = toks[i++];
-    if (t === '(') { const v = orExpr(); if (toks[i++] !== ')') throw fail; return v; }
-    if (/^\d+$/.test(t) && results[Number(t) - 1] !== undefined) return results[Number(t) - 1];
-    throw fail;
-  };
-  const andExpr = () => { let v = atom(); while (toks[i]?.toUpperCase() === 'AND') { i++; v = and(v, atom()); } return v; };
-  const orExpr = () => { let v = andExpr(); while (toks[i]?.toUpperCase() === 'OR') { i++; v = or(v, andExpr()); } return v; };
-  try { const v = orExpr(); return i === toks.length ? v : UNKNOWN; } catch (e) { if (e === fail) return UNKNOWN; throw e; }
+  const numbers = expr.match(/\d+/g) ?? [];
+  if (mixed(rest) || /[^\s()\d]/.test(expr.replace(/\b(?:and|or)\b/gi, '')) || numbers.some((n) => results[n - 1] === undefined)) return UNKNOWN;
+  return formula(expr.replace(/\band\b/gi, '&&').replace(/\bor\b/gi, '||').replace(/\d+/g, 'c$&'), (name) => results[name.slice(1) - 1]);
 }
 
 // "Only when updated to meet the criteria" needs the prior state, which the scan never has; it holds on an update only.
@@ -139,4 +132,4 @@ function getter(state, written = () => false) {
   };
 }
 
-module.exports = { UNKNOWN, formula, flowEntry, changeOnly, getter };
+module.exports = { UNKNOWN, and, or, ID, comparable, formula, logic, flowEntry, changeOnly, getter };

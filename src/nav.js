@@ -6,6 +6,7 @@ const { requireEnglish, nameWins, fold, distinct, distance, controlsOf, lastClic
 const api = require('./api');
 const A = require('./anchors');
 const { unxml } = require('./xml');
+const { ID } = require('../automation-scan/criteria');
 const { floored } = require('./wait');
 const windows = require('./window');
 const { knowCustomHome } = require('./act');
@@ -504,9 +505,9 @@ const isId = (v) => /^[a-zA-Z0-9]{15}([a-zA-Z0-9]{3})?$/.test(String(v));
 const NON_ID_CODE = '%(?:[0-2][0-9A-Fa-f]|3[A-Fa-f]|40|5[B-Fb-f]|60|7[B-Fb-f]|[89A-Fa-f][0-9A-Fa-f])';
 const ID_CODE = '%(?:3[0-9]|4[1-9A-Fa-f]|5[0-9Aa]|6[1-9A-Fa-f]|7[0-9Aa])';
 const ID_TOKEN = new RegExp(`(?:(?<![A-Za-z0-9])|(?<=${NON_ID_CODE}))[A-Za-z0-9]{15}(?:[A-Za-z0-9]{3})?(?![A-Za-z0-9]|${ID_CODE})`, 'g');
-// The record ids a text holds: an id-shaped word with 4 or more digits, so a field name such as ConvertedAccountId is not one.
+// The record ids a text holds: an id-shaped word with the scan's 4 digits, so a field name such as ConvertedAccountId is not one.
 // ponytail: a 15-letter word with 4 digits reads as an id; 0 of the bundled routes' words do (2 digits at most).
-const idsIn = (text) => (String(text).match(ID_TOKEN) || []).filter((w) => (w.match(/[0-9]/g) || []).length >= 4);
+const idsIn = (text) => (String(text).match(ID_TOKEN) || []).filter((w) => ID.test(w));
 
 // Whether a Lightning URL is that record's page (first 15 characters of the id).
 const showsRecord = (url, recordId) => new RegExp(`/lightning/r/[^/]+/${String(recordId).slice(0, 15)}\\w*/view`).test(url);

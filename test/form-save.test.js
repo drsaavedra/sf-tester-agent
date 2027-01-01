@@ -767,7 +767,9 @@ test('a save whose page leaves without a sign is coded, not a raw timeout, no or
 test('a save that opens a covering dialog without a sign is FORM_COVERED, no org', { timeout: 60_000 }, async (t) => {
   const { page, f } = await blockedPage(t);
   await page.evaluate(() => { window.next = () => document.body.insertAdjacentHTML('beforeend', '<div role="dialog" aria-modal="true" aria-label="Pick a thing">x</div>'); });
-  await assert.rejects(form.save(f, { timeout: 4_000 }), (e) => e.code === 'FORM_COVERED' && e.evidence.dialogs.includes('Pick a thing'));
+  await assert.rejects(form.save(f, { timeout: 4_000 }), (e) => e.code === 'FORM_COVERED' && e.evidence.dialogs.includes('Pick a thing') && !e.unpressed);
+  // The dialog is there before the next save, so that one presses nothing and says so.
+  await assert.rejects(form.save(f, { timeout: 4_000 }), (e) => e.code === 'FORM_COVERED' && e.unpressed === true);
 });
 // No org, the gate's L-1 (G13A): a field error that renders after the 3 s read is read once more at the bound, so the
 // save is blocked with it, not unconfirmed.

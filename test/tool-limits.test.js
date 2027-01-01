@@ -181,6 +181,22 @@ test('the agent asks a PASS for one typed check', () => {
   assert.doesNotMatch(agent, /report that pass as weak/);
 });
 
+// Access is not the page, so only a requirement about the API itself may end at its checks, and only where they prove it.
+test('the agent ends only a requirement about the user\'s own API call at its checks, and makes the call where they do not answer', () => {
+  const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
+  assert.match(agent, /A requirement about the user's own API call \(what the API gives or refuses that user, no page named\) gets no scenario and no page, also with the verdict `nothing checked`: its checks' lines are its row\./);
+  assert.match(agent, /A `\[verified\]` line settles it, PASS or FAIL, also from a check you wrote, but neither a held grant nor a `recordAccess` yes settles a save, which a rule or a trigger can still refuse: use a `record` check\. A missing grant does settle it: the API refuses\./);
+  assert.match(agent, /With a `\[predicted\]`, `NEEDS BROWSER` or `ERROR` line, or none, make the call as that user \(`sf_login_as`, then `sf_api` `as=user`\) when that tool can: it only reads, and only `\/ui-api`\. Its answer is the result, in place of a predicted one, but a refusal is "not answered", never a FAIL, when the line names a session-based source\. When it cannot, a predicted PASS or FAIL stays the result, with the word predicted, and anything else is "not answered"\./);
+  assert.match(agent, /Every other requirement runs in the browser as below, also with a `PASS` or the verdict `nothing checked` or `not run`: access is not the page\./);
+  assert.match(agent, /5\. Turn each requirement that runs in the browser into scenarios before the first step/);
+});
+
+// verify's user lookup leaves out an assignment that expired, so a persona with that set matches no user.
+test('the agent reads a persona from active assignments only', () => {
+  const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
+  assert.match(agent, /of `PermissionSetAssignment` for `PermissionSet\.Name`, `PermissionSetGroupId` where `IsActive = true AND PermissionSet\.IsOwnedByProfile = false`/);
+});
+
 // sf_start and sf_login_as empty the session's steps (src/server.js), so a scenario open across one saves no route.
 test('the agent ends a scenario before sf_start or sf_login_as', () => {
   const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
@@ -233,9 +249,9 @@ test('the route tools\' descriptions carry the validity and persona rules', { ti
   assert.match(said('sf_start'), /A restart on the same org keeps the open scenario, and the headed, budget, saveRoutes, explain and catalogue it leaves out, but not app: give that again\. Only a restart of a live browser also keeps the access check that leads saved routes, the last green whole-file sf_verify_checks\. On another org a restart keeps only headed and budget/);
   assert.match(fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' '), /A start that was not a restart of a live session drops the kept access check: run `sf_verify_checks` again, without `since`, before the next scenario/);
   assert.match(said('sf_run_route'), /An sf_verify_checks step leaves out org and since/);
-  assert.match(listed.find((t) => t.name === 'sf_verify_checks').inputSchema.properties.since.description, /It cannot select a changed profile, nor an object grants check of a persona with no permission set, which has no covers key to give: call again without since for those/);
-  // The agent makes that call after any verdict: a check that since did not select is in no line, and one with no covers ends the call.
-  assert.match(fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' '), /Two things `since` cannot select, so with either one make that second call after any verdict: a persona's changed profile \(the line `not checkable yet: profiles\/<name>`; a check of that persona that fails in the second call is inside the change\), and an object `grants` check of a persona with no permission set \(it has no `covers` key to give, so put it in the second call only, or the first one ends `not run`\)/);
+  assert.match(listed.find((t) => t.name === 'sf_verify_checks').inputSchema.properties.since.description, /An object grants check of a persona with no permission set covers profiles\/P\. A check that covers a changed profile, restriction rule or, for grants, muting set is an ERROR until it is deployed/);
+  // The agent makes that call after any verdict: a check that since did not select is in no line.
+  assert.match(fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' '), /Two kinds of check `since` can leave out, so with either one make that second call after any verdict: a check that does not cover the changed profile of its persona \(when it fails in the second call, that is inside the change\), and an object `grants` check of a persona with no permission set \(it covers only `profiles\/<name>`, so `since` runs it only when that profile changed\)/);
   assert.match(said('sf_scenario'), /A green sf_verify_checks with no since is kept where it ran/);
   assert.match(said('sf_scenario'), /the session's last one outside a scenario, with no only, leads each route until the session closes or a start that is not a live restart/);
   assert.match(said('sf_run_route'), /Every step is checked before any runs\..*An sf_verify_checks step leaves out org and since, takes an absolute checksFile or project/s);
@@ -280,16 +296,16 @@ test('a pure access requirement goes to grants and a save to runAs', { timeout: 
   assert.match(said, /a grants PASS is no proof that a save succeeds/);
   assert.match(said, /After not checked: a PASS line lists what it does not show/);
   assert.match(said, /record, apex, flow and object or field grants checks run in a check-only validate, so nothing stays in the org\. A grants one uses the project's file of each permission set its persona names, not the org's/);
-  assert.match(said, /recordAccess reads the org, and only since compares a changed sharing rule or sharing model with it/);
+  assert.match(said, /recordAccess reads the org, and only since or items compares a sharing rule or sharing model that a check covers with it/);
   assert.match(said, /A PASS or FAIL ends \[verified\], the platform answered, or \[predicted\], worked out from a branch file or metadata: report that PASS as predicted, never as verified/);
-  assert.match(said, /NEEDS BROWSER \(only the page decides; it says why, and for recordAccess which read to make first\)/);
+  assert.match(said, /NEEDS BROWSER \(only the page decides; it says why, and for recordAccess what to check first\)/);
   assert.doesNotMatch(said, /UserFieldAccess|declared and computed split/);
   // A record check with no covers is refused with "no covers" alone, so the text says which items each kind takes.
   assert.match(said, /record needs one, the field or rule it tests \(objects\/Account\/fields\/X__c, objects\/Account\/validationRules\/R\), and so do apex \(classes\/C\) and a classAccess with no class \(lwc\/b\)\. With since, items or a check file every kind does: /);
-  // With since (or in a check file) covers is asked of every kind, and a persona with no set has no key for an object check.
+  // With since (or in a check file) covers is asked of every kind, and a persona with no set has its profile for an object check.
   const bare = { id: 'b', kind: 'grants', persona: { profile: 'P' }, object: 'Account', covers: [], expect: { read: true } };
   assert.deepEqual(verify.badChecks({ checks: [bare] }, null, true), ['b: no covers']);
-  assert.match(verify.badChecks({ checks: [{ ...bare, covers: ['profiles/P'] }] }, null, true).join(), /a grants check cannot cover profiles\/P/);
+  assert.deepEqual(verify.badChecks({ checks: [{ ...bare, covers: ['profiles/P'] }] }, null, true), [], 'its profile is a key it can give');
   assert.deepEqual(verify.badChecks({ checks: [bare] }, null, false), [], 'control: a call with no since takes it');
   // Object and field grants run under runAs: controls is refused, and the problem says why.
   const grants = { id: 'a', kind: 'grants', persona: { profile: 'P' }, object: 'Account', covers: ['permissionsets/S'], expect: { read: true } };
@@ -373,7 +389,7 @@ test('agent looks a quoted label up in step 0 repo only', () => {
 test('sf_verify_checks says when a page check needs a recordType', { timeout: 30_000 }, async () => {
   const { tools: listed } = await client.listTools();
   const said = listed.find((t) => t.name === 'sf_verify_checks').description;
-  assert.match(said, /- pageRequired, is a field required on the layout or page: \{ object, field, recordType\?, flexiPage\? with app, expect: \{ required \} \}\n/);
+  assert.match(said, /- pageRequired, is a field required on the layout or page: \{ object, field, recordType\?, app\?, flexiPage\? with app, expect: \{ required \} \}\n/);
   assert.match(said, /- componentVisible, does it see a component, action or field on a page: \{ object, flexiPage, app, component or field, action\?, recordType\?, cases: /);
   // Only these two kinds read it: a record check with a recordType saves with the persona's default one and does not say so.
   // On a layout, a type with no row of its own is an ERROR too (verify.js, "no layout row for record type").

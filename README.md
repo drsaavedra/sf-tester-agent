@@ -74,7 +74,7 @@ node path/to/sf-tester/src/cli.js verify --org my-scratch --checks verify-checks
 node path/to/sf-tester/src/cli.js replay --org my-scratch --catalogue my-routes.json --junit replay.xml
 ```
 
-Both run with no model and exit 0 on a pass, 1 on a failure, 2 on bad usage. `verify` needs no browser. Every flag: [docs/reference.md](docs/reference.md).
+Both run with no model and exit 0 on a pass, 1 on a failure, 2 on bad usage. `verify` needs no browser. `--help` prints the usage. Every flag: [docs/reference.md](docs/reference.md).
 
 ## Why its own tools, not a skill and Playwright
 
@@ -161,9 +161,9 @@ Salesforce decides access in layers. sf-tester checks each one on its own, with 
 | Screen flows | `flowAccess` | who can run it, its run context, and the grants its elements need |
 | The page | `pageRequired`, `componentVisible`, then the browser | the layout, the component visibility, or what the page did |
 
-- **A hand-off is cheap.** When a lower layer can't give a final answer (NEEDS BROWSER), it reads the UI API as the user, and opens the page only if that can't answer. A hand-off never counts as a pass.
-- **Every PASS still goes to the browser,** because access isn't the page.
-- **The checks run in CI** with no model. The Apex ones use a check-only validate, so no data or metadata stays in the org. A changed rule, field, layout, FlexiPage, permission set, class, LWC bundle or flow that no check covers is `UNCOVERED`, which fails the run.
+- **A hand-off is cheap.** When a lower layer can't give a final answer (NEEDS BROWSER), a UI API read as the user answers what it can, and the page the rest. A hand-off never counts as a pass.
+- **Every PASS still goes to the browser,** because access isn't the page. The one exception is a requirement about the user's own API call that names no page. It ends at a `[verified]` PASS (for a save, from a `record` check), or at a predicted one when the call can't be made.
+- **The checks run in CI** with no model. The Apex ones use a check-only validate, so no data or metadata stays in the org. A changed rule, field, record type, layout, FlexiPage, profile, permission set or group, muting set, restriction rule, class, LWC bundle or flow that no check covers is `UNCOVERED`, which fails the run. A check that covers a changed profile, restriction rule or, for `grants`, muting set answers from the org's copy, so it is an ERROR until the org holds the change: deploy, then run it again.
 
 Check kinds, restriction rules, muting, `--cascade` and `--matrix`: [Verify a metadata change](docs/reference.md#verify-a-metadata-change-with-no-browser). Measured releases: [Tested versions](docs/reference.md#tested-versions).
 
@@ -188,7 +188,7 @@ But a test proves the access it sets up. I measured where that stops on a 14-ite
 And two it can't see by design:
 
 - **Real records and real users.** A test sees no org data, so its persona has no shares. Rebuilt as a test user, a record shared by hand read as no access where the real user had it. `recordAccess` reads `UserRecordAccess` for a real user.
-- **A session-based permission set.** A test has no session, so it can't activate one (I tried one route). A `runAs` no on a set like that goes to the browser.
+- **A session-based permission set.** A test has no session, so it can't activate one (I tried one route). For a persona that names one, a `grants` no and every `record`, `apex` or `flow` answer go to the browser.
 
 On the same bench, `grants` under `runAs` got 9 of 9 of its items right. My permission-row reads had 1 wrong and 2 errors on those 9. Every `runAs` PASS now ends with what it didn't check, such as Apex class access and the page layer.
 

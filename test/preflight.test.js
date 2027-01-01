@@ -387,6 +387,8 @@ test('the runner asks verify for a component without a hidden case', { timeout: 
 test('recordAccess through verify\'s runner reads the named user, not the first user of the persona', { timeout: 30_000 }, async () => {
   const PEERS = [USERS[4], USERS[0]]; // ORDER BY Username: o'neil, then ok
   const asked = [];
+  let asleep = []; // the user's session-based sets
+  let reads = true;
   const api = { call: async (s, url) => {
     const q = decodeURIComponent(url.replace(/^\/query\?q=/, ''));
     asked.push(q);
@@ -394,11 +396,9 @@ test('recordAccess through verify\'s runner reads the named user, not the first 
     if (q === '/sobjects/Probe__c/describe') return { name: 'Probe__c', fields: [{ name: 'Id' }] };
     if (/^SELECT Id FROM Probe__c WHERE Id = /.test(q)) return { records: [{ Id: REC }] };
     if (/FROM User WHERE IsActive = true AND Profile\.Name/.test(q)) return { records: PEERS.map(({ Id }) => ({ Id })) };
-    // A read yes reads the user's session-based sets: none here.
-    if (/PermissionSet\.HasActivationRequired = true$/.test(q)) return { records: [] };
-    if (/FROM PermissionSetAssignment/.test(q)) return { records: PEERS.map((u) => ({ AssigneeId: u.Id, ...set('0PS000000000001AAA', 'App_Set') })) };
+    if (/FROM PermissionSetAssignment/.test(q)) return { records: [...PEERS.map((u) => ({ AssigneeId: u.Id, ...set('0PS000000000001AAA', 'App_Set') })), ...asleep] };
     if (/SELECT Username FROM User WHERE Id/.test(q)) return { records: [{ Username: PEERS.find((u) => q.includes(u.Id)).Username }] };
-    if (/FROM UserRecordAccess/.test(q)) return { records: [{ RecordId: REC, HasReadAccess: true }] };
+    if (/FROM UserRecordAccess/.test(q)) return { records: [{ RecordId: REC, HasReadAccess: reads }] };
     // A read yes reads the active restriction rules (Tooling): none here.
     if (/FROM RestrictionRule/.test(q)) return { records: [] };
     throw new Error(`unexpected ${q}`);
@@ -408,6 +408,16 @@ test('recordAccess through verify\'s runner reads the named user, not the first 
   const out = await preflight(o, { users: ['ok@x.org'], app: 'My_App', records: [REC] });
   assert.equal(out.users[0].items.find((i) => i.item === 'record').status, 'ok', JSON.stringify(out));
   assert.ok(asked.find((q) => /FROM UserRecordAccess/.test(q)).includes(`UserId = '${USERS[0].Id}'`), asked.join('\n'));
+  // A no is missing access, and unknown when a session-based set the user holds could open the record, though no persona names it.
+  const record = async () => (await preflight(o, { users: ['ok@x.org'], app: 'My_App', records: [REC] })).users[0].items.find((i) => i.item === 'record');
+  reads = false;
+  assert.equal((await record()).status, 'missing', 'control: no session-based set');
+  const night = set('0PS000000000002AAA', 'Night_Set');
+  asleep = [{ AssigneeId: USERS[0].Id, ...night, PermissionSet: { ...night.PermissionSet, Type: 'Session', HasActivationRequired: true } }];
+  const open = await record();
+  assert.equal(open.status, 'unknown', JSON.stringify(open));
+  assert.match(open.detail, /does not count the session-based Night_Set/);
+  [reads, asleep] = [true, []];
   // The named user past the page userFor reads: unknown, never another user's answer.
   PEERS.pop();
   const past = await preflight(o, { users: ['ok@x.org'], app: 'My_App', records: [REC] });

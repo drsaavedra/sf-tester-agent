@@ -2,11 +2,18 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { UNKNOWN, evaluate } = require('../src/rule');
+const rule = require('../src/rule');
+const criteria = require('../automation-scan/criteria');
+
+const { UNKNOWN, evaluate } = rule;
 
 const c = (leftValue, operator, rightValue) => ({ leftValue, operator, rightValue });
 const ctx = { record: { Level__c: 'High', Count__c: 5, Done__c: true, Note__c: null, Account: { Name: 'Acme' } }, user: { Department: 'Ops' }, customPermissions: { Can_See: true, Cannot: false }, standardPermissions: { ViewSetup: true }, formFactor: 'DESKTOP' };
 const run = (criteria, booleanFilter) => evaluate({ criteria, booleanFilter }, ctx);
+
+test('a visibility rule and an entry criterion share one three-valued and, one or and one UNKNOWN', () => {
+  for (const k of ['and', 'or', 'UNKNOWN']) assert.ok(rule[k] && rule[k] === criteria[k], k);
+});
 
 test('a record field, a user field, both permission kinds and the form factor are read', () => {
   assert.equal(run([c('{!Record.Level__c}', 'EQUAL', 'High')]), true);
@@ -99,4 +106,25 @@ test('a malformed token or a missing left value is UNKNOWN, not a literal or nul
   assert.equal(run([c(null, 'EQUAL', '')]), UNKNOWN);
   assert.equal(run([c('{!Record.Level__c}', 'EQUAL', 'High')]), true);
   assert.equal(run([c('{!Record.Note__c}', 'EQUAL', undefined)]), true, 'a blank right value is null');
+});
+
+test('a 15 and an 18 character Id of one record are equal, and two 15 character texts that differ only in case are UNKNOWN', () => {
+  const at = (left, op, right) => evaluate({ criteria: [c('{!Record.Ref__c}', op, right)] }, { record: { Ref__c: left } });
+  assert.equal(at('0015g00000AbCdE', 'EQUAL', '0015g00000AbCdEAAV'), true);
+  assert.equal(at('0015g00000AbCdEAAV', 'EQUAL', '0015g00000AbCdE'), true);
+  assert.equal(at('0015g00000AbCdE', 'NE', '0015g00000AbCdEAAV'), false);
+  assert.equal(at('0015g00000AbCde', 'EQUAL', '0015g00000AbCdEAAV'), false, 'another record');
+  assert.equal(at('0015g00000AbCdE', 'EQUAL', '0015g00000AbCdEAAA'), false, 'the last three characters are not of this Id');
+  assert.equal(at('0015g00000AbCdE', 'EQUAL', '0015g00000AbCdF'), false);
+  assert.equal(at('001e00000000000', 'EQUAL', '0001e0000000000'), false, 'both parse to one number, and are two records');
+  // Two records, or one text code in two cases.
+  for (const op of ['EQUAL', 'NE']) for (const [a, b] of [['0015g00000AbCdE', '0015g00000AbCde'], ['0015e0000000001', '0015E0000000001'], ['ABC123456789DEF', 'abc123456789def']]) assert.equal(at(a, op, b), UNKNOWN, `${a} ${op}`);
+});
+
+test('text that is not a pair of Ids keeps its own comparison', () => {
+  const at = (left, right) => evaluate({ criteria: [c('{!Record.Ref__c}', 'EQUAL', right)] }, { record: { Ref__c: left } });
+  assert.equal(at('Internationally', 'internationally'), UNKNOWN, '15 letters are a word');
+  assert.equal(at('123456789012345', '123456789012345.0'), UNKNOWN, 'one side only has the shape of an Id');
+  assert.equal(at('see 0015g00000AbCdE', 'see 0015g00000abcde'), UNKNOWN, 'a text that holds an Id');
+  assert.equal(at('0015g00000AbCdEAAV', '0015g00000abcdeaav'), UNKNOWN, 'case rules of 18 characters are not measured');
 });

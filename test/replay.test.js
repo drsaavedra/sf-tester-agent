@@ -409,12 +409,35 @@ test('the CLI prints a line per route and a count, and exits 0 all green, 1 on a
   const leftXml = fs.readFileSync(junitFile, 'utf8');
   assert.match(leftXml, /tests="4" failures="0" errors="3" skipped="0"/, 'each record left is an error case, as the exit code is red');
   assert.match(leftXml, /<testcase classname="sf-tester.replay" name="cleanup SfUiProbe__c SfUiProbe__c#\d+" time="0.000"><error message="nope"\/><\/testcase>/);
-  assert.equal((await run([])).code, 2);
   assert.equal((await run(['replay', '--org', 'x', '--only', '('])).code, 2);
   assert.equal((await run(['replay', '--org', 'x', '--catalogue', '/no/such/file.json'])).code, 2);
   const refused = await run(['replay', '--org', 'x', '--catalogue', fake(t).file]);
   assert.equal(refused.code, 2);
   assert.match(refused.out[2], /^BAD_ARGS: no value for childName: /);
+});
+
+test('the CLI prints the usage and exits 0 for --help or -h, and exits 2 for no arguments or an unknown command, which it names', async () => {
+  const { USAGE } = require('../src/verify');
+  const run = async (...args) => {
+    const out = { log: [], warn: [] };
+    const code = await cli.main(args, { log: (l) => out.log.push(l), warn: (l) => out.warn.push(l) });
+    return [code, out.log.join('\n'), out.warn.join('\n')];
+  };
+  const [, both] = await run('--help');
+  assert.match(both, /^usage: sf-tester replay --org .*\nusage: sf-tester verify --org .*$/);
+  for (const flag of ['--help', '-h']) {
+    assert.deepEqual(await run(flag), [0, both, ''], flag);
+    assert.deepEqual(await run('replay', flag), [0, both.split('\n')[0], ''], `replay ${flag}`);
+    assert.deepEqual(await run('verify', flag), [0, USAGE, ''], `verify ${flag}`);
+  }
+  assert.deepEqual(await run(), [2, '', `no command\n${both}`], 'a CI step whose command variable is empty is not green');
+  // Named also when its option is unknown, when an option leads, and when help is asked for with it.
+  for (const args of [['replya', '--org', 'x'], ['replya', '--no-such'], ['--org', 'x', 'replya'], ['replya', '--help'], ['--org', 'x', 'replya', '--help']]) {
+    assert.deepEqual(await run(...args), [2, '', `unknown command "replya"\n${both}`], args.join(' '));
+  }
+  assert.deepEqual(await run(''), [2, '', `unknown command ""\n${both}`], 'an empty variable in quotes is not a run with no arguments');
+  assert.deepEqual(await run('--org', 'x'), [2, '', `no command\n${both}`]);
+  assert.match((await run('replay', '--no-such'))[2], /^Unknown option '--no-such'.*\nusage: sf-tester replay [^\n]*$/, 'control: a known command keeps its own usage');
 });
 
 test('the CLI replay sends a verify step\'s relative path from the --catalogue folder, and an absolute one as it is', { timeout: 30_000 }, async (t) => {
@@ -456,9 +479,11 @@ test('the replay ceiling adds a validate\'s time only for a verify step whose ch
   const wait = (timeoutMs) => ({ tool: 'sf_wait', args: { text: 'x', ...(timeoutMs !== undefined && { timeoutMs }) } });
   assert.equal(replay.routeCeiling([wait(120_000), wait(120_000), wait(120_000), wait(), wait(0)]), UI + 390_000, 'every wait can run out in turn, one with no timeoutMs at its 30 s');
   assert.equal(replay.routeCeiling([{ tool: 'sf_wait', args: { text: 'x', timeoutMs: 10_000, stays: true } }]), UI + 16_000, 'a stays looks on for 3 s, 6 s on a slow page');
-  // recordAccess checks wait one after another: each adds its timeoutMs and one last read.
+  // recordAccess checks wait at the same time: the longest timeoutMs and the last read each count once.
   const RA = (timeoutMs) => ({ kind: 'recordAccess', ...(timeoutMs !== undefined && { timeoutMs }) });
-  assert.equal(replay.routeCeiling([v({ checks: [RA(120_000), RA(120_000), RA(), RA('soon')] })]), UI + 2 * (120_000 + 30_000), 'two waiting checks');
+  assert.equal(replay.routeCeiling([v({ checks: [RA(120_000), RA(120_000), RA(), RA('soon')] })]), UI + 120_000 + 30_000, 'two waiting checks');
+  assert.equal(replay.routeCeiling([v({ checks: [RA(60_000), RA(120_000), RA(1_000)] })]), UI + 120_000 + 30_000, 'the longest of three');
+  assert.equal(replay.routeCeiling([v({ checks: [RA(120_000)] }), v({ checks: [RA(120_000)] })]), UI + 2 * (120_000 + 30_000), 'control: two steps run in turn');
   fs.writeFileSync(path.join(dir, 'wait.json'), JSON.stringify({ checks: [RA(60_000), { kind: 'record' }] }));
   assert.equal(replay.routeCeiling([v({ checksFile: path.join(dir, 'wait.json') })]), UI + VAL + 60_000 + 30_000, 'a file\'s wait beside its validate');
 });
@@ -1207,7 +1232,8 @@ test('a red route restarts the session before the next route, in that route\'s a
 // A fake git for --since: the merge base, the diff's files, and the catalogue at the base (absent when then is not given).
 const fakeGit = (file, files, then) => (args) => {
   if (args[0] === 'merge-base') return 'abc1234def\n';
-  if (args[0] === 'diff') return assert.deepEqual(args.slice(1), ['-z', '--name-only', '--no-renames', 'origin/main...HEAD'], 'the merge-base diff, a rename as both paths') ?? `${files.join('\0')}\0`;
+  if (args[2] === 'diff') return args.at(-1) === 'HEAD' ? '' : assert.deepEqual(args, ['-C', path.dirname(file), 'diff', '-z', '--name-only', '--no-renames', '--relative', 'origin/main...HEAD'], 'the merge-base diff, a rename as both paths') ?? `${files.join('\0')}\0`;
+  if (args.join(' ').endsWith('ls-files -z --others --exclude-standard')) return ''; // test/since.test.js has the untracked files, on real git
   if (args[0] === 'rev-parse') return `${path.dirname(file)}\n`;
   // Every sfdx-project.json under the fake repo's top, as ls-files prints them.
   if (args[2] === 'ls-files') {
@@ -1243,6 +1269,8 @@ test('--since reads a changed tab file\'s label at the merge base, at HEAD and o
   const mine = 'force-app/main/default/tabs/X.tab-meta.xml';
   assert.deepEqual(cli.tabLabels([mine], 'abc', git('Old Label'), top, ['force-app']), { [mine]: ['Old Label', "Bob's Hub"] });
   assert.deepEqual(cli.tabLabels([mine], 'abc', () => assert.fail('no git call')), {});
+  // A label inside an XML comment is not the tab's label.
+  assert.deepEqual(cli.tabLabels([mine], 'abc', () => '<CustomTab><!-- <label>Old</label> --><label>New</label></CustomTab>', top, ['force-app']), { [mine]: ['New'] });
   // A Tabs/ folder in another case is a tab folder too, as select.js reads it.
   const upper = 'test/fixture/force-app/main/default/Tabs/Z.tab-meta.xml'; // not on disk
   assert.deepEqual(cli.tabLabels([upper], 'abc', git(null)), { [upper]: ["Bob's Hub"] });
@@ -1257,7 +1285,8 @@ test('--since selects the route that opens a changed tab by its old label', { ti
   const tab = 'test/fixture/force-app/main/default/tabs/X.tab-meta.xml';
   const git = (args) => {
     if (args[0] === 'merge-base') return 'abc1234def\n';
-    if (args[0] === 'diff') return `${tab}\0`;
+    if (args[2] === 'diff') return `${tab}\0`;
+    if (args[2] === 'ls-files') return '';
     if (args[0] === 'rev-parse') return `${path.dirname(file)}\n`;
     if (args[1] === `abc1234def:${tab}`) return '<CustomTab><label>Old Label</label></CustomTab>';
     if (args[1].endsWith(tab)) return '<CustomTab><label>New Label</label></CustomTab>';
