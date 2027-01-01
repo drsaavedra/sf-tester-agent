@@ -57,12 +57,16 @@ test('back with nowhere to go is an error; back inside a page waits for the page
   const r = await call('sf_go', { to: 'back' }); // the page it leaves shows for 2.5 s more
   assert.deepEqual([r.url, /Home again/.test(r.snapshot), r.warning], ['http://org.test/lightning/page/home', true, undefined], JSON.stringify(r));
   assert.equal((await call('sf_wait', { text: 'Record', gone: true })).neverSeen, true, 'only the page it left said it');
+  assert.equal((await call('sf_wait', { any: [{ text: 'Nowhere' }, { text: 'Record', gone: true }] })).neverSeen, true);
+  assert.equal((await call('sf_wait', { text: 'Home again' })).neverSeen, undefined);
   await call('sf_click', { role: 'heading', name: 'Home again' });
   assert.match((await call('sf_go', { to: 'reload' })).snapshot, /Go inside/, 'reload loads the page again');
   await call('sf_go', { to: 'chatter' });
   await call('sf_click', { name: 'Stay' });
   const same = await call('sf_go', { to: 'back' });
   assert.deepEqual([same.url, /still shows what it showed/.test(same.warning)], ['http://org.test/lightning/page/chatter', true], JSON.stringify(same));
+  const { checks } = await call('sf_end');
+  assert.deepEqual(checks.map((c) => [c.pass, c.neverSeen]), [[true, true], [true, true], [true, undefined]], 'each wait\'s check says it too');
 });
 
 test('back waits for the page it returns to, whatever the page it leaves does meanwhile', { timeout: 90_000 }, async (t) => {
@@ -157,7 +161,8 @@ test('sf_open_record opens a report in its frame, and another tool names it inst
   for (const [id, frame] of [['2', 'iframe[name="rep:1"]'], ['3', 'iframe[title="The \\"big\\" one"]'], ['4', 'iframe']]) {
     const named = await call('sf_open_record', { recordId: `00O00000000000${id}` });
     assert.equal(named.frame, frame, JSON.stringify(named));
-    assert.equal((await call('sf_wait', { text: 'Total Records 3', frame: named.frame, timeoutMs: 5_000 })).ok, true, frame);
+    const met = await call('sf_wait', { text: 'Total Records 3', frame: named.frame, timeoutMs: 5_000 });
+    assert.deepEqual([met.code, met.found], [undefined, 'Total Records 3'], `${frame}: ${JSON.stringify(met)}`);
   }
 });
 
@@ -216,9 +221,9 @@ test('a browser key counts as a change to the open form, as any key does', { tim
   assert.equal((await call('sf_save')).touched, true);
 });
 
-test('a route is checked for the limits of sf_go, the keys and a report id before its first step', { timeout: 30_000 }, async (t) => {
+test('a route is checked for the limits of sf_go, the keys, a report id and lwcNth before its first step', { timeout: 30_000 }, async (t) => {
   const call = await server(t);
-  for (const step of [{ tool: 'sf_go', args: { to: 'flow', name: '../x' } }, { tool: 'sf_go', args: { to: 'home', name: 'x' } }, { tool: 'sf_press', args: { key: 'Control+w' } }, { tool: 'sf_click', args: { recordId: '00O000000000001', name: 'x' } }]) {
+  for (const step of [{ tool: 'sf_go', args: { to: 'flow', name: '../x' } }, { tool: 'sf_go', args: { to: 'home', name: 'x' } }, { tool: 'sf_press', args: { key: 'Control+w' } }, { tool: 'sf_click', args: { recordId: '00O000000000001', name: 'x' } }, { tool: 'sf_click', args: { name: 'Edit', lwcNth: 2 } }]) {
     const r = await call('sf_run_route', { steps: [{ tool: 'sf_open_tab', args: { tab: 'First' } }, step] });
     assert.deepEqual([r.code, r.evidence?.step, r.evidence?.done], ['BAD_ARGS', 1, undefined], JSON.stringify(r));
   }

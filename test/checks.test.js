@@ -17,6 +17,10 @@ test('sf_assert_field records its oracle and both sides, on a pass and on a mism
   // A field the page does not show is a failed check, so a scenario ended PASS over it is FAIL.
   const gone = checks.map('sf_assert_field', args, null, fail('FIELD_NOT_SHOWN', { apiName: 'Rating', tabs: ['Related'], hidden: true }));
   assert.deepEqual([gone.pass, gone.actual], [false, { ui: null, notShown: true, hidden: true }]);
+  // The other field that the page shows under the label is kept beside the verdict, and never in the key.
+  const other = checks.map('sf_assert_field', args, null, fail('FIELD_NOT_SHOWN', { apiName: 'Rating', shows: 'Contact.Rating', hidden: false }));
+  assert.deepEqual([other.shows, other.target, other.actual], ['Contact.Rating', gone.target, { ui: null, notShown: true, hidden: false }]);
+  assert.equal(checks.latest([other, gone]).length, 1, 'one check with the fail that has no shows');
   assert.equal(checks.map('sf_assert_field', args, null, fail('LOCATOR_TIMEOUT', {})), null, 'control: another error is no check');
 });
 
@@ -43,8 +47,37 @@ test('sf_wait records matched, or null on a timeout; a gone wait carries its tex
   assert.deepEqual(checks.map('sf_wait', { text: 'Done' }, {}, fail('TEXT_COVERED', { covered })).actual.covered.map((c) => c.index), [1]);
   assert.equal(checks.map('sf_wait', { text: 'Done' }, {}, fail('BAD_ARGS')), null);
   assert.equal(checks.map('sf_wait', { text: 'Done' }, {}).actual, 'Done');
+  // actual is what the page says, not a copy of what was asked; expected, which keys the check, is as asked.
+  const met = checks.map('sf_wait', { text: 'Approved' }, { found: 'Not Approved' });
+  assert.deepEqual([met.expected, met.actual], ['Approved', 'Not Approved']);
+  assert.deepEqual(checks.map('sf_wait', { any }, { matched: { index: 0 }, found: 'All Done' }).actual, { index: 0, found: 'All Done' });
   assert.deepEqual(checks.map('sf_wait', { text: 'Busy', gone: true }, {}).actual, { text: 'Busy', gone: true });
+  // exact is part of what was asked, so a pass without it is another check and does not clear the exact one's fail.
+  const exact = checks.map('sf_wait', { text: 'Approved', exact: true }, {}, fail('TIMEOUT', {}));
+  assert.deepEqual([exact.expected, exact.actual, checks.latest([exact, met]).length], [{ text: 'Approved', exact: true }, null, 2]);
+  assert.deepEqual(checks.map('sf_wait', { text: 'Busy', gone: true, exact: true }, {}).actual, { text: 'Busy', gone: true, exact: true });
   assert.equal(checks.map('sf_wait', { any }, {}).actual, null);
+});
+
+// A pass that no poll saw, or whose cover went unread, says so on its record; the verdict does not read it yet.
+test('a wait\'s check keeps neverSeen and coverUnchecked, also inside any, and they change no verdict', () => {
+  const gone = { text: 'Busy', gone: true };
+  const any = [{ toast: 'Saved' }, gone, { text: 'Done' }];
+  for (const [flag, args, out] of [
+    ['neverSeen', gone, {}],
+    ['neverSeen', { any }, { matched: { index: 1, ...gone } }],
+    ['coverUnchecked', { text: 'Done' }, { found: 'Done' }],
+    ['coverUnchecked', { any }, { matched: { index: 2, text: 'Done' }, found: 'Done' }],
+  ]) {
+    const plain = checks.map('sf_wait', args, out);
+    const told = checks.map('sf_wait', args, { ...out, [flag]: true });
+    assert.ok(!(flag in plain), 'control: no flag in the result, none on the record');
+    assert.deepEqual(told, { ...plain, [flag]: true });
+    assert.equal(checks.weak('PASS', [told]), false, 'not weak');
+    const failed = { ...plain, actual: null, pass: false };
+    assert.deepEqual(checks.latest([failed, told]), [told], 'the same check, so its pass still replaces a fail');
+    assert.equal(checks.decide([failed, told], 'positive', 'PASS'), 'PASS');
+  }
 });
 
 test('a wait met only by an error toast, through a condition with no type, is weak', () => {
@@ -363,6 +396,49 @@ test('a wait re-aimed at another scope is one check, and a covered text stays fa
   assert.equal(ended({ A: 'positive' }, [covered({ inModal: true }), covered({})], 'A', 'PASS').verdict, 'FAIL');
 });
 
+test('the check of each tool that reads the page is one per viewport, and a re-aimed wait at one size is still one', { timeout: 30_000 }, async () => {
+  const [wide, narrow] = [{ width: 1470, height: 956 }, { width: 600, height: 956 }];
+  const run = async (tool, code, args, sizes) => {
+    const ledgers = new Map();
+    const led = checks.ledger(ledgers, 's1');
+    checks.begin(led, 'A');
+    for (const [i, viewport] of sizes.entries()) {
+      const call = checks.recorded(ledgers, () => 's1', tool, async () => { if (!i) throw fail(code, {}); return {}; }, () => () => ({ user: 'u', viewport }));
+      await (i ? call(args[1] ?? args[0]) : assert.rejects(call(args[0]), { code }));
+    }
+    return checks.finish(led, 'A', 'PASS').verdict;
+  };
+  const expect = { path: 'count', value: 1 };
+  for (const [tool, code, ...args] of [['sf_wait', 'TIMEOUT', { text: 'Saved', inModal: true }, { text: 'Saved' }], ['sf_measure', 'MEASURE_MISMATCH', { selector: 'h1', expect }], ['sf_on_top', 'MEASURE_MISMATCH', { text: 'x', expect }],
+    ['sf_assert_field', 'FIELD_NOT_SHOWN', { recordId: '001', field: 'Name', expected: 'x' }], ['sf_list', 'SORT_NOT_APPLIED', { action: 'sort', column: 'Name' }]]) {
+    assert.equal(await run(tool, code, args, [wide, narrow]), 'FAIL', `${tool} at another size`);
+    assert.equal(await run(tool, code, args, [wide, { ...wide }]), 'PASS', `${tool} at the same size`);
+  }
+});
+
+test('a wait on one copy of a component does not clear a fail on another; one re-aimed without lwcNth does', () => {
+  const wait = (aim, err) => checks.map('sf_wait', { text: 'Saved', recordId: '001', lwcApiName: 'card', ...aim }, {}, err);
+  const failed = Object.assign(new Error('x'), { code: 'TIMEOUT', evidence: {} });
+  const verdict = (from, to) => checks.decide([wait(from, failed), wait(to)], 'positive', 'PASS');
+  assert.equal(verdict({ lwcNth: 1 }, { lwcNth: 2 }), 'FAIL');
+  assert.equal(verdict({ lwcNth: 1 }, { lwcNth: 1 }), 'PASS', 'control: a retry on the same copy');
+  assert.equal(verdict({}, { lwcApiName: 'panel' }), 'PASS', 'control: re-aimed at another component');
+  assert.equal(verdict({}, { lwcNth: 2 }), 'PASS', 're-aimed with the number that AMBIGUOUS asks for');
+  assert.equal(verdict({ lwcNth: 1 }, {}), 'FAIL', 'nobody says which copy passed');
+  assert.equal(checks.decide([wait({ lwcNth: 2 }), wait({}, failed)], 'positive', 'PASS'), 'FAIL', 'the fail came last');
+  assert.equal(checks.decide([wait({}, failed), wait({ lwcNth: 2 }, failed), wait({ lwcNth: 1 })], 'positive', 'PASS'), 'FAIL', 'the number that failed stays');
+  assert.equal(checks.latest([wait({}, failed), wait({ lwcNth: 2 }, failed)]).length, 2, 'a fail clears nothing');
+});
+
+test('a check has the user from before its call and the page size from after it', { timeout: 30_000 }, async () => {
+  const ledgers = new Map();
+  const led = checks.ledger(ledgers, 's1');
+  const s = { user: 'before', width: 1 };
+  const ranAs = () => { const { user } = s; return () => ({ user, viewport: { width: s.width } }); };
+  await checks.recorded(ledgers, () => 's1', 'sf_wait', async () => { Object.assign(s, { user: 'after', width: 2 }); return {}; }, ranAs)({ text: 'a' });
+  assert.deepEqual([led.checks[0].user, led.checks[0].viewport], ['before', { width: 2 }]);
+});
+
 test('expectReading passes within the tolerance and throws MEASURE_MISMATCH outside it, for a number, a boolean and a missing path', () => {
   const out = { onTop: true, elements: [{ rect: { y: -94 } }] };
   assert.equal(checks.expectReading(out, { path: 'elements.0.rect.y', value: -90, tolerance: 4 }), out);
@@ -435,6 +511,15 @@ test('a pass on one FlexiPage does not replace a fail on another that shares the
   led.checks.push(checks.map('sf_on_top', args('Page_A'), null, fail('MEASURE_MISMATCH', { actual: false })));
   led.checks.push(checks.map('sf_on_top', args('Page_B'), { onTop: true }));
   assert.equal(checks.finish(led, 'Two pages', 'PASS').verdict, 'FAIL');
+});
+
+test('a pass on one copy of a component does not replace a fail on another', () => {
+  const led = checks.ledger(new Map(), 'a');
+  checks.begin(led, 'Two copies');
+  const args = (lwcNth) => ({ recordId: '001', lwcApiName: 'card', lwcNth, expect: { path: 'onTop', value: true } });
+  led.checks.push(checks.map('sf_on_top', args(1), null, fail('MEASURE_MISMATCH', { actual: false })));
+  led.checks.push(checks.map('sf_on_top', args(2), { onTop: true }));
+  assert.equal(checks.finish(led, 'Two copies', 'PASS').verdict, 'FAIL');
 });
 
 test('tolerance is for px: a visible share and a null compare exactly, and the message says so', () => {

@@ -144,7 +144,17 @@ function decide(checks, kind, result) {
   return latest(checks).some((c) => c.pass === false) ? 'FAIL' : result;
 }
 // The last record of each check, so a retry that passed replaces its earlier fail; the verdict and explain both read it.
-const latest = (checks) => [...new Map(checks.map((c) => [JSON.stringify([c.tool, c.oracle, c.target, c.expected]), c])).values()];
+// A pass as another user, or of the page at another size, is another check and replaces nothing (2026-12-24).
+// A pass with a target also replaces the same check with none: only a wait has that, re-aimed with lwcNth.
+const latest = (checks) => {
+  const last = new Map();
+  const key = (c, target) => JSON.stringify([c.tool, c.oracle, target, c.expected, c.user, c.viewport]);
+  for (const c of checks) {
+    if (c.pass) last.delete(key(c));
+    last.set(key(c, c.target), c);
+  }
+  return [...last.values()];
+};
 // What sf_end hands back before the ledger goes: the records since the last scenario start or end, one still open, and
 // the run's improvements, and the failed access checks no ended scenario had. Nothing at all when none has anything.
 function drain(led) {
@@ -159,15 +169,17 @@ function drain(led) {
 
 // Wraps a handler so its check lands on the session's ledger once, after the call settles. A call the client cancelled,
 // or one that outlived its scenario (an end or a rerun), records nothing; it writes to the ledger it started on, so an sf_end's stays gone.
-const recorded = (ledgers, idOf, tool, handler) => async (args, extra = {}) => {
+const recorded = (ledgers, idOf, tool, handler, ranAs) => async (args, extra = {}) => {
   const id = idOf();
   const led = ledgers.get(id);
   const list = led?.checks;
   const readings = led?.readings; // a scenario start or a new page replaces it: a look still running then belongs to neither
+  const ran = ranAs?.(args); // the user is read now, the page size after the call
   let out, err;
   try { out = await handler(args, extra); } catch (e) { err = e; }
   const rec = led && !extra.signal?.aborted && led.checks === list && map(tool, args, out, err);
   if (rec) {
+    Object.assign(rec, ran?.());
     if (rec.weak) led.copies.add(args); // names the call to its captured step
     // A px number or a style string equal to an earlier reading of the same aim was copied from it. Only those are flagged:
     // any other value (a true, a null, a count, a share, a tag) is a shape a requirement states.
@@ -200,7 +212,7 @@ function expectReading(out, { path, value, tolerance = 0 }) {
   return out;
 }
 
-const AIM = ['selector', 'name', 'role', 'text', 'row', 'column', 'nth', 'recordId', 'lwcApiName', 'inModal', 'frame', 'flexiPageApiName'];
+const AIM = ['selector', 'name', 'role', 'text', 'row', 'column', 'nth', 'recordId', 'lwcApiName', 'lwcNth', 'inModal', 'frame', 'flexiPageApiName'];
 const pick = (args, keys) => Object.fromEntries(keys.filter((k) => args[k] !== undefined).map((k) => [k, args[k]]));
 // The record a call makes, or null: a tool that does not check, or an error that is not a check outcome.
 function map(tool, args, out, err) {
@@ -214,8 +226,8 @@ function map(tool, args, out, err) {
     // A field the page does not show fails as ui null, with hidden saying whether a copy is in the page (2026-11-11).
     const actual = code === 'FIELD_NOT_SHOWN' ? { ui: null, notShown: true, hidden: !!got.hidden }
       : Object.fromEntries(['api', 'apiDisplay', 'ui'].filter((k) => k in got).map((k) => [k, got[k]]));
-    // The object and assert's api verdict ride outside the key, for explain: a pass has none to give.
-    return make(args.via || 'both', args.expected, actual, pick(args, ['recordId', 'field']), got.object && { object: got.object, ...('apiOk' in got && { apiOk: got.apiOk }) });
+    // Outside the key: the object and assert's api verdict for explain, the other field shown for the reader. A pass has none to give.
+    return make(args.via || 'both', args.expected, actual, pick(args, ['recordId', 'field']), pick(got, ['object', 'apiOk', 'shows']));
   }
   if (tool === 'sf_api') {
     // Nothing at the path is actual null with missing true, a flag no value the API returns can imitate.
@@ -228,14 +240,14 @@ function map(tool, args, out, err) {
     return make('layout', value, pass ? at(out, path) ?? null : got.actual ?? null, { ...pick(args, AIM), path, ...(tolerance && { tolerance }) });
   }
   if (tool === 'sf_wait') {
-    const cond = args.gone ? { text: args.text, gone: true } : args.text;
-    const actual = pass ? (args.any ? got.matched ?? null : cond) : code === 'TEXT_COVERED' ? { covered: got.covered } : null; // covered: the text was there, under a layer
-    // ponytail: the same text in two components can let a pass in one hide a fail in the other; key by the resolved scope if that matters.
-    // A wait aimed at the wrong place and then re-aimed is one check, so it is keyed by its condition alone.
+    const cond = args.gone || args.exact ? { text: args.text, ...(args.gone && { gone: true }), ...(args.exact && { exact: true }) } : args.text;
+    const actual = pass ? (args.any ? (got.matched ? { ...got.matched, ...pick(got, ['found']) } : null) : got.found ?? cond) : code === 'TEXT_COVERED' ? { covered: got.covered } : null; // covered: the text was there, under a layer
     // An error toast that a condition with no type met does not show that the wait meant the error.
     const met = pass && args.any && got.matched;
     const untyped = met && met.toast != null && met.type === 'error' && !args.any[met.index]?.type;
-    return make('rendered', args.any || cond, actual, undefined, untyped && { weak: true, reason: 'met by an error toast, and the condition names no type' });
+    // A re-aimed wait is one check, so of its aim only lwcNth is in the key; what it could not see rides outside it.
+    // ponytail: the same text in two components can let a pass in one hide a fail in the other; key by the resolved scope if that matters.
+    return make('rendered', args.any || cond, actual, args.lwcNth && { lwcNth: args.lwcNth }, { ...pick(got, ['neverSeen', 'coverUnchecked']), ...(untyped && { weak: true, reason: 'met by an error toast, and the condition names no type' }) });
   }
   if (tool === 'sf_list') {
     // The action and its aim are the target; the result, or the evidence of the signal that never came, is actual.

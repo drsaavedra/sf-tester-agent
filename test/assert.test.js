@@ -42,6 +42,156 @@ test('assert, no org: a field the page does not show is FIELD_NOT_SHOWN, and one
   await assert.rejects(lib.assert.fieldValue({ page }, '001x', 'Rating', 'Warm', { via: 'ui' }), (e) => e.code === 'FIELD_NOT_SHOWN' && e.evidence.tabs.join() === 'Details');
 });
 
+// No org: innerText reads a value with nothing drawn, where a user sees a blank or no field at all.
+test('assert, no org: a value with nothing drawn is FIELD_NOT_SHOWN, and a blank or assistive one still reads', { timeout: 90_000 }, async (t) => {
+  const page = await localPage(t);
+  const nav = require('../src/nav');
+  const discover = require('../src/discover');
+  t.mock.method(nav, 'openRecord', async () => {});
+  t.mock.method(discover, 'formModel', async () => ({ objectApiName: 'Account', fields: [{ apiName: 'Rating', label: 'Rating', dataType: 'Picklist' }] }));
+  const read = async (value, { around = '', style = '' } = {}) => {
+    await page.setContent(`<div style="${around}"><${A.layoutItem} field-label="Rating" style="display:block"><div>Rating</div><div style="${style}">${value}</div></${A.layoutItem}></div>`);
+    return lib.assert.fieldValue({ page }, '001x', 'Rating', value.replace(/<[^>]*>/g, ''), { via: 'ui' }).then((r) => r.ui, (e) => [e.code, e.evidence?.hidden]);
+  };
+  const none = ['FIELD_NOT_SHOWN', true];
+  assert.deepEqual(await read('Warm', { style: 'font-size:0' }), none, 'the value alone');
+  assert.deepEqual(await read('<a href="#">Warm</a>', { style: 'position:absolute;left:-9999px' }), none, 'off the page');
+  assert.deepEqual(await read('warm deal', { style: 'text-transform:uppercase;font-size:0' }), none, 'read in upper case');
+  assert.deepEqual(await read('Warm', { around: 'height:0;overflow:hidden' }), none, 'in a collapsed box');
+  assert.deepEqual(await read('', { around: 'position:absolute;left:-9999px' }), none, 'a blank field off the page');
+  assert.equal(await read('Warm'), 'Warm', 'control');
+  assert.equal(await read('warm deal', { style: 'text-transform:uppercase' }).then(String), 'FIELD_VALUE_MISMATCH,', 'control: the page text is upper case, and drawn');
+  assert.equal(await read(''), '', 'control: a blank field');
+  assert.equal(await read('Warm', { around: 'margin-top:4000px' }), 'Warm', 'control: below the fold');
+  assert.equal(await read('Warm', { style: 'position:absolute;width:1px;height:1px;overflow:hidden' }), 'Warm', 'control: an assistive value');
+  assert.equal(await read('Warm', { style: 'opacity:0' }), 'Warm', 'control: opacity is not read');
+});
+
+// No org: the label, the help text and the Edit button share the value's item, and none of them says whether the value shows.
+test('assert, no org: whether a value shows is read from its own text, not from the rest of its item', { timeout: 90_000 }, async (t) => {
+  const page = await localPage(t);
+  t.mock.method(require('../src/nav'), 'openRecord', async () => {});
+  t.mock.method(require('../src/discover'), 'formModel', async () => ({ objectApiName: 'Account', fields: [{ apiName: 'Status', label: 'Active Status', dataType: 'Picklist' }] }));
+  const shut = 'height:0;overflow:hidden';
+  const read = async (value, { style = '', around = '', rest = '', want = value, inside, before } = {}) => {
+    await page.setContent(`<div style="${around}"><${A.layoutItem} field-label="Active Status" style="display:block"><div>Active Status</div>
+      <div style="${style}"><span>${value}</span></div><button>Edit Active Status</button>${rest}</${A.layoutItem}></div>`);
+    if (inside) await page.evaluate((html) => { document.querySelector('x-b').attachShadow({ mode: 'open' }).innerHTML = html; }, inside);
+    if (before) await page.evaluate(before);
+    return lib.assert.fieldValue({ page }, '001x', 'Status', want, { via: 'ui' }).then((r) => r.ui, (e) => [e.code, e.evidence?.ui ?? e.evidence?.hidden]);
+  };
+  const [none, below] = [['FIELD_NOT_SHOWN', true], 'margin:3000px 0'];
+  const help = `<${A.helptext}><div style="${shut}">Active or not</div></${A.helptext}>`;
+  assert.equal(await read('Closed', { around: below, rest: help }), 'Closed', 'below the fold, beside a help text in a collapsed box');
+  assert.equal(await read('', { around: below, rest: help }), '', 'a blank one there');
+  for (const hide of ['font-size:0', 'position:absolute;left:-9999px']) assert.equal(await read('', { rest: `<${A.helptext}><div style="${hide}">Active or not</div></${A.helptext}>` }), '', `a blank one beside a help text with ${hide}`);
+  assert.equal(await read('Open<br>Closed', { around: below, style: 'height:20px;line-height:20px;overflow:hidden', want: 'Open\nClosed' }), 'Open\nClosed', 'below the fold, its second line cut off');
+  assert.deepEqual(await read('Active', { style: 'font-size:0' }), none, 'the label holds the word');
+  assert.deepEqual(await read('Closed', { style: shut }), none, 'the label is drawn, the value is in a collapsed box');
+  assert.deepEqual(await read('Closed', { style: shut, around: below }), none, 'and below the fold');
+  assert.equal(await read('Active'), 'Active', 'control');
+  for (const value of ['active status', 'ActiveStatus', 'undefined']) assert.equal(await read(value), value, 'a value close to the label');
+  assert.equal(await read('Active', { rest: help }), 'Active', 'control: with a help text that holds the word');
+  // A value split over boxes of its own, or in the slot of a component, has no one element that holds it.
+  for (const css of ['display:inline-block', 'margin-right:9px']) {
+    const split = `<span style="${css}">USD</span><span style="${css}">100</span>`;
+    for (const hide of ['font-size:0', 'position:absolute;left:-9999px', shut]) assert.deepEqual(await read(split, { style: hide }), none, `${css}, ${hide}`);
+    assert.deepEqual(await read(split.replace('style="', 'style="font-size:0;')), none, `${css}, the first part alone`);
+    assert.equal(await read(split, { want: 'USD100' }), 'USD100', `control: ${css}`);
+  }
+  // A hidden part that touches the drawn one is part of the value too; a hidden label, help text or button is not.
+  const zero = (text) => `<i style="font-size:0">${text}</i>`;
+  for (const html of [`Warm${zero('er')}`, `${zero('Un')}Warm`, `Wa${zero('rme')}r`, `USD${zero('100')}`, `USD ${zero('100')}`]) assert.deepEqual(await read(html), none, `a part with no box, ${html}`);
+  for (const text of ['Active Status', 'Edit Active Status', 'Active or not']) {
+    assert.equal(await read('Warm', { rest: `${help}${zero(text)}` }), 'Warm', `beside a hidden "${text}"`);
+    assert.deepEqual(await read(`Warm${zero(text)}`, { rest: help, want: 'Warm' }), ['FIELD_VALUE_MISMATCH', `Warm${text}`], `against a hidden "${text}"`);
+  }
+  assert.equal(await read('Warm<i>\u200b</i>', { want: 'Warm\u200b' }), 'Warm\u200b', 'a character with no width');
+  const slotted = (style) => read(`<x-b style="${style}">Warm</x-b>`, { inside: '<div><slot></slot></div>', want: 'Warm' });
+  assert.deepEqual(await slotted('font-size:0'), none, 'in a slot');
+  assert.equal(await slotted(''), 'Warm', 'control: in a slot');
+  assert.deepEqual(await read('<b aria-hidden="true" style="font-size:0">Warm</b>'), none, 'hidden from assistive tech too');
+  // Each part of a value counts, but the end of a box that has a size can cut the rest of it.
+  for (const hide of [shut, 'display:inline-block;width:0;height:9px;overflow:hidden', 'font-size:0']) {
+    for (const html of [`<div style="${hide}">Not</div>Approved`, `Approved<div style="${hide}">once</div>`]) assert.deepEqual(await read(html), none, `one word of it, ${html}`);
+  }
+  assert.deepEqual(await read('Not<br>Approved', { style: 'height:20px;line-height:20px;overflow:hidden;position:relative', before: () => { const [e] = document.querySelectorAll('br'); e.parentNode.style.cssText = 'position:absolute;top:-20px'; } }), none, 'its first line cut off');
+  assert.equal(await read('<b>Long name</b> <b>of it</b>', { style: 'width:70px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis', want: 'Long name of it' }), 'Long name of it', 'its end cut off at the side');
+  assert.equal(await read('<b>USD</b><b style="margin-left:9px">100</b>', { style: 'width:40px;overflow:hidden;white-space:nowrap', want: 'USD100' }), 'USD100', 'its second box cut off at the side');
+  assert.equal(await read('Many words. '.repeat(3_000).trim()).then((v) => v.length), 35_999, 'a long text');
+  assert.equal(await read('<details><summary>More</summary>Closed</details>', { want: 'More' }), 'More', 'what a closed details shows');
+  assert.equal(await page.evaluate(() => scrollY), 0, 'the page is left where it was');
+});
+
+// Synthetic shadow hides a component's elements from a query in the page's own world, so an index means another element there.
+test('assert, no org: a field is found and judged alike when the page hides elements from its own queries', { timeout: 60_000 }, async (t) => {
+  const page = await localPage(t);
+  t.mock.method(require('../src/nav'), 'openRecord', async () => {});
+  t.mock.method(require('../src/discover'), 'formModel', async () => ({ objectApiName: 'Account', fields: [{ apiName: 'Rating', label: 'Rating', dataType: 'Picklist' }] }));
+  const item = (object, value, style = '') => `<${A.layoutItem} field-label="Rating" data-target-selection-name="sfdc:RecordField.${object}.Rating" style="display:block"><div><i data-own>Rating</i><i data-own></i></div><div><b style="${style}">${value}</b></div><button>Edit Rating</button></${A.layoutItem}>`;
+  const read = async (html) => {
+    await page.setContent(html);
+    await page.evaluate(() => { for (const { prototype: p } of [Document, Element]) { const all = p.querySelectorAll; p.querySelectorAll = function (q) { return [...all.call(this, q)].filter((e) => !e.closest('[data-own]')); }; } });
+    return lib.assert.fieldValue({ page }, '001x', 'Rating', 'x', { via: 'ui' }).catch((e) => e.evidence?.ui ?? e.code);
+  };
+  assert.equal(await read(item('Account', 'Warm', 'font-size:0')), 'FIELD_NOT_SHOWN');
+  assert.equal(await read(item('Account', 'Warm')), 'Warm', 'control');
+  assert.equal(await read(`<section data-own>${item('Contact', 'Cold')}</section>${item('Account', 'Warm')}`), 'Warm', 'the panel of another record comes first');
+  assert.equal(await read(`<section data-own>${item('Contact', 'Cold')}</section>${item('Lead', 'Warm')}${item('Case', 'Hot')}`), 'AMBIGUOUS');
+  await assert.rejects(lib.assert.fieldValue({ page }, '001x', 'Rating', 'x', { via: 'ui' }), (e) => {
+    assert.deepEqual([e.evidence.count, e.evidence.copies.map((c) => c.text.match(/Cold|Warm|Hot/)[0])], [3, ['Cold', 'Warm', 'Hot']]);
+    return true;
+  });
+});
+
+// No org: a panel of another record can show a field with the same label, and the first one on the page was read.
+test('assert, no org: a label that more than one item shows is AMBIGUOUS, unless one is named as the field', { timeout: 90_000 }, async (t) => {
+  const page = await localPage(t);
+  t.mock.method(require('../src/nav'), 'openRecord', async () => {});
+  t.mock.method(require('../src/discover'), 'formModel', async () => ({ objectApiName: 'Account', fields: [{ apiName: 'Rating', label: 'Rating', dataType: 'Picklist' }] }));
+  const item = (value, inner = '') => `<${A.layoutItem} field-label="Rating" style="display:block"><div ${inner}><div>Rating</div><div>${value}</div></div></${A.layoutItem}>`;
+  const name = (object) => `data-target-selection-name="sfdc:RecordField.${object}.Rating"`;
+  const own = (value) => `<div ${name('Account')}><div>Rating</div><div>${value}</div></div>`;
+  const check = () => lib.assert.fieldValue({ page }, '001x', 'Rating', 'Warm', { via: 'ui' });
+  const read = async (html) => { await page.setContent(html); return check().then((r) => r.ui, (e) => [e.code, e.evidence?.ui ?? e.evidence?.count]); };
+
+  await page.setContent(`<c-panel>${item('Warm')}</c-panel>${item('Cold')}`);
+  await assert.rejects(check(), (e) => {
+    assert.deepEqual([e.code, e.evidence.count, e.evidence.copies.map((c) => c.text)], ['AMBIGUOUS', 2, ['Rating Warm', 'Rating Cold']], String(e));
+    assert.match(e.message, /2 fields labelled Rating show on the page, and none is named as Account\.Rating/);
+    return true;
+  });
+  assert.deepEqual(await read(item('Warm', name('Account')) + item('Cold', name('Account'))), ['AMBIGUOUS', 2], 'two named as the field');
+  const twice = item('Warm', name('Account'));
+  assert.equal(await read(twice + own('Warm')), 'Warm', 'the field twice, with one value');
+  assert.equal(await read(`<div style="height:0;overflow:hidden">${twice}</div>${own('Warm')}`), 'Warm', 'and one copy in a collapsed box');
+  assert.deepEqual(await read(`<div style="height:0;overflow:hidden">${twice}${own('Warm')}</div>`), ['FIELD_NOT_SHOWN', undefined], 'and both');
+  assert.deepEqual(await read(item('Warm') + own('Cold')), ['FIELD_VALUE_MISMATCH', 'Cold'], 'the one named as the field is read, not the first');
+  assert.equal(await read(item('Cold', name('Contact')) + item('Warm', name('Account'))), 'Warm', 'the name is inside the layout item');
+  assert.equal(await read(item('Warm', name('Account'))), 'Warm', 'control: an item that holds its own name is one field');
+  assert.equal(await read(item('Warm') + `<div style="display:none">${item('Cold')}</div>`), 'Warm', 'control: a hidden copy is not counted');
+
+  // The one item that shows can be named as another field: its value is no answer. One with no name is read.
+  assert.deepEqual(await read(item('Warm', name('Contact'))), ['FIELD_NOT_SHOWN', undefined], 'the field of another record, alone');
+  await assert.rejects(check(), (e) => e.evidence.shows === 'Contact.Rating' && e.evidence.hidden === false && /the one field with this label on the page is Contact\.Rating/.test(e.message));
+  await page.setContent(`<div ${name('Contact')}>${item('Warm')}</div><div style="display:none">${own('Warm')}</div>`);
+  await assert.rejects(check(), (e) => e.code === 'FIELD_NOT_SHOWN' && e.evidence.shows === 'Contact.Rating' && e.evidence.hidden === true, 'its name is round the item, and the field is on a closed tab');
+  await page.setContent(`${item('Warm', name('Contact'))}<main></main>`);
+  await page.evaluate((html) => setTimeout(() => { document.querySelector('main').innerHTML = html; }, 1_500), own('Warm'));
+  assert.equal((await check()).ui, 'Warm', 'control: its own item paints before the second look');
+
+  // The field's own item can paint after the panel's, and a redraw can show two for a moment.
+  await page.setContent(`${item('Cold')}<main></main>`);
+  await page.evaluate((html) => setTimeout(() => { document.querySelector('main').innerHTML = html; }, 500), own('Warm'));
+  assert.equal((await check()).ui, 'Warm', 'its own item paints late');
+  await page.setContent(`<main>${item('Cold')}</main>${item('Warm')}`);
+  await page.evaluate(() => setTimeout(() => document.querySelector('main').remove(), 1_500));
+  assert.equal((await check()).ui, 'Warm', 'a copy that a redraw takes away');
+  await page.setContent(`<main>${item('Cold')}${item('Warm')}</main>`);
+  await page.evaluate(() => setTimeout(() => document.querySelector('main').remove(), 1_500));
+  await assert.rejects(check(), { code: 'FIELD_NOT_SHOWN' }, 'both gone at the second look');
+});
+
 // No org: on a page with no Details tab, a field that renders at 4 s is still read, not FIELD_NOT_SHOWN at 3 s.
 test('assert, no org: a slow field on a page with no Details tab is read', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
@@ -351,6 +501,9 @@ test('assert, no org: CreatedDate in the Created By item is read as the date, no
     // Control: another instant is still red.
     await assert.rejects(lib.assert.fieldValue({ page }, 'a0x', 'CreatedDate', '2026-11-25T13:07:00.000Z', { via }), { code: 'FIELD_VALUE_MISMATCH' });
   }
+  // The page can name the shared item as its other field; it is still where the date shows.
+  await page.locator(A.layoutItem).evaluate((el) => el.setAttribute('data-target-selection-name', 'sfdc:RecordField.Account.CreatedById'));
+  assert.equal((await lib.assert.fieldValue({ page }, 'a0x', 'CreatedDate', ISO, { via: 'ui' })).ui, '11/25/2026, 8:07 PM');
 });
 
 test('assert, no org: a field off the layout is read from the Dynamic Forms page by its object-info label', { timeout: 30_000 }, async (t) => {

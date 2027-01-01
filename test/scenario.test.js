@@ -113,6 +113,80 @@ test('a plan\'s kind reaches end: a positive scenario with a failed check is FAI
   }
 });
 
+test('a plan cannot change the kind of the open scenario, and a refused one applies nothing', { timeout: 30_000 }, async (t) => {
+  const client = new Client({ name: 'sf-ui-scenario-kind', version: '0' });
+  await connectClient(t, client, new StdioClientTransport({ command: process.execPath, args: ['-r', path.join(__dirname, 'stub-server.js'), path.join(__dirname, '..', 'src', 'server.js')] }));
+  const call = async (name, args) => {
+    const r = await client.callTool({ name, arguments: args });
+    return { isError: r.isError, body: JSON.parse(r.content[0].text) };
+  };
+  const mark = (args) => call('sf_scenario', args);
+  const failCheck = () => call('sf_api', { path: '/string', expect: { path: 'result', equals: 'other' } });
+  await call('sf_start', { org: 'stub' });
+  await mark({ plan: [{ title: 'P', kind: 'positive' }, { title: 'N', kind: 'negative' }] });
+
+  // U is in no plan, so it is judged as positive: a late plan cannot make it negative either.
+  for (const [title, kind, other] of [['P', 'positive', 'negative'], ['N', 'negative', 'positive'], ['U', 'positive', 'negative']]) {
+    await mark({ start: title });
+    await failCheck();
+    const plan = [{ title: `Beside ${title}`, kind: 'negative' }, { title, kind: other }];
+    for (const more of [{}, { start: title }, { end: title, result: 'PASS' }]) {
+      const r = await mark({ plan, ...more });
+      assert.deepEqual([r.isError, r.body.code], [true, 'BAD_ARGS'], `${title} ${JSON.stringify(more)}: ${JSON.stringify(r.body)}`);
+      assert.match(r.body.message, new RegExp(`"${title}" is open as ${kind}`));
+    }
+    // The kind it already has is no change.
+    if (title !== 'U') assert.equal((await mark({ plan: [{ title, kind }] })).isError, undefined, title);
+    const { body } = await mark({ end: title, result: 'PASS' });
+    assert.deepEqual([body.verdict, body.checks.length], [kind === 'negative' ? 'PASS' : 'FAIL', 1], JSON.stringify(body));
+    await mark({ start: `Beside ${title}` });
+    assert.equal((await mark({ end: `Beside ${title}`, result: 'FAIL', reason: 'probe' })).body.unplanned, true, 'the refused plan stored no other scenario');
+  }
+
+  // A plan that comes late with the kind it is judged by is taken, and once ended a title can be planned as the other kind.
+  await mark({ start: 'Late' });
+  assert.equal((await mark({ plan: [{ title: 'Late', kind: 'positive' }] })).isError, undefined);
+  assert.equal('unplanned' in (await mark({ end: 'Late', result: 'FAIL', reason: 'probe' })).body, false);
+  assert.equal((await mark({ plan: [{ title: 'P', kind: 'negative' }], start: 'P' })).isError, undefined);
+  await failCheck();
+  assert.equal((await mark({ end: 'P', result: 'PASS' })).body.verdict, 'PASS');
+});
+
+// A pass replaces a fail only when the same user looked, and at the same page size when the check read the page.
+test('a pass as another user or at another viewport does not hide a failed check, and a retry as the same does', { timeout: 60_000 }, async (t) => {
+  const client = new Client({ name: 'sf-ui-scenario-ran-as', version: '0' });
+  await connectClient(t, client, new StdioClientTransport({ command: process.execPath, args: ['-r', path.join(__dirname, 'stub-server.js'), path.join(__dirname, '..', 'src', 'server.js')] }));
+  const call = async (name, args) => JSON.parse((await client.callTool({ name, arguments: args })).content[0].text);
+  const as = (user) => () => call('sf_login_as', { user });
+  const at = (width) => () => call('sf_viewport', { width, height: 900 });
+  // /polls counts its reads up and /polled reads the count, so the same check fails, then passes.
+  await call('sf_start', { org: 'stub' });
+  let n = 0;
+  const polled = (more) => async (pass) => { if (pass) { await call('sf_api', { path: '/polls' }); n += 1; } return call('sf_api', { path: '/polled', expect: { path: 'polls', equals: pass ? n : n + 1 }, ...more }); };
+  const verdict = async (title, check, between, first = async () => {}) => {
+    await first();
+    await call('sf_scenario', { plan: [{ title, kind: 'positive' }], start: title });
+    assert.equal((await check(false)).code, 'VALUE_MISMATCH', `control: ${title} fails first`);
+    await between();
+    assert.equal((await check(true)).code, undefined, `control: ${title} then passes`);
+    return call('sf_scenario', { end: title, result: 'PASS' });
+  };
+  const same = async () => {};
+  // The alias owner, before any login: one check that reads the page and one that does not.
+  await call('sf_scenario', { plan: [{ title: 'owner', kind: 'positive' }], start: 'owner' });
+  for (const via of ['both', 'api']) await call('sf_assert_field', { recordId: '001STUB0000000A', field: 'Name', expected: 'x', via });
+  const owner = await call('sf_scenario', { end: 'owner', result: 'PASS' });
+  assert.deepEqual(owner.checks.map((c) => [/^005stub/.test(c.user), c.viewport]), [[true, { width: 1470, height: 956 }], [true, undefined]], JSON.stringify(owner));
+  const other = await verdict('another user', polled(), as('005bbbbbbbbbbbbBBB'), as('005aaaaaaaaaaaaAAA'));
+  assert.deepEqual([other.verdict, other.checks.map((c) => c.user)], ['FAIL', ['005aaaaaaaaaaaa', '005bbbbbbbbbbbb']], JSON.stringify(other));
+  assert.equal((await verdict('the same user', polled(), same)).verdict, 'PASS');
+  assert.equal((await verdict('the same user, its id in 15 characters', polled(), as('005bbbbbbbbbbbb'))).verdict, 'PASS');
+  const admin = await verdict('an admin read', polled({ as: 'admin' }), as('005aaaaaaaaaaaaAAA'));
+  assert.deepEqual([admin.verdict, admin.checks.map((c) => /^005stub/.test(c.user))], ['PASS', [true, true]], 'the alias owner reads it, whoever is logged in');
+  const api = await verdict('an API read at another size', polled(), at(600), at(1200));
+  assert.deepEqual([api.verdict, api.checks.some((c) => 'viewport' in c)], ['PASS', false], 'it reads no page');
+});
+
 // The stub's access check answers what each check's stub key holds; the stub's org says that the alias owner has the profile Alias.
 async function accessRun(t) {
   const client = new Client({ name: 'sf-ui-scenario-access', version: '0' });

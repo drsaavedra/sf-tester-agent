@@ -141,6 +141,40 @@ test('a window that opened with a size of its own keeps it, and a resize in it h
   assert.deepEqual(await size(), [800, 500], 'the page under it keeps its height');
 });
 
+test('a layout check in a window with its own size is one per size of that window; a wait that passes there clears the first page\'s', { timeout: 60_000 }, async (t) => {
+  const call = await server(t);
+  await call('sf_scenario', { plan: [{ title: 'Wait', kind: 'positive' }, { title: 'Layout', kind: 'positive' }], start: 'Wait' });
+  assert.equal((await call('sf_wait', { text: 'Second', exact: true, timeoutMs: 300 })).code, 'TIMEOUT');
+  await call('sf_click', { name: 'Open sized' });
+  assert.equal((await call('sf_wait', { text: 'Second', exact: true, timeoutMs: 5_000 })).code, undefined);
+  const waited = await call('sf_scenario', { end: 'Wait', result: 'PASS', start: 'Layout' });
+  assert.equal(waited.verdict, 'PASS', JSON.stringify(waited.checks));
+  const wide = () => call('sf_measure', { selector: 'h1', expect: { path: 'viewport.width', value: 800 } });
+  assert.equal((await wide()).code, 'MEASURE_MISMATCH');
+  await call('sf_viewport', { width: 800 });
+  assert.equal((await wide()).code, undefined);
+  const { verdict, checks } = await call('sf_scenario', { end: 'Layout', result: 'PASS' });
+  assert.deepEqual([verdict, checks.map((c) => c.viewport)], ['FAIL', [{ width: 500, height: 400 }, { width: 800, height: 400 }]]);
+});
+
+test('a wait in a window that sf_viewport resized does not clear its fail from before, at the first page\'s size or another', { timeout: 60_000 }, async (t) => {
+  // A resize also reaches the page under it, so only one with no height leaves the two at different sizes.
+  const first = { width: 640, height: 500 };
+  for (const [resized, verdict, viewport] of [[null, 'PASS', first], [first, 'FAIL', { ...first, popup: true }], [{ width: 700 }, 'FAIL', { width: 700, height: 400, popup: true }]]) {
+    const call = await server(t);
+    await call('sf_viewport', first);
+    await call('sf_scenario', { plan: [{ title: 'Wait', kind: 'positive' }], start: 'Wait' });
+    await call('sf_click', { name: 'Open sized' });
+    assert.equal((await call('sf_wait', { text: 'Third', exact: true, timeoutMs: 300 })).code, 'TIMEOUT');
+    await call('sf_click', { role: 'link', name: 'On to third' });
+    if (resized) await call('sf_viewport', resized);
+    assert.equal((await call('sf_wait', { text: 'Third', exact: true, timeoutMs: 5_000 })).code, undefined);
+    const ended = await call('sf_scenario', { end: 'Wait', result: 'PASS' });
+    assert.equal(ended.verdict, verdict, JSON.stringify(ended.checks));
+    assert.deepEqual(ended.checks.at(-1).viewport, viewport);
+  }
+});
+
 test('a resize leaves a window under the front one its own size', async () => {
   const page = (width) => { const p = { size: { width, height: 400 }, isClosed: () => false, viewportSize: () => p.size, setViewportSize: async (size) => { p.size = size; } }; return p; };
   const s = { windows: [page(1000), page(500), page(1000)] };
@@ -373,7 +407,8 @@ test('a wait in a dialog that had not opened yet, and passed when sent again, is
   await call('sf_click', { name: 'Late dialog' });
   const wait = (timeoutMs) => call('sf_wait', { text: 'Go late', inModal: true, timeoutMs });
   assert.equal((await wait(500)).code, 'NO_DIALOG');
-  assert.equal((await wait(5_000)).ok, true);
+  const met = await wait(5_000);
+  assert.deepEqual([met.code, met.found], [undefined, 'Go late'], JSON.stringify(met));
   const end = await call('sf_scenario', { end: 'Late', result: 'PASS' });
   assert.equal(end.route?.saved, true, JSON.stringify(end));
   const { combinations, candidates } = JSON.parse(fs.readFileSync(catalogue, 'utf8'));
@@ -428,7 +463,7 @@ test('a tool that names the record under a window goes back to it and does not r
   await call('sf_click', { recordId, name: 'Ask alert' }); // opens the record, and writes on it
   await call('sf_click', { recordId, role: 'link', name: 'Open second' });
   const r = await call('sf_wait', { recordId, text: 'noted', timeoutMs: 1_000 }); // a reload would lose it
-  assert.deepEqual([r.ok ?? r.code, r.windowClosed], [true, ['http://org.test/second']], JSON.stringify(r));
+  assert.deepEqual([r.code, r.found, r.windowClosed], [undefined, 'noted', ['http://org.test/second']], JSON.stringify(r));
   await call('sf_click', { recordId, role: 'link', name: 'Open second' });
   assert.equal((await call('sf_click', { recordId: '001000000000002', name: 'Ask alert' })).ok, true, 'another record opens on the first page');
 });

@@ -44,7 +44,7 @@ No open fix-list entry has one of these three classes. The findings of these cla
 
 ## Limits
 
-A limit does not give a wrong PASS or a wrong FAIL about the page, with five exceptions: L28, L41, L43, L44 and L55 can give a wrong PASS, and L55 can also give a wrong FAIL. For the other limits, the tool cannot do the work, or its error is not clear. There is no L13: that entry is F42, which this preview corrects. L31 to L35 did not come from the break run: they came from the corrections. L37 came from the `grants` check kind, L38 from the `recordAccess` check kind, L39 from the admin alias check, and L40 from the `drawnOpacity` reading. L41 to L43 came from the corrections to saved routes and to the list search, L44 from the check of long lists, L45 from the console apps, L46 from the browser prompts, L47 and L48 from `sf_go` and the keys of the browser, L49 and L50 from the pages that a click opens, L51 from the masked passwords, L52 and L53 from the gaps that testers recorded, L54 to L56 from the corrections to the access checks, and L63 from the session-based permission sets.
+A limit does not give a wrong PASS or a wrong FAIL about the page, with these exceptions. L28, L41, L43, L44, L55, L57, L58 and L61 can give a wrong PASS. L55 and L60 can give a wrong FAIL. For the other limits, the tool cannot do the work, or its error is not clear. There is no L13: that entry is F42, which this preview corrects. There is no L59 and no L62: later changes corrected them. L31 to L35 did not come from the break run: they came from the corrections. L37 came from the `grants` check kind, L38 from the `recordAccess` check kind, L39 from the admin alias check, and L40 from the `drawnOpacity` reading. L41 to L43 came from the corrections to saved routes and to the list search, L44 from the check of long lists, L45 from the console apps, L46 from the browser prompts, L47 and L48 from `sf_go` and the keys of the browser, L49 and L50 from the pages that a click opens, L51 from the masked passwords, L52 and L53 from the gaps that testers recorded, L54 to L56 from the corrections to the access checks, and L63 from the session-based permission sets. L57 to L61 came from the corrections to waits, field reads and verdicts.
 
 ### Forms and fields
 
@@ -62,6 +62,10 @@ A limit does not give a wrong PASS or a wrong FAIL about the page, with five exc
 - **L12** This preview corrects L12 together with F19: `sf_set_fields` sets a Geolocation field in inline edit on a page that has a second pair of Latitude and Longitude boxes. The check is a test that uses no org.
 - **L33** `sf_assert_field` with `via: "ui"` or `via: "both"`: a Number or a Percent for a user whose locale uses a comma as the decimal mark. The tool reads only the English separators, and the answer is `FIELD_VALUE_MISMATCH`. This limit comes from the code: no test did it. Use `via: "api"`.
 - **L34** `sf_set_fields`: a lookup by record id on an Aura lookup field. The dropdown shows the record, but the tool cannot read the id of that option, and it can read the ids of the other options. The tool searches again for 60 s and answers `NOT_SEARCHABLE_YET`. That message says that the dropdown listed only other records, which is not correct. This limit comes from the code: no test did it. If no other record has the same name, give the name of the record, not its id.
+
+### Components
+
+- **L61** A tool that you scope with `lwcApiName`, without `lwcNth`: a second copy of the component that shows after the tool counted the copies. The tool uses the first copy, and does not answer `AMBIGUOUS`. A test on a local page showed this with a copy that was 400 ms late. A wait for a second copy makes each call slower. If you know that the page shows more than one copy, give `lwcNth`. When the page has the component in more than one place, the number is the place, thus a late copy does not change it. But a copy that a different component draws beside these places has no number, thus you cannot aim at it with `lwcNth`. If the page has the component in one place or in none, the tool waits for a second copy, and uses the number when the count stays the same for 1 s.
 
 ### Lists
 
@@ -119,6 +123,11 @@ A limit does not give a wrong PASS or a wrong FAIL about the page, with five exc
 
 - **L29** `sf_page_snapshot`: a page whose content is in an iframe, for example a Visualforce tab or a web tab. `sf_page_snapshot` takes no `frame`. `sf_wait`, `sf_click`, `sf_fill` and `sf_measure` take `frame`.
 
+### Waits for text
+
+- **L57** `sf_wait` without `exact`: a longer text that holds the full words. "Approved" is found in "Not Approved", "Active" is found in "Non-Active", and 承認 is found in 未承認. Read `found`, the text of the element that matched. It is the first copy that shows, thus it can be "Not Approved" when the page also shows "Approved". For a status, use `exact`.
+- **L58** `sf_wait`: a text of full size that `clip-path: inset(100%)` cuts away. The tool counts it as shown, but a user does not see it. A test on a local page showed this. Use `sf_screenshot` if a component uses `clip-path`.
+
 ### Layout readings
 
 - **L40** `sf_measure`: `drawnOpacity` counts `opacity` and `filter: opacity()` on the element and on what is above it. It does not count a transparent text colour, a mask, a blend mode or an SVG filter. It also does not count a fade on something inside the element: a component whose text is in a faded inner element gives 1. Thus a check for 1 can pass on a text that is not easy to read. Aim at the text itself, and read its colour with `styles`.
@@ -126,6 +135,8 @@ A limit does not give a wrong PASS or a wrong FAIL about the page, with five exc
 ### Sessions and users
 
 - **L30** This preview corrects L30: `sf_login_as` from one Login As user to a second user, or back to the admin. The tool first removes the cookies of the session's browser and logs in again as the admin, as `sf_start` does. Then it becomes the user. The tool does the same after a `sf_login_as` that failed. One test uses no org. On a test org, 27 changes of user gave the correct user, each in less than 4 s. `sf_whoami` can take 16 s after a Lightning page closes in the page, because Lightning no longer names the app. The tool waits 15 s for the name before it reads the navigation bar.
+
+- **L60** `sf_scenario`: a check that failed because it ran as the incorrect user or at the incorrect page size. A pass as the correct user is a different check, thus it does not remove the FAIL. End the scenario, then start it again and do all its steps as the correct user.
 
 ### Saved routes
 
@@ -216,6 +227,15 @@ The entries are in the sequence of their numbers. Where a correction adds a wait
 - **F67** `verify`, the automation scan and `replay --since` ignore the parts of a metadata file that are in an XML comment. Before, a grant in a comment counted as a grant.
 - **F68** Explain names fewer wrong causes. It names a field writer only for the record that the last save was on. It names no sure writer when a scheduled path, an Apex write that it cannot read or a class outside the project can write later. It does not say that a field is not on the layout when the form of the blocked save had the field.
 - **F69** `sf_object_context` answers "not decided" for an object that no permission set has a row for, for example Task. It reads a part of a compound field through its compound field. It does not count a session-based permission set, and `notCounted` names the set. It does not count an assignment that expired. Before, it said no access for such an object or part, and it counted these sets and assignments. It counts View All Data as read access to each object, and Modify All Data as create, edit and delete access too. Before, it did not read these two permissions.
+- **F70** `sf_wait` matches whole words, also with `gone`, and gives the text of the matched element in `found`. Before, "Active" passed on "Inactive", and the check recorded only the text that you asked for.
+- **F71** `sf_wait` has `exact`, for a text that is the whole text of one element. A check and a saved route keep it. L57 gives the limit without it.
+- **F72** `sf_wait` and `sf_assert_field` do not count a text with nothing drawn as shown, for example at font size 0 or off the page. Before, such a text gave a PASS. L58 gives the case that is not corrected.
+- **F73** A tool that you scope with `lwcApiName` answers `AMBIGUOUS` when the component shows more than once, and `lwcNth` picks the copy. Before, the tool could use the first copy without a message. If the page shows two copies for a moment, the tool counts them again after 1 s.
+- **F74** `sf_measure` and `sf_on_top` give `visible: 0` for an element that CSS hides with `visibility` or `content-visibility`. Before, they counted the box of the element, which stays.
+- **F75** `sf_assert_field` answers `AMBIGUOUS` when more than one field on the page has the label. It reads the one that the page names as the field, if there is one. When the page shows only a field that has the label and a different name, the tool answers `FIELD_NOT_SHOWN`. Before, the tool read the first one, thus the panel of a different record could give the answer. No test did this on an org.
+- **F76** `sf_scenario` refuses a plan that changes the kind of the open scenario. Before, a scenario with a failed check could become negative and end as a PASS.
+- **F77** A pass as a different user, or at a different page size, does not remove a failed check of `sf_scenario`. Before, it did, and the scenario ended as a PASS. L60 gives the limit.
+- **F78** The checks of `sf_scenario` keep the `neverSeen` and the `coverUnchecked` of an `sf_wait`. Before, only the result of the wait showed them.
 - **F79** `verify` reads a session-based permission set group that only the org holds as a group. When the `Status` of the group is not `Updated`, the check is an ERROR that names the status. A file of a member set on the branch decides for that member. Before, the checks that read permission rows read the group as a session-based set. Thus they gave an answer from a group that was not recalculated, and they ignored the member files.
 - **F80** A check that runs under `runAs` assigns a session-based group of the persona as a group, and recalculates it. Before, the test assigned the group's own set, and the check was an ERROR (`SETUP: ... INVALID_CROSS_REFERENCE_KEY`). A test has no session, thus an expected yes of a `grants` check that only this group gives is NEEDS BROWSER. For a `record`, `apex` or `flow` check, see L63.
 - **F81** A `recordAccess` check finds a user who holds a session-based permission set or group that the persona names. Before, no user matched, and the check was an ERROR (`NO_PERSONA_USER`). One that the user holds and the persona does not name does not prevent the match, as before. When `UserRecordAccess` says "no" to an expected yes and the persona names such a set or group, the line is NEEDS BROWSER, whatever the set or group grants.

@@ -14,7 +14,7 @@ if (process.env.STUB_START_MS) lib.session.START_MS = Number(process.env.STUB_ST
 lib.session.aliasUsername = async (alias) => { if (['unresolvable', 'unresolvable-too'].includes(alias)) throw new Error('stub: alias file unreadable'); return ['stub-alias', 'closed-stub', 'shut-stub'].includes(alias) ? 'stub' : alias; };
 lib.session.fromAlias = async (alias) => ({ alias, ...(alias === 'bare' && { accessToken: TOKEN }) }); // bare: a start that fails with the bare token
 let n = 0;
-// alias toasts: a page with a toast list; sf_press arms as the real press does, and key Toast raises a "Saved" toast, key Late one 700 ms later (STUB_LATE: its keys). Its one text is Done.
+// alias toasts: a page with a toast list; sf_press arms as the real press does, and key Toast raises a "Saved" toast, key Late one 700 ms later (STUB_LATE: its keys). Its one text is Done (STUB_TEXT: another).
 let raiseToast = () => {};
 const realPress = lib.act.press;
 lib.act.press = async (page, opts) => {
@@ -32,7 +32,9 @@ lib.session.start = async ({ alias }, opts = {}) => {
     const context = { exposeFunction: async (n, fn) => { raiseToast = fn; }, addInitScript: async () => {} };
     await lib.act.recordToasts(context);
     return { alias, browser: {}, tokenUserId: '005stubt', apiVersion: '60.0', accessToken: TOKEN, page: { toasts: true, on: () => {}, isClosed: () => false, url: () => frontdoor, context: () => context, ariaSnapshot: async () => 'page', evaluate: async () => ({ covered: [] }),
-      getByText: (text) => ({ locator: () => ({ count: async () => Number(text === 'Done'), nth: () => ({ evaluate: async () => ({ checked: 1, covered: [] }) }) }) }) } };
+      // What sf_wait asks: one read that marks the copies of its text, then their count and the cover of each.
+      locator: () => { let n; const shown = { or: () => shown, locator: () => shown, count: async () => n, nth: () => ({ evaluate: async () => ({ checked: 1, covered: [] }) }) };
+        return { count: async () => 1, locator: () => shown, evaluate: async (_, [find, whole]) => { n = Number((process.env.STUB_TEXT || 'Done').search(whole || find) >= 0); } }; } } };
   }
   if (alias === 'launch') throw new lib.SfUiError('STUB_LAUNCH', 'stub', { headless: opts.headless }); // the launch options sf_start passed
   // persona: a persona's own alias, whose user lacks View All Data, as session.start reads it.
@@ -87,7 +89,8 @@ const slowFound = deferred();
 const fastRead = deferred();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const none = async () => ({ covered: [] }); // a covered pass that ran and found nothing
-lib.lwc.locate = async (s, recordId, lwcApiName) => {
+lib.lwc.locate = async (s, recordId, lwcApiName, { nth } = {}) => {
+  if (lwcApiName === 'copy') return { host: { locator() { return this; }, ariaSnapshot: async () => 'copy', evaluate: none }, foundBy: { via: 'copy', nth } }; // which copy the tool passed on
   if (lwcApiName === 'long') return { host: { locator() { return this; }, ariaSnapshot: async () => 'x'.repeat(7000), evaluate: none }, foundBy: { via: 'long' } };
   if (lwcApiName === 'deep') return { host: { locator() { return this; }, ariaSnapshot: async () => '- region "A":\n  - group:\n    - text: x', evaluate: none }, foundBy: { via: 'deep' } };
   if (lwcApiName === 'late') { await sleep(1500); return { host: { locator() { return this; }, ariaSnapshot: async () => 'late', evaluate: none }, foundBy: { via: 'late' } }; }

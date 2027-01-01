@@ -197,6 +197,19 @@ test('editInline takes the form footer\'s Save when the page shows another Save,
   assert.equal(await page.evaluate(() => document.body.dataset.pressed), 'footer cancel');
 });
 
+// No org: sf_edit_inline has no lwcNth, so its error must not advise it.
+test('editInline with two detail panels on the page does not advise lwcNth, no org', { timeout: 60_000 }, async (t) => {
+  const page = await require('./helpers').localPage(t);
+  const discover = require('../src/discover');
+  await page.setContent('<div data-component-id="d1">one</div><div data-component-id="d2">two</div>');
+  t.mock.method(nav, 'openRecord', async () => {});
+  t.mock.method(discover, 'renderedPage', async () => 'Two_Panels');
+  t.mock.method(discover, 'formModel', async () => ({ objectApiName: 'Account', source: 'pageLayout', fields: [{ apiName: 'Phone', label: 'Phone', itemLabel: 'Phone', dataType: 'Phone', editable: true }] }));
+  const itemInstances = ['d1', 'd2'].map((identifier) => ({ componentInstance: { componentName: 'force:detailPanel', identifier } }));
+  t.mock.method(api, 'call', async () => ({ records: [{ Metadata: { flexiPageRegions: [{ name: 'main', itemInstances }] } }] }));
+  await assert.rejects(form.editInline({ page }, '001000000000001AAA', 'Phone', { timeout: 5_000 }), (e) => e.code === 'AMBIGUOUS' && /detailPanel is placed 2 times/.test(e.message) && !/lwcNth/.test(e.message));
+});
+
 // No org: a field on the form that this user cannot edit is FIELD_NOT_EDITABLE before anything is typed.
 test('setFields refuses a read-only field as FIELD_NOT_EDITABLE, no org', { timeout: 30_000 }, async (t) => {
   const { localPage } = require('./helpers');

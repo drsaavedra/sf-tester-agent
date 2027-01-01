@@ -11,7 +11,7 @@ const { composed } = require('./composed');
 // where the element's text draws, one box per line, so a word's edge is readable where the element box is wider.
 // settle waits for a fade that is running, so the reading is of the page at rest.
 // centre reads nothing: it scrolls el to the centre when it is past the viewport edge, for onTop, and answers the way back.
-const read = composed(function read(el, { centre = false, hit = true, styles = [], textBox = false, withBox = false, settle = true, covered = false, scroll = false, budget = 1000, want = null } = {}) {
+const read = composed(function read(el, { centre = false, hit = true, styles = [], textBox = false, withBox = false, settle = true, covered = false, scroll = false, budget = 1000, want = null, field = null } = {}) {
   // Alpha from rgba(r, g, b, a) or a CSS Color 4 form (oklch(l c h / a), where "/ none" is 0); none given is opaque.
   const fill = (c) => {
     const a = c.backgroundColor.match(/^rgba\((?:[^,]+,){3}\s*([\d.]+)\)$|\/\s*([\d.]+|none)%?\s*\)$/);
@@ -87,6 +87,13 @@ const read = composed(function read(el, { centre = false, hit = true, styles = [
   const cutOff = (o) => ['hidden', 'clip'].includes(o); // only a script can, or nothing
   // The nearest box that scrolls under el; a layer outside it stays put while it scrolls.
   const scrollerOf = (n) => { for (n = up(n); n; n = up(n)) if (n.nodeType === 1 && scrolls(getComputedStyle(n).overflowY) && n.scrollHeight > n.clientHeight) return n; return null; };
+  // The viewport scrolls by html's overflow, or by body's when html has none: that element is no box of its own, nor is html.
+  const { documentElement: html, body } = document;
+  const viewportBy = () => {
+    const [h, d] = [html, body || html].map((n) => getComputedStyle(n));
+    return h.overflowX === 'visible' && h.overflowY === 'visible' && h.contain === 'none' && d.contain === 'none' ? body || html : html;
+  };
+  const isBox = (n) => n !== html && n !== viewportBy();
   const outside = (n, box) => { for (; n; n = up(n)) if (n === box) return false; return !!box; };
   // The children of e, then those of its open shadow root.
   const kids = (e) => [...e.childNodes, ...(e.shadowRoot ? e.shadowRoot.childNodes : [])].values();
@@ -98,13 +105,18 @@ const read = composed(function read(el, { centre = false, hit = true, styles = [
     while (n && getComputedStyle(n).display === 'contents') { n = up(n); if (n?.nodeType === 11) n = n.host; }
     return n;
   };
+  // content-visibility: hidden hides nothing on an inline box of text, but it hides an inline image or frame.
+  const skips = (n, c = getComputedStyle(n)) => c.contentVisibility === 'hidden' && (c.display !== 'inline' || n.matches('img, svg, iframe, video, canvas, embed, object'));
   // The nearest element with a box that a text draws in.
   const boxAt = (t) => { let n = up(t); while (n && (n.nodeType !== 1 || getComputedStyle(n).display === 'contents')) n = up(n); return n; };
   // A host's own text draws in its slot, so the boxes in the shadow root hide it too; the slot, which has no box, can show it again.
   const unhidden = (t) => {
     let n = up(t);
     if (n?.nodeType === 11) n = n.host;
-    return !!n && getComputedStyle(n).visibility === 'visible' && !!boxAt(t)?.checkVisibility();
+    const box = boxAt(t);
+    // A closed details hides its own text, and that of a child with no box, where checkVisibility answers for the details.
+    for (let c = t; c && c !== box; c = up(c)) if (shuts(up(c), c)) return false;
+    return !!n && getComputedStyle(n).visibility === 'visible' && !!box?.checkVisibility() && !skips(box);
   };
   // The hit and every ancestor up to the target are weighed: an overlay wrapping the hit covers the target too. An
   // ancestor with drawn text anywhere inside (shadow roots too, hidden text not) is a styled control (a badge in a wrapper), not an overlay.
@@ -140,9 +152,9 @@ const read = composed(function read(el, { centre = false, hit = true, styles = [
   };
   const placed = (n) => { const { position } = getComputedStyle(n); return ['absolute', 'fixed'].includes(position) ? position : null; };
   // b cut to the clipping ancestors from n up (not body or html), the first that cut it, and shut when a collapsed one
-  // clips it (a closed accordion).
+  // clips it (a closed accordion). empty: that box has no size of its own, so it shows no part of its text.
   const clipFrom = (n, b, out = null) => {
-    let [by, shut] = [null, false];
+    let [by, shut, empty] = [null, false, false];
     for (const [m, c] of holders(n, out)[0]) {
       if (m === document.body || m === document.documentElement) continue;
       const [cx, cy] = [c.overflowX !== 'visible', c.overflowY !== 'visible'];
@@ -154,18 +166,39 @@ const read = composed(function read(el, { centre = false, hit = true, styles = [
         top: cy ? Math.max(b.top, top) : b.top, bottom: cy ? Math.min(b.bottom, top + m.clientHeight) : b.bottom,
       };
       if (!by && area(next) < area(b) - 0.5) by = describe(m);
-      shut ||= (cx && m.clientWidth === 0) || (cy && m.clientHeight === 0);
+      empty ||= (cx && m.clientWidth === 0) || (cy && m.clientHeight === 0);
       // Cut to nothing by a box the user cannot scroll (a carousel stage): shut too. A 1x1 assistive box is no stage:
       // it does not shut its own text (whose line can start below its 1 px), and what it leaves has nothing to cut.
       shut ||= m.clientWidth > 1 && m.clientHeight > 1
         && ((cutOff(c.overflowX) && b.right - b.left > 1 && next.right - next.left <= 0.5) || (cutOff(c.overflowY) && b.bottom - b.top > 1 && next.bottom - next.top <= 0.5));
       b = next;
     }
-    return { box: b, by, shut };
+    return { box: b, by, shut: shut || empty, empty };
   };
-  // Each drawn text node under n, with its box parent and start offset; hidden text is skipped, and aria-hidden
-  // subtrees with skipAria. Light children are walked as well as the shadow root: they hold its slotted text.
-  // unshown is told each of a host's own texts that a box around its slot hides, not fades: the host still reads as visible.
+  // A text in a 1x1 box is there for a screen reader (slds-assistive-text), wherever the box sits.
+  const assistive = (t) => holders(t)[0].some(([n, c]) => c.overflowX !== 'visible' && n.clientWidth === 1 && n.clientHeight === 1);
+  // Whether no scroll brings b, a rect of text t, into view: left of or above the page or its scroller, or fixed past the window.
+  // ponytail: a locked page (overflow: hidden) counts as one that scrolls, since a modal locks it only while it is open.
+  const offPage = (t, b) => {
+    // Content moves on by what is scrolled so far, back by the rest; a right-to-left or reversed box by all of it, either way.
+    const out = (from, to, lo, hi, at, max, turned) => to + (turned ? max : at) <= lo + 1 || from - (turned ? max : max - at) >= hi - 1;
+    const turnedOf = (c) => c.direction === 'rtl' || /reverse/.test(c.flexDirection);
+    const [held, loose] = holders(t);
+    if (held.some(([, c]) => c.contentVisibility === 'auto')) return false; // drawn once scrolled to, and out of the page's scroll size until then
+    let { left, right, top, bottom } = b;
+    for (const [n, c] of held) {
+      if (c.display === 'inline' || !isBox(n)) continue;
+      const [p, turned] = [n.getBoundingClientRect(), turnedOf(c)];
+      if (scrolls(c.overflowX)) { if (out(left, right, p.left, p.right, n.scrollLeft, n.scrollWidth - n.clientWidth, turned)) return true; [left, right] = [p.left, p.right]; }
+      if (scrolls(c.overflowY)) { if (out(top, bottom, p.top, p.bottom, n.scrollTop, n.scrollHeight - n.clientHeight, turned)) return true; [top, bottom] = [p.top, p.bottom]; }
+    }
+    const page = document.scrollingElement || document.documentElement;
+    const [x, y] = loose === 'fixed' ? [0, 0] : [page.scrollWidth - page.clientWidth, page.scrollHeight - page.clientHeight];
+    const turned = [document.documentElement, document.body || page].some((n) => turnedOf(getComputedStyle(n)));
+    return out(left, right, 0, innerWidth, x && scrollX, x, turned) || out(top, bottom, 0, innerHeight, y && scrollY, y, turned);
+  };
+  // Each drawn text node under n, light children (slotted text) and shadow root, with its box parent and start offset.
+  // skipAria leaves aria-hidden subtrees out; unshown is told each text node that CSS hides, not fades.
   function* drawnTexts(n, { skipAria = false, unshown = () => {} } = {}) {
     const stack = [kids(n)];
     while (stack.length) {
@@ -177,7 +210,7 @@ const read = composed(function read(el, { centre = false, hit = true, styles = [
       if (start < 0) continue;
       const parent = boxOf(c);
       if (!parent) continue;
-      if (!unhidden(c)) { if (parent.checkVisibility({ visibilityProperty: true })) unshown(v); continue; }
+      if (!unhidden(c)) { unshown(c); continue; }
       if (!boxAt(c).checkVisibility({ opacityProperty: true })) continue;
       yield { c, v, start, parent };
     }
@@ -218,11 +251,8 @@ const read = composed(function read(el, { centre = false, hit = true, styles = [
     for (let w = window; w.frameElement; w = w.parent) { keep(w.frameElement); windows.push([w.parent, w.parent.scrollX, w.parent.scrollY]); }
     el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); // a smooth-scrolling page would read mid-way
     // Only what a user can scroll stays scrolled: an overflow:hidden box (a carousel stage) goes back before the read, on
-    // the axis it cuts, and so does a locked page. The viewport scrolls by html's overflow, or by body's when html has none.
-    const { documentElement: html, body } = document;
-    const [h, d] = [html, body || html].map((n) => getComputedStyle(n));
-    const root = h.overflowX === 'visible' && h.overflowY === 'visible' && h.contain === 'none' && d.contain === 'none' ? d : h;
-    const isBox = (n) => n !== html && (n !== body || root === h);
+    // the axis it cuts, and so does a locked page.
+    const root = getComputedStyle(viewportBy());
     const mid = (b) => [(b.left + b.right) / 2, (b.top + b.bottom) / 2];
     const rect = (n) => { const { left, right, top, bottom } = n.getBoundingClientRect(); return { left, right, top, bottom }; };
     const was = new Map(own.map(([n]) => [n, rect(n)]));
@@ -283,30 +313,58 @@ const read = composed(function read(el, { centre = false, hit = true, styles = [
     const pass = () => {
       const out = [];
       let [checked, drawn, stopped, clipped] = [0, false, false, false]; // clipped: drawn text a collapsed box cut to nothing
-      const hiddenTexts = [];
-      for (const { c, v, start, parent } of drawnTexts(el, { skipAria: true, unshown: (x) => hiddenTexts.push(x) })) {
+      const undrawn = new Set(); // texts with nothing drawn: hidden, no box at all (font-size 0), or off the page
+      const [cutAway, past] = [new Set(), new Set()]; // texts that a collapsed box cut to nothing; past: by the end of a box that has a size
+      for (const { c, v, start, parent } of drawnTexts(el, { skipAria: !field, unshown: (x) => undrawn.add(x) })) {
         const range = document.createRange();
         range.setStart(c, start);
         range.setEnd(c, v.trimEnd().length);
         const rects = [...range.getClientRects()].filter((q) => q.width > 1 && q.height > 1);
-        if (rects.length) drawn = true;
+        // A text box and a list show their text from a copy of their own, so its node has no box.
+        if (!rects.length) { if (!c.parentElement?.closest('textarea, select') && !assistive(c)) undrawn.add(c); continue; }
+        const isOff = () => rects.every((q) => offPage(c, q)) && !assistive(c);
         const cuts = rects.map((q) => clipFrom(c, { left: q.left, right: q.right, top: q.top, bottom: q.bottom }));
         const b = cuts.map((k) => k.box).find((k) => k.right - k.left > 1 && k.bottom - k.top > 1);
         // A 1x1 assistive box (slds-assistive-text) or a scroller's hidden part is not collapsed, so not clipped.
-        if (!b) { clipped ||= cuts.some((k) => k.shut); continue; }
+        if (!b) {
+          const shut = cuts.some((k) => k.shut);
+          const off = !shut && isOff();
+          if (shut || off) (shut ? cutAway : undrawn).add(c);
+          if (shut && !cuts.some((k) => k.empty)) past.add(c);
+          if (!off) [drawn, clipped] = [true, clipped || shut];
+          continue;
+        }
         if (checked >= 100) { stopped = true; break; }
         const [x, y] = [(b.left + b.right) / 2, (b.top + b.bottom) / 2];
         const top = hitAt(x, y);
+        if (!top && isOff()) { undrawn.add(c); continue; }
+        drawn = true;
         if (!top) { unseen = true; continue; }
         checked++;
         const cover = covering(top, parent, x, y);
         if (cover) pinned ||= pinnedOf(cover.by) || outside(cover.by, scroller);
         if (cover) out.push({ text: v.trim().replace(/\s+/g, ' ').slice(0, 60), top: describe(cover.by) });
       }
-      // hidden: the text asked for is one that a box around its slot hides, and no other text of el holds it.
-      const holds = (all) => all.join('').replace(/\s+/g, '').toLowerCase().includes(want.replace(/\s+/g, '').toLowerCase());
-      const hidden = want != null && hiddenTexts.length > 0 && holds(hiddenTexts) && !holds([...drawnTexts(el)].map((x) => x.v));
-      return { covered: out, checked, drawn, stopped, clipped, ...(hidden && { hidden }), ...(!el.isConnected && { detached: true }) }; // detached: removed before this read
+      // field: el is a field's item, with the value as innerText reads it, and its labels. The value is hidden unless what el draws less
+      // the labels holds all of it, or its start when the end of a box cuts the rest. One that el words in another way needs any text, and none of it hidden.
+      if (field) {
+        const flat = (x) => x.replace(/[\s\p{Cf}]+/gu, '').toLowerCase();
+        const line = (x) => x.replace(/\s+/g, ' ').trim();
+        const [value, first, labels] = [flat(field.value), flat(field.value.split(/\s+/)[0]), field.labels.map(line)];
+        const { text, at, nodes } = drawnOf(el, null, true);
+        const named = [...at.values()].filter(([from, to]) => labels.includes(line(text.slice(from, to))));
+        const label = nodes.filter(([, start]) => named.some(([from, to]) => start >= from && start < to)).map(([c]) => c);
+        const less = (without, bare) => flat(drawnOf(el, new Set([...label, ...without.flatMap((x) => [...x])]), bare).text);
+        const shows = less([undrawn, cutAway]);
+        const held = less([undrawn, [...cutAway].filter((c) => !past.has(c))]).includes(value);
+        return { covered: out, checked, drawn, hidden: !shows || (held ? !value.startsWith(shows) && !shows.includes(first) : less([], true).includes(value)) };
+      }
+      // said: what el draws, when that holds want. hidden: only with the texts that are not drawn does el hold it; cut: with those cut away.
+      const holds = (...without) => { const text = drawnOf(el, new Set(without.flatMap((x) => [...x]))).text; return want.test(text) && text; };
+      const said = want && holds(undrawn, cutAway);
+      const cut = want && !said && cutAway.size > 0 && holds(undrawn) !== false;
+      const hidden = want && !said && !cut && (holds() !== false || want.test([...undrawn].map((c) => c.data).join(' ')));
+      return { covered: out, checked, drawn, stopped, clipped, ...(hidden && { hidden }), ...(cut && { cut }), ...(said && { said }), ...(!el.isConnected && { detached: true }) }; // detached: removed before this read
     };
     const r = pass();
     // scroll: drawn text all covered by a fixed or sticky layer or one outside its scroller, or off-screen where it sits, is centred and read again, as a
@@ -346,7 +404,11 @@ const read = composed(function read(el, { centre = false, hit = true, styles = [
 
   const r = el.getBoundingClientRect();
   const box0 = { left: Math.max(r.left, 0), top: Math.max(r.top, 0), right: Math.min(r.right, innerWidth), bottom: Math.min(r.bottom, innerHeight) };
-  const { box, by: clippedBy } = clipFrom(up(el), box0, placed(el));
+  const { box: cut, by: clippedBy } = clipFrom(up(el), box0, placed(el));
+  // CSS hides el by visibility, or by content-visibility on it or above it: its box stays, but none shows.
+  const c = getComputedStyle(el);
+  const hides = c.visibility !== 'visible' || !el.checkVisibility() || skips(el, c);
+  const box = hides ? { left: 0, top: 0, right: 0, bottom: 0 } : cut;
 
   const at = [['centre', 0.5, 0.5], ['topLeft', 0.2, 0.2], ['topRight', 0.8, 0.2], ['bottomLeft', 0.2, 0.8], ['bottomRight', 0.8, 0.8]];
   const points = !hit ? null : at.map(([name, fx, fy]) => {
@@ -359,7 +421,6 @@ const read = composed(function read(el, { centre = false, hit = true, styles = [
   const visible = size ? Math.round((area(box) / size) * 100) / 100 : 0;
   if (!hit) {
     const px = (v) => Math.round(v * 10) / 10;
-    const c = getComputedStyle(el);
     return {
       ...describe(el),
       rect: { x: px(r.left), y: px(r.top), width: px(r.width), height: px(r.height), right: px(r.right), bottom: px(r.bottom) },

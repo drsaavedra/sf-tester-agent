@@ -166,15 +166,25 @@ async function placements(s, flexiPageApiName) {
   });
 }
 
-// Where one component sits on a FlexiPage, or null. Placed twice, the copy whose wrapper (data-component-id) shows
-// now; none showing, the first (its tabs get opened); AMBIGUOUS only when two show, as its name cannot say which.
-async function lwcOnPage(s, flexiPageApiName, lwcApiName) {
+const REACH = 'a number is a place, so none reaches a copy that another component draws';
+// Where one component sits on a FlexiPage, or null. Placed more than once, it has places, in metadata order, and is the nth
+// of them, else the one that shows, else the first. numbered: the caller's tool takes lwcNth, so the error can advise it.
+async function lwcOnPage(s, flexiPageApiName, lwcApiName, { nth, numbered = true } = {}) {
   const hits = ((await placements(s, flexiPageApiName)) || []).filter((p) => p.componentName.split(':')[1] === lwcApiName);
   if (hits.length < 2) return hits[0] || null;
-  const shown = [];
-  for (const p of hits) if (await s.page.locator(`[data-component-id="${p.identifier}"]`).locator('visible=true').count()) shown.push(p);
-  if (shown.length > 1) throw new SfUiError('AMBIGUOUS', `${lwcApiName} is placed ${hits.length} times on ${flexiPageApiName} and ${shown.length} show, so its name cannot say which: aim without lwcApiName (role and name on the page) or report the page`, { lwcApiName, page: flexiPageApiName, places: hits.map(({ identifier, region, tabs, visibilityRule }) => ({ identifier, region, tabs, visibilityRule })) });
-  return shown[0] || hits[0];
+  const places = hits.map(({ identifier, region, tabs, visibilityRule }) => ({ identifier, region, tabs, visibilityRule }));
+  const placed = `${lwcApiName} is placed ${hits.length} times on ${flexiPageApiName}`;
+  if (nth > hits.length) throw new SfUiError('NOT_FOUND', `${placed}, so no number ${nth}: ${REACH}`, { lwcApiName, page: flexiPageApiName, lwcNth: nth, places });
+  if (nth) return { ...hits[nth - 1], places };
+  const showing = async () => {
+    const out = [];
+    for (const p of hits) if (await s.page.locator(`[data-component-id="${p.identifier}"]`).locator('visible=true').count()) out.push(p);
+    return out;
+  };
+  let shown = await showing();
+  if (shown.length > 1) { await s.page.waitForTimeout(1_000); shown = await showing(); } // a redraw can show both for a moment
+  if (shown.length > 1) throw new SfUiError('AMBIGUOUS', `${placed} and ${shown.length} show, so its name cannot say which${numbered ? `: give lwcNth (1-based, in the order of places; ${REACH})` : ''}`, { lwcApiName, page: flexiPageApiName, places });
+  return { ...(shown[0] || hits[0]), places };
 }
 
 // The record page actions this user is offered (the highlights panel's), from the UI API, with the record opened. A Dynamic
@@ -305,4 +315,4 @@ async function contextOf(s, objectApiName, { users = [], fields } = {}) {
   };
 }
 
-module.exports = { userId, objectOf, metadataOf, recordTypesOf, formModel, objectContext, renderedPage, placements, lwcOnPage, actions, kebab, escRe };
+module.exports = { userId, objectOf, metadataOf, recordTypesOf, formModel, objectContext, renderedPage, placements, lwcOnPage, REACH, actions, kebab, escRe };

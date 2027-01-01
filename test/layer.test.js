@@ -200,6 +200,19 @@ test('layer measure, no org', { timeout: 30_000 }, async (t) => {
     assert.throws(() => expectReading(r, { path: 'count', value: 2, tolerance: 1 }), { code: 'MEASURE_MISMATCH' });
   });
 
+  await t.test('an element that CSS hides is 0 visible and not in view, a faded one is not', async () => {
+    const box = (id, css, inner = 'Text') => `<div id="${id}" style="width:100px;height:20px;${css}">${inner}</div>`;
+    await page.setContent(box('plain', '') + box('hidden', 'visibility:hidden', '<b>In</b><u style="visibility:visible">Back</u>') + box('skips', 'content-visibility:hidden', '<b>In</b>')
+      + box('auto', 'content-visibility:auto') + box('faded', 'opacity:0') + '<span id="inline" style="content-visibility:hidden">Drawn</span>'
+      + '<svg style="content-visibility:hidden;width:20px;height:20px"></svg><iframe style="content-visibility:hidden;width:200px;height:60px" srcdoc="<p>Framed</p>"></iframe>');
+    const seen = async (selector) => { const r = await layer.measure(body, { selector }); return [r.elements[0].visible, r.inView, r.rendered]; };
+    for (const s of ['#plain', '#hidden u', '#auto', '#faded', '#inline']) assert.deepEqual(await seen(s), [1, 1, 1], s);
+    for (const s of ['#hidden', '#hidden b', '#skips', '#skips b', 'svg', 'iframe']) assert.deepEqual(await seen(s), [0, 0, 1], s);
+    assert.equal((await layer.measure(body, { selector: '#faded' })).elements[0].drawnOpacity, 0);
+    const framed = await layer.measure(body, { frame: 'iframe', selector: 'p' });
+    assert.deepEqual([framed.elements[0].visible, framed.inView], [0, 0], 'in an iframe that CSS hides');
+  });
+
   await t.test('a name and a selector together are refused', async () => {
     await assert.rejects(layer.measure(body, { name: 'Go', selector: 'button' }), { code: 'BAD_ARGS' });
     await assert.rejects(layer.measure(page), { code: 'BAD_ARGS' });
@@ -467,7 +480,7 @@ test('a component\'s own text is cut and hidden by the boxes around its slot, no
     await pg.setContent('<x-f>Slotted words that run past the box</x-f>');
     await pg.evaluate((html) => { document.querySelector('x-f').attachShadow({ mode: 'open' }).innerHTML = html; }, inside);
     if (textBox) return (await layer.measure(pg.locator('body'), { selector: 'x-f', textBox: true })).elements[0].textLines.map((l) => [l.width, l.clipped]);
-    const r = await pg.locator('x-f').evaluate(layer.read, { covered: true, want: 'slotted  Words' });
+    const r = await pg.locator('x-f').evaluate(layer.read, { covered: true, want: /slotted\s+words/i });
     return [r.drawn, r.checked, r.clipped, r.covered.length, r.hidden];
   };
   const box = (style, slot = '') => `<div style="white-space:nowrap;${style}"><slot style="${slot}"></slot></div>`;
@@ -480,9 +493,29 @@ test('a component\'s own text is cut and hidden by the boxes around its slot, no
   assert.deepEqual(await read(box('opacity:0')), [false, 0, false, 0, undefined], 'a transparent box: sf_wait does not read opacity');
   assert.deepEqual(await read(box('visibility:hidden', 'visibility:visible')), shown, 'a slot that shows its text in a hidden box');
   assert.deepEqual(await read(`<p style="margin-top:3000px">Shown</p>${box('visibility:hidden')}`), [true, 0, false, 0, true], 'a hidden box beside another text');
-  assert.equal((await pg.locator('x-f').evaluate(layer.read, { covered: true, want: 'more' })).hidden, undefined, 'another text is asked for');
+  assert.equal((await pg.locator('x-f').evaluate(layer.read, { covered: true, want: /more/ })).hidden, undefined, 'another text is asked for');
   assert.deepEqual(await read(`<p>Slotted words</p>${box('visibility:hidden')}`), shown, 'a hidden box beside the same text');
   assert.deepEqual(await read('<div style="position:relative"><span><slot></slot></span><input style="position:absolute;inset:0;background:transparent"></div>'), shown, 'a label under its own transparent input');
+});
+
+test('the copies of a closed details are read as it is drawn, by its first summary, no org', { timeout: 30_000 }, async (t) => {
+  const pg = await localPage(t);
+  await pg.setContent('<details><summary>One</summary><summary>Two</summary>Three</details>');
+  const text = () => pg.locator('details').evaluateAll(require('../src/lwc').whereabouts, true).then(([c]) => c.text);
+  assert.equal(await text(), 'One');
+  await pg.locator('details').evaluate((e) => { e.open = true; });
+  assert.equal(await text(), 'One Two Three', 'control');
+});
+
+// The browser hides the text by a slot of its own, which no style of the page shows.
+test('the own text of a closed details is hidden, and its summary is not, no org', { timeout: 30_000 }, async (t) => {
+  const pg = await localPage(t);
+  for (const [open, lines] of [['', 1], ['open', 2]]) {
+    await pg.setContent(`<details ${open}><summary>More</summary>Secret</details>`);
+    const r = await pg.locator('details').evaluate(layer.read, { covered: true, want: /Secret/ });
+    assert.deepEqual([r.checked, !!r.hidden], [lines, !open], open);
+    assert.equal((await layer.measure(pg.locator('body'), { selector: 'details', textBox: true })).elements[0].textLines.length, lines, open);
+  }
 });
 
 test('a closed box cuts a text whose own element has no box, whatever its position, no org', { timeout: 30_000 }, async (t) => {

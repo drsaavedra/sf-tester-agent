@@ -59,7 +59,7 @@ replay on the same org uses the same records, and `end` returns them as `placeho
 `since`, thus a replay checks the access of the persona before it opens the page,
 unless the route already runs the same call. When an `sf_wait` ran out and the same wait then passed with no action between,
 the saved wait holds the time that the page had in total, which can be more than any one call had, to a maximum of 120 s (a call
-that asked for more keeps its own time). A wait with `any` keeps only the condition that matched, with the type of its toast. Thus a
+that asked for more keeps its own time). A wait with `any` keeps only the condition that matched, with its `exact` or the type of its toast. Thus a
 wait for "success or error" that met the success does not pass on the error in a replay.
 
 `SF_TESTER_PROMOTE` sets who promotes. It defaults to `auto`: `sf_scenario` `end` saves a route with no literal left and no doubt (see below) as
@@ -1412,13 +1412,13 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `ACTION_NOT_AVAILABLE` | 8 | `action.js`, `form.js`, `modal.js`, `nav.js` | no {label} action on this record as this user |
 | `ACTION_NOT_OPENED` | 1 | `list.js` | {button} opened no dialog and no page |
 | `ALREADY_REPLACED` | 1 | `combinations.js` | {...} was retired by {by.id}: run the remap again against that route, or leave this draft |
-| `AMBIGUOUS` | 16 | `act.js`, `action.js`, `discover.js`, `files.js`, `form.js`, `layer.js`, `nav.js`, `preflight.js`, `session.js` | {n} {label} buttons on this record |
+| `AMBIGUOUS` | 18 | `act.js`, `action.js`, `assert.js`, `discover.js`, `files.js`, `form.js`, `layer.js`, `lwc.js`, `nav.js`, `preflight.js`, `session.js` | {n} {label} buttons on this record |
 | `AMBIGUOUS_ROW` | 3 | `act.js`, `list.js` | {count} of {of} rows contain "{row}" |
 | `API_ERROR` | 11 | `api.js`, `errors.js`, `list.js`, `replay.js`, `session.js`, `verify.js` | {path} answered {res.status} |
 | `APP_NOT_OPENED` | 2 | `session.js` | {name} did not open in {...} s: the page shows app {...} at {...} |
 | `APP_UNAVAILABLE` | 1 | `session.js` | {name} is not a Lightning app this user can open |
 | `AUTH_UNREADABLE` | 1 | `session.js` | {alias} has auth, but it could not be read (keychain or file access); try sf org display -o {alias} |
-| `BAD_ARGS` | 72 | `access.js`, `act.js`, `checks.js`, `combinations.js`, `drag.js`, `form.js`, `go.js`, `improvements.js`, `layer.js`, `list.js`, `lwc.js`, `nav.js`, `navmap.js`, `replay.js`, `server.js`, `watch.js` | give a name ("" for an unnamed icon button), a text, or a row for a role alone |
+| `BAD_ARGS` | 76 | `access.js`, `act.js`, `checks.js`, `combinations.js`, `drag.js`, `form.js`, `go.js`, `improvements.js`, `layer.js`, `list.js`, `lwc.js`, `nav.js`, `navmap.js`, `replay.js`, `server.js`, `watch.js` | give a name ("" for an unnamed icon button), a text, or a row for a role alone |
 | `BUDGET_SPENT` | 1 | `server.js` | this session used its budget of {led.budget} tool calls: end an open scenario with a reason that starts "not tested:", then call sf_end |
 | `CANCELLED` | 2 | `server.js` | the caller cancelled sf_start, so {id} was closed |
 | `CLICK_MISSED` | 2 | `act.js` | "{...}" took the press, but the release did not reach it, so no click did: {why} |
@@ -1434,7 +1434,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `EDITOR_UNSUPPORTED` | 1 | `list.js` | the {column} cell editor has no one text, number or picklist box |
 | `FIELD_NOT_EDITABLE` | 3 | `act.js`, `form.js` | {apiName} is read-only for this user |
 | `FIELD_NOT_ON_FORM` | 3 | `assert.js`, `form.js` | {apiName} is not a field of {model.objectApiName} this user can see |
-| `FIELD_NOT_SHOWN` | 2 | `assert.js`, `form.js` | {apiName} is on this user's form model but the form does not show it |
+| `FIELD_NOT_SHOWN` | 4 | `assert.js`, `form.js` | {apiName} is on this user's form model but the form does not show it |
 | `FIELD_VALUE_MISMATCH` | 1 | `assert.js` | {apiName} expected {...} |
 | `FILTER_NOT_FOUND` | 1 | `list.js` | the list view holds no filter "{field} {operator} {value}" |
 | `FILTER_NOT_SAVED` | 1 | `list.js` | the list view holds {...} filters "{field} {operator} {value}", not {n} |
@@ -1456,10 +1456,10 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `NOT_ADMIN_ALIAS` | 1 | `preflight.js` | {org} connects as {user}, who lacks View All Data: these reads need an admin, as a user's own access hides objects and apps from them; give an admin's alias |
 | `NOT_DELETED` | 1 | `list.js` | {recordId} still answers {st} |
 | `NOT_FOCUSABLE` | 1 | `act.js` | the element took no focus (focus is on {landed}); aim at the button or link that holds it |
-| `NOT_FOUND` | 14 | `act.js`, `combinations.js`, `discover.js`, `files.js`, `improvements.js`, `layer.js`, `list.js`, `navmap.js` | no candidate {id} in {file} |
+| `NOT_FOUND` | 16 | `act.js`, `combinations.js`, `discover.js`, `files.js`, `improvements.js`, `layer.js`, `list.js`, `lwc.js`, `navmap.js` | no candidate {id} in {file} |
 | `NOT_MOVED` | 1 | `list.js` | no picklist of {recordId} took the value {to} |
 | `NOT_ON_LIST` | 2 | `list.js` | no list view is open: open one with sf_open_list first |
-| `NOT_ON_PAGE` | 4 | `lwc.js` | {lwcApiName} is not placed on {page} and no component showing now renders it; a parent on a closed tab is not searched, so open the parent first (sf_lwc_read it) |
+| `NOT_ON_PAGE` | 5 | `lwc.js` | {lwcApiName} is not placed on {page} and no component showing now renders it; a parent on a closed tab is not searched, so open the parent first (sf_lwc_read it) |
 | `NOT_RECORDING` | 1 | `server.js` | call sf_apex start first; or the recording ended at sf_apex stop |
 | `NOT_SAVED` | 3 | `list.js` | "{all}" did not tick |
 | `NOT_SEARCHABLE_YET` | 2 | `form.js` | {field.label}: this user reads record {value} ("{name}"), but its search, made again for up to 60 s, listed no record, only its full search ({full}); a record another user made can take about a minute to be searchable |
@@ -1572,7 +1572,44 @@ Some codes have cases that their message in the table does not show:
 - `sf_fill` in a text box presses Shift after it puts the text in, because some forms read a box only when a key comes. An example is a Chatter poll.
   Shift types nothing. The tool then stays in the box, but it leaves a Lightning date, time or number box. Some forms read a box only when the user leaves it.
   An example is the Filter Logic box of a list view, which shows no Save before that. Use `sf_press` with `Tab` there.
-- `BAD_ARGS` from `sf_wait`: a `text` or a `toast` that is empty, or a `type` with no `toast`. A route is refused before its first step.
+- `BAD_ARGS` from `sf_wait`: a `text` or a `toast` that is empty, a `type` with no `toast`, or an `exact` with a `toast`. With `any`, put `gone` and
+  `exact` in each condition. A route is refused before its first step.
+- `TIMEOUT` from `sf_wait`: no text on the page agrees with `text`. The rules of the match are these:
+  - The text matches whole words, in any letter case. "Active" is not found in "Inactive" or "Not_Active". The same rule applies with `gone`.
+  - A number is one word with its minus and its separators. "5" is not found in "2.5" or "-5", and "1" is not found in "1,000". But "100" is found in
+    "100.00", which is the same amount. A date with points, a version and a list are not one number: "2026" is found in "31.12.2026", and "2" is found
+    in "1,2,3". Two numbers with only a comma between them are read as a number with a decimal comma, so "10" is not found in "10,20".
+  - Two texts that the page draws with no gap between them are one word. "active" is not found in `In<b>active</b>`. A margin of 1 px or
+    more parts two words, and so does a line break, a button or an icon. A text that the page moves up or down out of its line is a word of its own, but a
+    superscript is not. The padding of a tag in the line, for example of a search highlight, parts
+    them only when it is more than a fifth of the font size. A word that goes on in the next line because the box is narrow is still one word.
+  - Japanese, Chinese, Thai, Lao, Khmer and Burmese put no space between words. In these scripts, a text is also found in a longer word.
+    A Korean text must start at the start of a word, but a particle can follow it.
+  - With `exact`, the text is the whole text of one element, in the letter case that the page shows: a CSS `text-transform` counts. A component that draws more text round its own text does not match.
+  - The text of a toast also matches in a longer word.
+- `found` in an `sf_wait` result is the text of the element that matched, cut to about 200 characters. It is the first copy that shows. The check in `sf_scenario` keeps it.
+- `neverSeen` and `coverUnchecked` of an `sf_wait` are in the result, and in its check in `sf_scenario`. They do not change the verdict.
+  With `exact`, `neverSeen` can also show when the last action removed a text that was only a part of its line.
+- Text with nothing drawn is not shown: a font size of 0, a place off the page that no scroll gets to, `content-visibility: hidden`, or a closed
+  `<details>`, which shows only its first summary.
+  `sf_wait` takes it as gone, also when only a part of the text is not drawn. `sf_assert_field` answers `FIELD_NOT_SHOWN` with `hidden: true`, also
+  for a part of the value, but it reads a value that is cut off at the end of its box. An opacity of 0 and `slds-assistive-text` still count as shown.
+- `FIELD_NOT_SHOWN` from `sf_assert_field` with `shows`: the one field on the page with the label is a different field, for example `Contact.Rating` in a panel of
+  a related record. `shows` gives its object and its name, also in the check in `sf_scenario`. Open the tab that holds the correct field first. A field without a name on the page is read.
+- `visible` of `sf_measure` and `sf_on_top` is 0 for an element that CSS hides with `visibility` or `content-visibility`. `inView` of `sf_measure` does not count it.
+- `AMBIGUOUS` for a component (`lwcApiName`): more than one copy shows. `copies` gives the text of each copy and the components that it is in. When the page
+  has the component in more than one place, `places` gives them. Give `lwcNth`, a number from 1. `nth` counts the elements in the component, not
+  the components. An `lwcNth` with no `lwcApiName` is `BAD_ARGS`.
+  - When the page has the component in more than one place, `lwcNth` is the number of the place, in the order of `places`. This is the order of the page's metadata,
+    and the order on the screen can be different. The same number is always the same place, and the tool opens its tab. A number larger than the number of places is
+    `NOT_FOUND`. When the page has no element for the place after its tab is open, the answer is `NOT_ON_PAGE`: a visibility rule can hide it. A copy that a
+    different component draws is not a place, thus it has no number.
+  - When the page has it in one place or in none, `lwcNth` is the number of the copy in page order. A number larger than the number of copies that show is `NOT_FOUND`.
+    The tool waits a maximum of 5 s for that copy and for a second one, and then until the count of the copies stays the same for 1 s.
+- `AMBIGUOUS` from `sf_assert_field`: more than one field on the page has the label, for example in the panel of a related record. The tool reads the one that
+  the page names as this field. When more than one field has that name and they show the same value, it reads that value. If no field has that name, or
+  the values are different, the tool gives this error, with `count` and `copies`, and records no check.
+  Read the stored value with `via: "api"`, and check what the page shows with `sf_wait`.
 - `START_TIMEOUT` from `sf_start` also occurs when the start deadline stops `sf_start` before it opens `app`: while it
   reads the app list, loads the page or waits for the app. This occurs when 60 s or less of the deadline was left
   when `sf_start` started to open the app. `APP_NOT_OPENED` is for an app that did not open in its own 60 s, and for
@@ -1621,6 +1658,20 @@ Some codes have cases that their message in the table does not show:
 result, when no check proves the PASS, when the route was not saved but can be saved by hand, when the call was cancelled, or when the
 session was started again during the call. It is also `false` when the browser closed, or `sf_end` ran, during the call. `stillOpen` gives the reason and what to do. When closing the browser fails, `closed` is also `false`. That session has
 no browser then, and `sf_end` only gives back what it recorded. The verdict is in the result in each case.
+
+On a positive scenario, `sf_scenario` `end` reads the last record of each check. A retry that passes removes a FAIL only when it is the same check.
+Two records are the same check when all of these are the same:
+
+- The tool, the expected value and the target. The target of an `sf_measure` or an `sf_on_top` is the element, `lwcNth` included. The target of an
+  `sf_wait` is its `lwcNth`, when you give it: waits on two copies of a component are two checks. Without `lwcNth`, a wait has no target, and a wait for the
+  same condition in a different component is the same check. A wait that passes with `lwcNth` also removes an earlier FAIL of the same condition without
+  `lwcNth`. A pass without `lwcNth` does not remove a FAIL with one, because it does not tell which copy passed.
+- The user, in `user`. An `sf_api` read with `as: "admin"` has the owner of the org alias as its user.
+- The page size, in `viewport`, when the check reads the page. An `sf_wait` in a popup has the size of the first page. After `sf_viewport` resizes a popup
+  that opened with its own size, a wait in it has the size of the popup and `popup: true`, thus it is a different check. An `sf_api` check and an `sf_assert_field` with `via: "api"` have no `viewport`.
+
+The `kind` of a scenario does not change while the scenario is open. A `plan` that changes it gives `BAD_ARGS`, and the tool applies nothing of that call.
+An open scenario that no plan named is positive. End the scenario, plan it with the other `kind`, then start it again.
 
 `sf_scenario` `end` also reads the last answer of each access check that `sf_verify_checks` ran on the session, for the org of the
 session. It finds the checks by the `requirement`: the text in the plan and the text in the check must be the same, but case, spaces,

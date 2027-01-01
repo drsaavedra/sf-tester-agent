@@ -18,6 +18,7 @@ const px = (by) => `${by.x || 0}, ${by.y || 0} px`;
 function check({ to, by }) {
   if (!to === !by) throw new SfUiError('BAD_ARGS', 'give to (the element to drop on) or by (an offset in px), one of them', { to, by });
   if (by && !by.x && !by.y) throw new SfUiError('BAD_ARGS', 'by moves nothing: give x or y in px', { by });
+  if (to?.lwcNth && !to.lwcApiName) throw new SfUiError('BAD_ARGS', 'to.lwcNth is a copy of a component: give to.lwcApiName with it', { to });
   if (to?.flexiPageApiName && !to.lwcApiName) throw new SfUiError('BAD_ARGS', 'to.flexiPageApiName is the page of a component: give to.lwcApiName with it', { to });
 }
 

@@ -273,8 +273,11 @@ test('sf_wait and sf_save say which passes prove less than they seem to', { time
   const { tools: listed } = await client.listTools();
   const said = (name) => listed.find((t) => t.name === name).description;
   assert.match(said('sf_wait'), /It does not read opacity: a faded text, or one at opacity 0, counts as shown, so gone waits for it too\. When a person must see the text, also expect elements\.0\.drawnOpacity 1 with sf_measure on it, unless it is disabled or meant to be faded/);
+  assert.match(said('sf_wait'), /Active is not found in Inactive, but Approved is found in Not Approved: read found, the text of the element that matched, or send exact\./);
+  assert.match(fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' '), /is proved with `sf_wait` on that text, with `exact` for a status or a picklist value\./);
   assert.match(said('sf_wait'), /coverUnchecked: true on a pass means that not every copy's cover was read in time/);
   assert.match(said('sf_wait'), /neverSeen: true on a gone pass means that no poll saw it showing/);
+  assert.match(said('sf_scenario'), /compared since start, each with its user and viewport, with the neverSeen or coverUnchecked of an sf_wait\./);
   assert.match(said('sf_save'), /With no values in the result, nothing was compared with the record: read the field back/);
 });
 

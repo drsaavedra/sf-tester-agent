@@ -8,14 +8,57 @@ const discover = require('./discover');
 const A = require('./anchors');
 const { instantOf } = require('./iso');
 const { plainNumber } = require('./act');
+const layer = require('./layer');
+const { composed } = require('./composed');
+const { whereabouts } = require('./lwc');
+
+// The fields among the items a label finds, in page order: an item inside another one is the same field. own: named so.
+const fieldsOf = composed((_, [els, name]) => {
+  const out = [];
+  els.forEach((el, i) => {
+    const above = chain(el);
+    const own = el.getAttribute('data-target-selection-name') === name;
+    const outer = out.find((o) => above.includes(o.el));
+    if (outer) outer.own ||= own; else out.push({ el, i, own });
+  });
+  return out.map(({ i, own }) => ({ i, own }));
+});
+
+// The field App Builder names on an item, or on what it is in: Contact.Rating; null for none.
+const NAMED = 'sfdc:RecordField.';
+const nameOf = composed((el, pre) => chain(el).map((n) => n.getAttribute?.('data-target-selection-name')).find((v) => v?.startsWith(pre)) ?? null);
+async function fieldOn(item) {
+  const [inside] = await item.locator(`[data-target-selection-name^="${NAMED}"]`).evaluateAll((els) => els.map((el) => el.getAttribute('data-target-selection-name')));
+  return (inside ?? await item.evaluate(nameOf, NAMED))?.slice(NAMED.length);
+}
+
+// The value an item shows, as text, with the element at it is in and the other texts of the item.
+async function valueOf(item, label, itemLabel, lookup) {
+  // A lookup's value is its link alone: the item can also hold a Change Owner button or a Created By date, and the
+  // link carries a visually hidden "Preview" control that innerText still reads.
+  const link = item.locator(`${A.lookup}, ${A.hoverableLink}`).first();
+  const linked = (await link.count()) ? (await link.innerText()).split('\n').map((l) => l.trim()).filter((l) => l && l !== 'Preview') : [];
+  if (linked.length && lookup) return { value: linked.join('\n'), at: link };
+  // CreatedDate shares the "Created By" item with the user's link: its value is the text after it (", 11/26/2026, 12:32 AM").
+  let lines = (await item.innerText()).split('\n').map((l) => l.trim());
+  if (linked.length) lines = lines.filter((l) => l !== 'Preview' && !linked.includes(l)).map((l) => l.replace(/^,\s*/, ''));
+  // A field with help text shows a help button whose assistive text ("Help <label>") innerText also reads.
+  const help = (await item.locator(A.helptext).allInnerTexts()).map((t) => t.trim());
+  const labels = [label, itemLabel].filter(Boolean).flatMap((l) => [l, `Edit ${l}`]);
+  // A blank line inside a Text Area's value is kept; blank lines around it are not.
+  return { value: lines.filter((l) => !labels.includes(l) && !(l && help.includes(l))).join('\n').replace(/^\n+|\n+$/g, ''),
+    at: item, labels: [...labels, ...help] };
+}
 
 // View mode shows "<label>\n<value>\nEdit <label>" inside the layout item that carries field-label, or on a
 // Dynamic Forms page inside the field element App Builder names sfdc:RecordField.<object>.<field>.
 // The page can label an item otherwise than object-info does ("Created By" for "Created By ID"): both are looked for.
 async function uiValue(s, recordId, label, objectApiName, apiName, itemLabel = label, lookup = true, timeout = undefined) {
   await nav.openRecord(s, recordId, { timeout });
-  const any = s.page.locator(`${A.layoutItem}[field-label="${label}"], ${A.layoutItem}[field-label="${itemLabel}"], [data-target-selection-name="sfdc:RecordField.${objectApiName}.${apiName}"]`);
-  const item = any.locator('visible=true').first();
+  const named = `${NAMED}${objectApiName}.${apiName}`;
+  const any = s.page.locator(`${A.layoutItem}[field-label="${label}"], ${A.layoutItem}[field-label="${itemLabel}"], [data-target-selection-name="${named}"]`);
+  const shown = any.locator('visible=true');
+  const item = shown.first();
   // The panel can still be rendering after the highlights: a short wait, then Details only when the page has one.
   // A field on neither is FIELD_NOT_SHOWN with the page's tabs. ponytail: a custom tab other than Details is not opened.
   const notShown = async () => {
@@ -23,6 +66,17 @@ async function uiValue(s, recordId, label, objectApiName, apiName, itemLabel = l
     const hidden = (await any.count()) > 0; // in the DOM, not visible: this page's or a background console tab's
     return new SfUiError('FIELD_NOT_SHOWN', hidden ? `${label} is in the page but hidden (a collapsed section, a tab other than Details, or another console tab)`
       : `${label} is on this user's layout but the record page shows it on neither the landing tab nor Details`, { apiName, label, tabs, hidden });
+  };
+  // innerText holds a text with nothing drawn (font-size 0, off the page, a collapsed box): the value's own text in at, less
+  // the labels, is read, scrolled to as a user would, or the item's first line, its label, when it is blank.
+  const seen = async (copies) => {
+    let want;
+    for (const { value, at, labels = [] } of copies) {
+      want = value.trim() || (await at.innerText()).trim().split('\n')[0];
+      const field = { value: want, labels: value.trim() ? labels : [] };
+      if (!want || !(await at.evaluate(layer.read, { covered: true, scroll: true, field })).hidden) return value;
+    }
+    throw new SfUiError('FIELD_NOT_SHOWN', `${label} is in the page but its text ${JSON.stringify(want)} is not drawn`, { apiName, label, hidden: true });
   };
   if (!(await item.waitFor({ state: 'visible', timeout: 3_000 }).then(() => true, () => false))) {
     const details = s.page.getByRole('tab', { name: 'Details', exact: true });
@@ -33,20 +87,30 @@ async function uiValue(s, recordId, label, objectApiName, apiName, itemLabel = l
   // The first load after the user collapses a section shows it open, then closes it (~200 ms on sfui-s4-cascade).
   // ponytail: a fixed 1 s settle on every read; a page that closes the section later than that still passes.
   if (await item.waitFor({ state: 'hidden', timeout: 1_000 }).then(() => true, () => false)) throw await notShown();
-  // A lookup's value is its link alone: the item can also hold a Change Owner button or a Created By date, and the
-  // link carries a visually hidden "Preview" control that innerText still reads.
-  const link = item.locator(`${A.lookup}, ${A.hoverableLink}`).first();
-  const linked = (await link.count()) ? (await link.innerText()).split('\n').map((l) => l.trim()).filter((l) => l && l !== 'Preview') : [];
-  if (linked.length && lookup) return linked.join('\n');
-  // CreatedDate shares the "Created By" item with the user's link: its value is the text after it (", 11/26/2026, 12:32 AM").
-  let lines = (await item.innerText()).split('\n').map((l) => l.trim());
-  if (linked.length) lines = lines.filter((l) => l !== 'Preview' && !linked.includes(l)).map((l) => l.replace(/^,\s*/, ''));
-  // A field with help text shows a help button whose assistive text ("Help <label>") innerText also reads.
-  const help = (await item.locator(A.helptext).allInnerTexts()).map((t) => t.trim());
-  const labels = [label, itemLabel, `Edit ${label}`, `Edit ${itemLabel}`];
-  // A blank line inside a Text Area's value is kept; blank lines around it are not.
-  return lines.filter((l) => !labels.includes(l) && !(l && help.includes(l)))
-    .join('\n').replace(/^\n+|\n+$/g, '');
+  // Another record's panel can show the label too: the item named as this field is read, else none is. A redraw can
+  // show two for a moment, so they are read again a second later, once.
+  for (let last = false; ; last = true) {
+    // Not evaluateAll, which counts in the page's own world, where synthetic shadow gives another order than nth does.
+    const items = await shown.elementHandles();
+    const fields = await s.page.locator('html').evaluate(fieldsOf, [items, named]);
+    const own = fields.filter((f) => f.own);
+    // The page can hold the field twice (key fields, then the details): copies with one value are read as one.
+    const read = [];
+    const lone = !own.length && fields.length === 1 && await fieldOn(shown.nth(fields[0].i));
+    // Fields of one record can share an item under another label (Created Date in "Created By"); no other name is this field.
+    const other = lone && !(itemLabel && itemLabel !== label && lone.startsWith(`${objectApiName}.`)) && lone;
+    if (last && other) {
+      throw new SfUiError('FIELD_NOT_SHOWN', `${label} of ${objectApiName}.${apiName} does not show: the one field with this label on the page is ${other}. Open the tab that holds the field first`, { apiName, label, shows: other, hidden: (await s.page.locator(`[data-target-selection-name="${named}"]`).count()) > 0 });
+    }
+    if (!other) for (const f of own.length || fields.length !== 1 ? own : fields) read.push(await valueOf(shown.nth(f.i), label, itemLabel, lookup));
+    if (read.length && read.every((c) => c.value === read[0].value)) return seen(read);
+    if (last && fields.length) {
+      const copies = (await Promise.all(fields.slice(0, 10).map((f) => items[f.i].evaluate(whereabouts, true)))).flat();
+      throw new SfUiError('AMBIGUOUS', `${fields.length} fields labelled ${label} show on the page, and ${own.length || 'none'} ${own.length ? 'are' : 'is'} named as ${objectApiName}.${apiName}, so the page value would be a guess: check the stored value with via api, and what the page shows with sf_wait`, { apiName, label, count: fields.length, copies });
+    }
+    if (last) throw await notShown();
+    await s.page.waitForTimeout(1_000);
+  }
 }
 
 // The stored value is the wanted one: equal, the same record by a 15-char id (id), or a display name (name).
@@ -67,7 +131,7 @@ const multiSet = (v) => [...new Set(String(v ?? '').split(';').map((x) => x.trim
 const NUMERIC = ['Double', 'Int', 'Long', 'Percent'];
 const num = (type, v) => (NUMERIC.includes(type) && !(type === 'Percent' ? /\p{Sc}/u : /[%\p{Sc}]/u).test(v) ? Number(plainNumber(v) ?? NaN) : NaN);
 
-// timeout bounds the record page load (navigation and first draw); the field's own waits add up to 14 s.
+// timeout bounds the record page load (navigation and first draw); the field's own waits add up to 15 s.
 async function fieldValue(s, recordId, apiName, expected, { via = 'both', timeout } = {}) {
   const model = await discover.formModel(s, recordId, { mode: 'View' });
   const onLayout = model.fields.find((f) => f.apiName === apiName);

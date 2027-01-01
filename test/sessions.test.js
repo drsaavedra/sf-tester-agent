@@ -305,6 +305,20 @@ test('a long tool snapshot is marked where it was cut', { timeout: 30_000 }, asy
   assert.equal((await call('sf_lwc_read', { recordId: 'a', lwcApiName: 'deep' }, 10_000)).body.snapshot.split('\n').slice(0, 3).join('\n'), '- region "A":\n - group:\n  - text: x', 'one space a level');
 });
 
+// No org: lwcNth goes on to the lookup from each kind of call, and is refused where no component is named, not ignored.
+test('lwcNth reaches the component lookup, and is BAD_ARGS with no lwcApiName', { timeout: 30_000 }, async (t) => {
+  const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
+  await call('sf_start', { org: 'stub' }, 10_000);
+  const at = { recordId: 'a', lwcApiName: 'copy', lwcNth: 2 };
+  const calls = [['sf_lwc_read', at], ['sf_click', { ...at, name: 'Go' }], ['sf_drag', { recordId: 'a', lwcApiName: 'long', text: 'Card', to: { text: 'Done', lwcApiName: 'copy', lwcNth: 2 } }]];
+  for (const [tool, args] of calls) assert.deepEqual((await call(tool, args, 10_000)).body.foundBy, { via: 'copy', nth: 2 }, tool);
+  const bare = [['sf_click', { name: 'Go', lwcNth: 2 }], ['sf_wait', { text: 'Go', lwcNth: 2, timeoutMs: 0 }], ['sf_drag', { text: 'Card', to: { text: 'Done', lwcNth: 2 } }]];
+  for (const [tool, args] of bare) {
+    const { body } = await call(tool, args, 10_000);
+    assert.deepEqual([body.code, /lwcNth is a copy of a component/.test(body.message)], ['BAD_ARGS', true], `${tool} ${JSON.stringify(body)}`);
+  }
+});
+
 // No org: the snapshot the tools return marks covered text, and a covered pass that never answers costs 2 s, not the call,
 // and says it did not run.
 test('a tool snapshot marks covered text and outlives a stuck covered pass', { timeout: 30_000 }, async (t) => {

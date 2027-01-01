@@ -371,8 +371,8 @@ async function resize(s, size) {
   return s.page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
 }
 
-// The size a saved route sets on its first page; a popup opens with its own again.
-const viewportOf = (s) => windows.base(s).viewportSize();
+// The size a saved route sets on its first page; a popup opens with its own again. front: the page in front, a popup too.
+const viewportOf = (s, { front = false } = {}) => (front ? s.page : windows.base(s)).viewportSize();
 
 // Chrome exits, but the GoogleUpdater it woke (its own process group) holds Chrome's stdout and stderr, so close()
 // waits until the updater quits, minutes later, and keeps this process alive. Give it 5 s first.
