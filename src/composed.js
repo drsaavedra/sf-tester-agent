@@ -11,6 +11,16 @@ const SHARED = `
   const up = (n) => { tree.currentNode = n; return n.assignedSlot || tree.parentNode() || (n.nodeType === 11 ? n.host : null); };
   const parentOf = (n) => { tree.currentNode = n; return tree.parentNode() || (n.nodeType === 11 ? n.host : null); };
   const chain = (n) => { const out = []; for (; n; n = up(n)) out.push(n); return out; };
+  // holders: the elements that hold n, itself first. effectOf: what n does to all that is drawn in it: its opacity (fade), or why its
+  // colours cannot be worked out. An element with no box does neither. mixers: the holders that do, but none outside a modal dialog or a popover.
+  const holders = (n) => chain(n).filter((e) => e.nodeType === 1);
+  const effectOf = (n, css = getComputedStyle(n)) => (css.display === 'contents' ? { fade: 1, why: null } : { fade: Number(css.opacity),
+    why: css.mixBlendMode !== 'normal' ? 'a blend mode' : css.filter !== 'none' ? 'a filter' : css.maskImage !== 'none' ? 'a mask' : null });
+  const mixers = (n, effect = effectOf) => {
+    const all = holders(n);
+    const top = all.findIndex((e) => e.matches(':modal, :popover-open'));
+    return (top < 0 ? all : all.slice(0, top + 1)).filter((e) => effect(e).fade < 1 || effect(e).why);
+  };
   const hitAt = (x, y) => {
     let hit = document.elementFromPoint(x, y);
     for (let in_; hit?.shadowRoot && (in_ = hit.shadowRoot.elementFromPoint(x, y)) && in_ !== hit;) hit = in_;

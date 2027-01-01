@@ -299,6 +299,10 @@ test('layer measure adds control and contrast only when asked, no org', { timeou
     assert.deepEqual([plain.control.name, plain.contrast.ok], ['In', true]);
     const mixed = 'its frame is faded or mixed with the page';
     for (const [css, around] of [['opacity:.3'], ['', 'opacity:.3'], ['filter:invert(1)'], ['mix-blend-mode:multiply'], ['mask-image:linear-gradient(#000, #0000)']]) assert.equal((await framed(css, { around })).contrast.unknown, mixed, css || around);
+    assert.equal((await framed('', { around: 'display:contents;opacity:.3' })).contrast.ok, true, 'an element with no box fades nothing');
+    const again = async (change) => { await framed('', { around: 'opacity:.3' }); await page.evaluate(change); return (await layer.measure(body, { frame: 'iframe', selector: 'button', contrast: true })).elements[0].contrast; };
+    assert.equal((await again(() => { const d = document.createElement('dialog'); document.querySelector('div').append(d); d.append(document.querySelector('iframe')); d.showModal(); return new Promise((ok) => { document.querySelector('iframe').onload = ok; }); })).ok, true, 'nor does one round an open dialog');
+    assert.equal((await again(() => Object.defineProperty(document.querySelector('iframe'), 'parentNode', { value: document.body }))).unknown, mixed, 'a faded one that the synthetic shadow leaves out of parentNode');
     assert.ok((await framed('content-visibility:hidden')).contrast.unknown, 'a hidden frame');
     assert.equal((await framed('opacity:.3', { button: 'disabled' })).contrast.exempt, 'disabled', 'a disabled control has no minimum in any frame');
   });

@@ -4,16 +4,14 @@
 const { composed } = require('./composed');
 const { held } = require('./semantics');
 
-// Runs in a world of its own, where LWC's synthetic shadow has not changed the page's reads, so its walk needs nothing from composed.js.
+// Runs in a world of its own, where LWC's synthetic shadow has not changed the page's reads.
 // ponytail: not seen: another element's own text or outer shadow under the text, a pseudo element in the flow, a closed shadow root.
 async function contrastOf(els) {
   const MAX_LINES = 300;
   const [STEP, MAX_ACROSS] = [8, 200]; // px between two points of a line, and the most points along it
   const COVERED = 'a layer over it';
   const unsure = (why) => { throw Object.assign(new Error(why), { unsure: true }); };
-  // The parent as drawn: a slot for what is slotted, a host for its shadow root.
-  const up = (n) => { const p = n.assignedSlot || n.parentNode; return p?.nodeType === 11 ? p.host ?? null : p?.nodeType === 1 ? p : null; };
-  const chain = (n) => { const out = []; for (; n; n = up(n)) out.push(n); return out; };
+  const holderOf = (n) => { do n = up(n); while (n && n.nodeType !== 1); return n; }; // the parent as drawn
   const kids = (n) => (n.shadowRoot ? [...n.shadowRoot.childNodes] : n.localName === 'slot' && n.assignedNodes().length ? n.assignedNodes() : [...n.childNodes]);
   const html = document.documentElement;
   const { body } = document;
@@ -35,19 +33,11 @@ async function contrastOf(els) {
     const memo = (fn) => { const seen = new Map(); return (n) => { if (!seen.has(n)) seen.set(n, fn(n)); return seen.get(n); }; };
     const moving = new Set(); // running changes of what was read
     const css = memo((n) => getComputedStyle(n));
-    // What an element does to all that is drawn in it: its opacity, or why that cannot be worked out.
     const effect = memo((n) => {
-      const c = css(n);
       for (const a of n.getAnimations()) if (a.playState === 'running' && a.effect.getKeyframes().some((k) => Object.keys(k).some((p) => /color|opacity|filter|background|fill/i.test(p)))) moving.add(a);
-      if (c.display === 'contents') return { fade: 1 };
-      return { fade: Number(c.opacity), why: c.mixBlendMode !== 'normal' ? 'a blend mode' : c.filter !== 'none' ? 'a filter' : c.maskImage !== 'none' ? 'a mask' : null };
+      return effectOf(n, css(n));
     });
-    // The elements that fade n or mix it, the outermost first. No ancestor fades a modal dialog or a popover.
-    const over = memo((n) => {
-      const all = chain(n);
-      const top = all.findIndex((a) => a.matches(':modal, :popover-open'));
-      return (top < 0 ? all : all.slice(0, top + 1)).reverse().filter((a) => effect(a).fade < 1 || effect(a).why);
-    });
+    const over = memo((n) => mixers(n, effect).reverse()); // the outermost first
     const shown = (n) => over(n).every((a) => effect(a).fade > 0);
     // What n itself paints behind its content: a colour, or the reason it is none.
     const fillOf = memo((n) => {
@@ -118,15 +108,15 @@ async function contrastOf(els) {
         return (runs.get(n).shift() ?? [n]).flatMap((m) => (m === n ? [n] : open(m)));
       };
       // Chrome names no row or row group at a point, and they paint under their cell.
-      const rows = (n) => { const out = [n]; if (css(n).display === 'table-cell') for (let p = up(n); p && /^table-(row|header|footer)/.test(css(p).display); p = up(p)) out.push(p); return out; };
+      const rows = (n) => { const out = [n]; if (css(n).display === 'table-cell') for (let p = holderOf(n); p && /^table-(row|header|footer)/.test(css(p).display); p = holderOf(p)) out.push(p); return out; };
       return document.elementsFromPoint(x, y).flatMap(open).flatMap(rows);
     };
     // Whether n's background is over q, which is listed after it: a box in the flow can be listed where its text is, and q paint between the two.
     // A positioned box, and all in it, is painted in one go, and an element is always over what holds it.
     const isOver = (n, q) => {
-      const own = new Set(chain(q));
-      for (let m = n; m && !own.has(m); m = up(m)) if (css(m).position !== 'static') return true;
-      return own.has(n) ? false : chain(n).includes(q);
+      const own = new Set(holders(q));
+      for (let m = n; m && !own.has(m); m = holderOf(m)) if (css(m).position !== 'static') return true;
+      return own.has(n) ? false : holders(n).includes(q);
     };
 
     // Each layer over the one before it. A faded element is painted on its own first, then at its opacity over what is under it.
@@ -151,7 +141,7 @@ async function contrastOf(els) {
     // The contrast of a colour drawn by box at a point; null where the page does not draw box there (an overflow cuts it).
     const at = (box, colour, x, y, layers) => {
       const k = layers.indexOf(box);
-      const modal = chain(box).find((n) => n.matches(':modal'));
+      const modal = holders(box).find((n) => n.matches(':modal'));
       // Behind an open dialog nothing takes a hit, and the dialog is not there.
       if (k < 0) { if (css(box).interactivity === 'inert' || (modals.length && !layers.includes(modal))) unsure('a part of the page that is inert'); return null; }
       const groups = groupsOf(box);
@@ -170,8 +160,8 @@ async function contrastOf(els) {
         under.unshift({ colour: fill, groups: groupsOf(n) });
         if (fill[3] === 1 && !over(n).length) { solid = n; break; }
       }
-      if (modal && !(solid && chain(solid).includes(modal))) unsure('the page behind its dialog');
-      if (inert.some((n) => (!solid || chain(n).includes(solid)) && paintsAt(n, x, y))) unsure('a part of the page that is inert');
+      if (modal && !(solid && holders(solid).includes(modal))) unsure('the page behind its dialog');
+      if (inert.some((n) => (!solid || holders(n).includes(solid)) && paintsAt(n, x, y))) unsure('a part of the page that is inert');
       if (!solid) {
         const { colour: fill, why } = fillOf(canvasOf);
         if (why) unsure(why);
@@ -187,9 +177,9 @@ async function contrastOf(els) {
     function* linesOf(n) {
       if (n.nodeType === 3) {
         const start = n.data.search(/\S/);
-        const own = up(n);
+        const own = holderOf(n);
         let box = own;
-        while (box && css(box).display === 'contents') box = up(box);
+        while (box && css(box).display === 'contents') box = holderOf(box);
         if (start < 0 || !box || css(own).visibility !== 'visible' || !box.checkVisibility()) return;
         const range = document.createRange();
         range.setStart(n, start);
@@ -225,7 +215,7 @@ async function contrastOf(els) {
 
     // An inactive control has no minimum, and neither has its label.
     const OFF = ':disabled:not(fieldset), [aria-disabled="true"]';
-    const inactive = (n) => chain(n).some((a) => a.matches(OFF) || (a.localName === 'label' && a.control?.matches(OFF)));
+    const inactive = (n) => holders(n).some((a) => a.matches(OFF) || (a.localName === 'label' && a.control?.matches(OFF)));
 
     // The lowest contrast along a line, where the page is now. off: some of it is outside the window.
     const along = (line) => {
@@ -268,7 +258,7 @@ async function contrastOf(els) {
         n.scrollTo({ left: left + (r.left + r.right - box.left - box.right) / 2, top: top + (r.top + r.bottom - box.top - box.bottom) / 2, behavior: 'instant' });
       };
       try {
-        for (const n of chain(line.box.matches('input, textarea, select') ? up(line.box) : line.box)) {
+        for (const n of holders(line.box.matches('input, textarea, select') ? holderOf(line.box) : line.box)) {
           const c = css(n);
           if (n !== html && n !== body && [c.overflowX, c.overflowY].some((o) => /auto|scroll/.test(o))) move(n, n.getBoundingClientRect(), n.scrollLeft, n.scrollTop);
         }

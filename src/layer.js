@@ -499,14 +499,13 @@ async function measure(scope, { frame, ...opts } = {}) {
   if (!frame) return measureIn(scope, opts);
   const iframe = await oneFrame(scope, frame, opts.timeout ?? 10_000);
   const own = live(await iframe.evaluate(read, { hit: false, withBox: true })); // first, since it waits for the iframe's own fade
-  const map = await iframe.evaluate((f) => {
+  const map = await iframe.evaluate(composed((f) => {
     const r = f.getBoundingClientRect();
     const c = getComputedStyle(f);
     const [sx, sy] = [r.width / f.offsetWidth || 1, r.height / f.offsetHeight || 1]; // a CSS transform on it or above
-    let mixed = false; // it, or what holds it, is faded or mixed with the page, which nothing inside it can read
-    for (let n = f; n; n = n.assignedSlot || n.parentNode || n.host) if (n.nodeType === 1) { const s = getComputedStyle(n); mixed ||= Number(s.opacity) < 1 || s.filter !== 'none' || s.mixBlendMode !== 'normal' || s.maskImage !== 'none'; }
+    const mixed = mixers(f).length > 0; // it, or what holds it, is faded or mixed with the page, which nothing inside it can read
     return { x: r.left + (f.clientLeft + parseFloat(c.paddingLeft)) * sx, y: r.top + (f.clientTop + parseFloat(c.paddingTop)) * sy, sx, sy, mixed };
-  });
+  }));
   const out = await measureIn(iframe.contentFrame().locator('body'), opts, own);
   const px = (v) => Math.round(v * 10) / 10;
   const [X, Y] = [(v) => map.x + v * map.sx, (v) => map.y + v * map.sy];
