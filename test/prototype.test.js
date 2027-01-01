@@ -402,14 +402,30 @@ test('compare: a page held to the prototype, no org', { timeout: 120_000 }, asyn
     assert.deepEqual((await localFailed(html, html.replace('13.33px', '13.6px')))[0].style, { expected: { fontSize: 13.3 }, page: { fontSize: 13.6 } });
   });
 
-  await t.test('a colour read under the mouse, in focus or on its way says so', async () => {
+  await t.test('a colour that differs under the mouse or in focus is unread, and one on its way fails and says so', async () => {
     const html = '<style>button{color:#111111} button:hover{color:#222222}</style><button>Go</button>';
-    const [e] = (await readAt(html)).elements;
-    const during = async (css, act) => { await page.mouse.move(600, 600); await open(html.replace('button:hover{color:#222222}', css)); await act(); return (await prototype.compare(page.locator('body'), [e]).catch((x) => x.evidence.failed[0].style))?.during; };
-    assert.equal(await during('button:hover{color:#222222}', () => page.getByRole('button').hover()), 'hover');
-    assert.equal(await during('button:focus{color:#222222}', () => page.getByRole('button').focus()), 'focus');
-    assert.equal(await during('button{animation:x 60s} @keyframes x{from,to{color:#222222}}', () => {}), 'an animation');
-    assert.equal(await during('button{color:#222222}', () => {}), undefined);
+    const look = async (css, act = () => {}, [from, built] = [html, html]) => {
+      const [e] = (await readAt(from)).elements;
+      await page.mouse.move(600, 600);
+      await open(built.replace('button:hover{color:#222222}', css));
+      await act();
+      const r = await prototype.compare(page.locator('body'), [e]).catch((x) => x.evidence);
+      return r.failed?.[0].style.during ?? (r.failed ? 'fails' : r.unread?.[e.id].style ?? 'passes');
+    };
+    const go = page.getByRole('button');
+    const hover = { color: 'rgb(34, 34, 34) now, but the mouse is over it: sf_hover another element, then compare again' };
+    const focus = { color: 'rgb(34, 34, 34) now, but it has the focus: sf_press Tab to move the focus, then compare again' };
+    assert.deepEqual(await look('button:hover{color:#222222}', () => go.hover()), hover);
+    assert.deepEqual(await look('button:focus{color:#222222}', () => go.focus()), focus);
+    assert.deepEqual(await look('button:is(:hover,:focus){color:#222222}', () => go.click()), hover, 'just clicked: the mouse first');
+    await page.mouse.move(600, 600);
+    assert.deepEqual(await look('button:focus{color:#222222}', () => go.click().then(() => page.mouse.move(600, 600))), focus, 'then the focus');
+    assert.equal(await look('button:hover{color:#111111}', () => go.hover()), 'passes', 'no difference, so nothing is unread');
+    assert.equal(await look('button{animation:x 60s} @keyframes x{from,to{color:#222222}}'), 'an animation');
+    assert.equal(await look('button{color:#222222}'), 'fails');
+    const pill = '<style>div{width:200px;height:60px;background:#abcdef} div:hover{background:#123456}</style><div><b>Here</b></div>';
+    const padded = [pill.replace('<div><b>Here</b></div>', '<div>Here</div>'), pill];
+    assert.match((await look('', () => page.mouse.move(150, 50), padded)).backgroundColor, /^rgb\(18, 52, 86\) now, but the mouse/, 'over the box that paints it, beside its text');
   });
 
   await t.test('a part behind an open dialog is refused', async () => {

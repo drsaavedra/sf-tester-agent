@@ -282,8 +282,11 @@ The answer of a `compare` has these parts:
 - `PROTOTYPE_MISMATCH` fails the check. `failed` gives each element that is different, with the expected value and the value of the page. When no
   element has the label, `failed` names the element in its place: one of the same role with the same neighbours. If there is none, it is `not shown`.
 - `told` is a difference that is not a failure: a different role, more elements with the same label, or a label on a different side of its control.
-- `unread` gives each part that the tool could not compare, with the reason. `pictures` counts the images, the icons outside a control, the canvases and
-  the iframes: the tool does not compare them. `blocked` of a `read` gives the addresses that the file asked for. Report all of these as not checked.
+- `unread` gives each part that the tool could not compare, with the reason. A style that is different while the mouse is over the element, or while the
+  element has the focus, is also in `unread`. The cause can be the last click of the tester. The reason tells how to compare again: `sf_hover` on
+  another element, or `sf_press` with `Tab`.
+- `pictures` counts the images, the icons outside a control, the canvases and the iframes: the tool does not compare them. `blocked` of a `read` gives the
+  addresses that the file asked for. Report these and `unread` as not checked.
 
 A `compare` is a check of its scenario and a step of its saved route. The route has no `read` step, because each `compare` draws the file. The
 catalogue keeps the path of the file relative to its own folder, thus keep the two together. A replay compares the page with the file as it is at that time.

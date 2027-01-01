@@ -331,8 +331,8 @@ async function read(browser, { path: file, root = 'body', press = [], text, sele
   })(), Date.now() + timeout, 'the file')).catch(late);
 }
 
-// What the page draws for each part of a style (want): { differs: { part: [expected, page] }, unread: { part: why }, during }. text: el holds a text, and
-// more: others too. The box of a text is the nearest element round it that paints one and holds nothing else.
+// What the page draws for each part of a style (want): { differs: { part: [expected, page] }, unread: { part: why }, during }; one that differs under the
+// mouse or in focus is unread. text: el holds a text, and more: others too. The box of a text is the nearest element round it that paints one and holds nothing else.
 const lookAgainst = composed((el, { want, text, more, px }) => {
   const pen = new OffscreenCanvas(1, 1).getContext('2d');
   const rgba = (colour) => { // in any notation Chrome gives, as four numbers of 0 to 255
@@ -376,8 +376,11 @@ const lookAgainst = composed((el, { want, text, more, px }) => {
   }
   const moving = [el, holder].some((n) => n.getAnimations().some((a) => a.playState === 'running' && a.effect.getComputedTiming().endTime !== Infinity));
   // The name is given because a page with no doctype takes :hover alone for links only.
-  const during = moving ? 'an animation' : el.matches(`${el.localName}:hover`) ? 'hover' : el.matches(':focus') ? 'focus' : undefined;
-  return { differs, unread, during };
+  const hovered = [el, holder].some((n) => n.matches(`${n.localName}:hover`));
+  if (!hovered && ![el, holder].some((n) => n.matches(':focus'))) return { differs, unread, during: moving ? 'an animation' : undefined };
+  const rest = hovered ? 'the mouse is over it: sf_hover another element, then compare again' : 'it has the focus: sf_press Tab to move the focus, then compare again';
+  for (const [part, [, page]] of Object.entries(differs)) unread[part] = `${page} now, but ${rest}`;
+  return { differs: {}, unread };
 });
 
 // Each element of the prototype (mine) with the one of the page (theirs) of its role and label, as a Map. Several of one label pair up in their order;
