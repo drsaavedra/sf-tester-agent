@@ -1096,10 +1096,10 @@ tool('sf_login_as', 'Become another user for this whole session, until sf_start 
 tool('sf_whoami', 'The user Id the page runs as, app (the Lightning app the page is in) and apps (the Lightning apps this user can open: label, developerName, console); app null and appReason when they cannot be read, and appReason beside app when it was read from the navigation bar because Lightning did not name it (after a Visualforce page). density is the user\'s display density, as sf_measure gives it.', {}, async () => {
   const s = need();
   const userId = await lib.session.whoAmI(s);
-  const density = await lib.session.density(lib.window.base(s));
   const list = await lib.session.apps(s).catch((e) => e);
-  if (list instanceof Error) return { userId, density, app: null, apps: null, appReason: String(list.message).slice(0, 300) };
-  return { userId, density, ...(await appNow(s, list)), apps: list.map(({ id, ...a }) => a) };
+  const inApp = list instanceof Error ? { app: null, apps: null, appReason: String(list.message).slice(0, 300) } : { ...(await appNow(s, list)), apps: list.map(({ id, ...a }) => a) };
+  // Last: the app lookup waits for a page that still loads, which names no density yet.
+  return { userId, density: await lib.session.density(lib.window.base(s)), ...inApp };
 });
 
 tool('sf_open_record', 'Open a record page, a report (00O) or a dashboard (01Z) and wait until it has loaded. A report or dashboard sits in an iframe: it returns frame, to pass to the tools that take one, and the snapshot inside it. Returns highlights false when the page has no Highlights Panel (a template with none): the tools that use its actions cannot. Throws RECORD_UNAVAILABLE when the user cannot see it, UNSUPPORTED_LANGUAGE for a non-English user.',

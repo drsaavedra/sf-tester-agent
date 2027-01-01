@@ -1407,6 +1407,13 @@ test('a layout reading over which the page loaded again at another density names
   }
 });
 
+// Started in an app, so the lookup of sf_whoami is the first one.
+test('sf_whoami reads the density once the app lookup has waited for the page', { timeout: 30_000 }, async (t) => {
+  const { call } = await serve(t, { app: 'SfUi_App', env: { STUB_DENSITY: ',Compact', STUB_APP_LOADS: '1' } });
+  const { body } = await call('sf_whoami');
+  assert.deepEqual([body.app?.developerName, body.density], ['SfUi_App', 'Compact'], JSON.stringify(body));
+});
+
 test('a scenario that ends PASS with a failed sf_measure is FAIL; one expect holds the route to NO_CHECK without it', { timeout: 30_000 }, async (t) => {
   const { call, saved } = await serve(t);
   const hold = { selector: 'x', expect: { path: 'elements.0.rect.height', value: 200 } };
