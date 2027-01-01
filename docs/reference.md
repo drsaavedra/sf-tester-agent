@@ -1744,7 +1744,7 @@ Some codes have cases that their message in the table does not show:
 - `NO_STEPS`: the scenario holds no step.
 - `NEGATIVE`: a negative scenario saves no route, because its step that fails on purpose is never captured.
 - `NO_CHECK`: no check ran in the scenario, none ran after its page opened, or each one is weak. A check is weak when its `expect` copies
-  a reading of the same run. The `name` that an `sf_press` with `to` gave is such a reading too, unless `to` had that name. An `sf_wait` with `any` is weak when only an error toast met it and the condition names no `type`. The
+  a reading of the same run. The `name` that an `sf_press` with `to` gave is such a reading too, unless it was the `name` or the `text` in `to`. An `sf_wait` with `any` is weak when only an error toast met it and the condition names no `type`. The
   types are `success`, `error`, `warning` and `info`. An `sf_wait` with `gone` is weak when it has `cutShort: true`: `timeoutMs` ended before the 3 s.
   An `sf_wait` with `maybeUnsaved: true` is weak too, and a check that gave `CANNOT_TELL`. A check of only `density` does not count: it can fail a scenario, but it does not prove the layout. An `sf_wait` with `gone: true` on `Refresh Now`
   does not count either: it only shows that the density was saved.

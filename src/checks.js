@@ -199,7 +199,7 @@ const recorded = (ledgers, idOf, tool, handler, ranAs) => async (args, extra = {
     record(led.checks, rec); led.used = Date.now();
     // The name that a press gave is a reading too, unless the press was aimed by it: then the run had it before.
     const { control } = (tool === 'sf_press' && (out ?? err.evidence)) || {};
-    if (control?.named && control.name !== args.to.name && led.readings === readings) look(null, { control });
+    if (control?.named && ![args.to.name, args.to.text].includes(control.name) && led.readings === readings) look(null, { control });
   } else if (led && led.readings === readings && LAYOUT.includes(tool) && !args.expect && out && !err && !extra.signal?.aborted) { // a look the client cancelled was never seen
     look(JSON.stringify(pick(args, AIM)), out);
   }
