@@ -269,6 +269,9 @@ test('a file as it stands after a press, its animations at their end, no org', {
   const html = `<style>@keyframes out { to { opacity: 0 } } @keyframes in { from { opacity: 0 } }</style>
     <button onclick="this.insertAdjacentHTML('afterend', '<p style=\\'animation: out .2s 9s forwards\\'>Crew saved</p><p style=\\'animation: in .2s 9s both\\'>Next step</p><p style=\\'animation: out .9s forwards\\'>Old step</p>')">Save</button>`;
   assert.deepEqual(ids(await read(html, { press: ['Save'], text: 'Crew saved' })), ['button:Save', 'text:Crew saved', 'text:Next step'], 'a message that fades later is there, one that fades in is in, one that fades now is gone');
+  const late = `<style>@keyframes in { to { opacity: 1; visibility: visible } } @keyframes out { to { opacity: 0 } } .in { opacity: 0; animation: in .2s 9s forwards } .out { animation: out .2s 9s forwards }</style>
+    <p class="in">Card</p><p class="in" style="opacity:1;visibility:hidden">Hint</p><div class="in"><p class="out">Saved</p></div><p style="opacity:0">Never</p><p>Crew</p>`;
+  assert.deepEqual(ids(await read(late)), ['text:Card', 'text:Hint', 'text:Saved', 'text:Crew'], 'hidden until its late start is in, also round one that fades out later');
 });
 
 test('the look that the file\'s own CSS sets on the element itself, no org', { timeout: 90_000 }, async (t) => {

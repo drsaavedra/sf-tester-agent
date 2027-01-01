@@ -266,6 +266,8 @@ The tester uses `sf_prototype`, which has two actions:
 - `read` draws the file in a separate browser, at the size of the tested page. It lists each control, each heading, and each text that no control
   holds. An element has an `id`, its label and its state. It also has the nearest element on its left (`rightOf`) and above it (`below`). `style` has
   only the colours and the sizes that a CSS rule of the file sets on that element. An inherited value or a rule for `*` does not count.
+  The tool reads the file with each animation at its end, thus an element that fades in later is in the list. An animation that did not start stays
+  so when its element shows now: a message that fades out later is in the list too.
 - `compare` holds each element to the component, the modal or the page. It compares the label, the state, the position and the
   `style`. Sizes and positions have a tolerance of 1 px, and a font size has 0.1 px. It uses no page coordinates, thus the screen can be at a different
   position on the page.
