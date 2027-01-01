@@ -1,13 +1,14 @@
 'use strict';
 
-// A prototype (an HTML file) as the list of what it draws: each control, heading and text, with its state, its neighbours and the look its own CSS sets.
-// The file is someone else's page, so it is drawn with no way out: no cookies, no network, no local file.
+// A prototype (an HTML file) as the list of what it draws: each control, heading and text, with its state, its neighbours and the look its own CSS sets,
+// and that list held to a page (compare). The file is someone else's page, so it is drawn with no way out: no cookies, no network, no local file.
 const fs = require('node:fs');
 const path = require('node:path');
 const { SfUiError } = require('./errors');
 const { composed } = require('./composed');
 const { held, read: controlsOf } = require('./semantics');
 const { newContext, resolve } = require('./act');
+const { RELATIONS, RELATION_PX } = require('./checks');
 const { VIEWPORT, byDeadline } = require('./session');
 
 const HOME = 'https://prototype.invalid/'; // a web address, since Chrome lets no web page load a file: URL
@@ -97,17 +98,27 @@ const list = composed((found, kinds) => {
     range.selectNodeContents(t);
     return seen(range.getBoundingClientRect(), t, 'static');
   };
+  // What scrolls n inside root, each as its place in all and its box.
+  const ports = (n) => chain(up(n)).flatMap((a) => {
+    if (a.nodeType !== 1 || !order.has(a) || a === document.body || a === document.documentElement) return [];
+    const css = getComputedStyle(a);
+    if (!/auto|scroll/.test(css.overflowX + css.overflowY) || (a.scrollHeight <= a.clientHeight && a.scrollWidth <= a.clientWidth)) return [];
+    const r = a.getBoundingClientRect();
+    return [[order.get(a), { x: r.left + scrollX, y: r.top + scrollY, right: r.right + scrollX, bottom: r.bottom + scrollY }]];
+  });
   const out = [];
   const own = new Map(); // each control and heading
+  const labels = new Map(); // each label of a control, with the place of the control in maybe
   for (const [i, n] of found.maybe.entries()) {
     if (!kinds[i]) continue;
     own.set(n, true);
+    for (const l of n.labels ?? []) labels.set(l, i);
     const box = boxOf(n);
-    if (box) { out.push({ kind: kinds[i], i, box, el: n, at: order.get(n) }); continue; }
+    if (box) { out.push({ kind: kinds[i], i, box, el: n, ports: ports(n), at: order.get(n) }); continue; }
     // A checkbox hidden under the box its label draws is where that box is, or its label.
     const label = [...(n.labels ?? [])].find(boxOf);
     const mark = label && [...label.querySelectorAll('*')].find((c) => !/\S/.test(c.textContent) && boxOf(c));
-    if (label) out.push({ kind: kinds[i], i, box: boxOf(mark ?? label), el: null, at: order.get(n) });
+    if (label) out.push({ kind: kinds[i], i, box: boxOf(mark ?? label), el: null, ports: ports(mark ?? label), at: order.get(n) });
   }
   const holder = (n) => chain(n).find((a) => own.has(a));
   const { text, nodes } = drawnOf(found.root);
@@ -132,7 +143,7 @@ const list = composed((found, kinds) => {
     const el = chain(its[0]).find((a) => a.nodeType === 1 && its.every((t) => chain(t).includes(a)));
     // An element that holds more than this text has a box of its own, which is not the text's.
     const more = nodes.some(([t]) => !its.includes(t) && /\S/.test(t.data ?? t.value) && chain(t).includes(el)) || [...own.keys()].some((n) => chain(n).includes(el));
-    out.push({ kind: 'text', label, box: { x, y, right, bottom, width: right - x, height: bottom - y }, el, more, at: order.get(its[0]) });
+    out.push({ kind: 'text', label, box: { x, y, right, bottom, width: right - x, height: bottom - y }, el, more, ports: ports(its[0]), labels: chain(its[0]).map((a) => labels.get(a)).find((i) => i !== undefined), at: order.get(its[0]) });
   }
   const pictures = {};
   for (const n of found.all) {
@@ -204,41 +215,75 @@ const look = (el, { rules, more }) => {
   return out;
 };
 
-const NEAR_PX = 1; // a browser rounds
-const sameRow = (a, b) => Math.min(a.bottom, b.bottom) - Math.max(a.y, b.y) >= Math.min(a.height, b.height) / 2;
-// The nearest element to the left in the row of a, and the nearest one above it.
-function neighbours(a, all) {
-  const nearest = (some, far) => some.reduce((best, b) => (!best || far(b) < far(best) ? b : best), undefined);
-  const aside = (b) => Math.max(0, b.box.x - a.box.right, a.box.x - b.box.right);
-  const left = nearest(all.filter((b) => b !== a && b.box.right <= a.box.x + NEAR_PX && sameRow(a.box, b.box)), aside);
-  const over = nearest(all.filter((b) => b !== a && b.box.bottom <= a.box.y + NEAR_PX), (b) => Math.hypot(aside(b), a.box.y - b.box.bottom));
-  return { ...(left && { rightOf: left.id }), ...(over && { below: over.id }) };
+const PLACE = Symbol('place'); // where an element stands, hidden from every answer: { box, ports, unit, of }
+
+// The boxes of two places, each cut to what scrolls it and not the other: a row far down a list stands in the list. One scrolled out has no height.
+// part: box, or unit: a control and its label as one box.
+function boxesOf(a, b, part = 'box') {
+  const cut = (box, [, w]) => {
+    const [x, y, right, bottom] = [[box.x, 'x', 'right'], [box.y, 'y', 'bottom'], [box.right, 'x', 'right'], [box.bottom, 'y', 'bottom']].map(([v, low, high]) => Math.min(Math.max(v, w[low]), w[high]));
+    return { x, y, right, bottom, width: right - x, height: bottom - y };
+  };
+  return [[a, b], [b, a]].map(([p, q]) => p.ports.filter(([key]) => !q.ports.some(([other]) => other === key)).reduce(cut, p[part]));
+}
+const inRow = (boxes) => boxes.every((b) => b.height > 0);
+// Whether a stands to b in the relation, rightOf (in one row) or below: one rule for the prototype and the page.
+function holds(relation, a, b, part) {
+  const boxes = boxesOf(a, b, part);
+  return RELATIONS[relation](...boxes) <= RELATION_PX && (relation === 'below' || (inRow(boxes) && RELATIONS.sameRow(...boxes) <= 0));
+}
+// The nearest element to the left in the row of e, and the nearest one above it: [[relation, element]].
+function neighbours(e, all) {
+  return ['rightOf', 'below'].flatMap((relation) => {
+    let [best, least] = [null, Infinity];
+    for (const other of all) {
+      if (other === e || !holds(relation, e[PLACE], other[PLACE])) continue;
+      const [a, b] = boxesOf(e[PLACE], other[PLACE]);
+      const aside = Math.max(0, b.x - a.right, a.x - b.right);
+      const far = relation === 'below' ? Math.hypot(aside, a.y - b.bottom) : aside;
+      if (far < least) [best, least] = [other, far];
+    }
+    return best ? [[relation, best]] : [];
+  });
 }
 
-// The elements under root (a handle) as { id, kind, role, label, state, rightOf, below, style }, ids in them being those of the neighbours.
-async function elementsOf(root) {
+// What root (a handle) draws: elements, each { id, kind, role, label, state } with its PLACE, and for each the element whose look counts (els, null for
+// none) and whether that one holds more than the element (more). behind: what to do when root is under an open dialog.
+async function elementsOf(root, behind) {
   const found = await root.evaluateHandle(collect);
-  if (await found.evaluate((f) => f.behind)) throw new SfUiError('NOT_FOUND', 'root is behind a dialog that is open: leave root out to read the dialog');
+  if (await found.evaluate((f) => f.behind)) throw new SfUiError('NOT_FOUND', behind);
   const array = async (handle) => [...(await handle.getProperties()).values()].map((h) => h.asElement());
   const controls = await controlsOf(await array(await found.getProperty('maybe')));
   const kinds = controls.map(({ role }) => (CONTROLS.includes(role) ? 'control' : role === 'heading' ? 'heading' : null));
   const listed = await found.evaluateHandle(list, kinds);
-  const { elements, pictures } = await listed.evaluate((l) => ({ pictures: l.pictures, elements: l.elements.map(({ el, at, ...e }) => ({ ...e, drawn: !!el })) }));
-  const els = await array(await listed.evaluateHandle((l) => l.elements.map((e) => e.el).filter(Boolean)));
-  const rules = await rulesOf(els);
-  const styles = await Promise.all(els.map((el, k) => el.evaluate(look, { rules: rules[k], more: !!elements.filter((e) => e.drawn)[k].more })));
+  const { raw, pictures } = await listed.evaluate((l) => ({ pictures: l.pictures, raw: l.elements.map(({ el, at, ...e }) => e) }));
+  const els = await array(await listed.evaluateHandle((l) => l.elements.map((e) => e.el)));
   const ids = new Set();
-  for (const e of elements) {
+  const elements = raw.map((e) => {
     const { role, name, named, ignored, ...state } = controls[e.i] ?? {};
-    e.label ??= name.replace(/\s+/g, ' ').trim();
-    const base = `${e.kind === 'control' ? role : e.kind}:${e.label.slice(0, 60)}`;
-    e.id = base;
-    for (let n = 2; ids.has(e.id); n += 1) e.id = `${base} #${n}`;
-    ids.add(e.id);
-    if (e.kind === 'control') Object.assign(e, { role, state });
-    e.style = e.drawn ? styles.shift() : {};
+    const label = e.label ?? name.replace(/\s+/g, ' ').trim();
+    const base = `${e.kind === 'control' ? role : e.kind}:${label.slice(0, 60)}`;
+    let id = base;
+    for (let n = 2; ids.has(id); n += 1) id = `${base} #${n}`;
+    ids.add(id);
+    const of = e.labels ?? e.i; // one number for a control and its label
+    const parts = raw.filter((o) => o === e || (of !== undefined && (o.labels ?? o.i) === of)).map((o) => o.box);
+    const [x, y, right, bottom] = [Math.min(...parts.map((b) => b.x)), Math.min(...parts.map((b) => b.y)), Math.max(...parts.map((b) => b.right)), Math.max(...parts.map((b) => b.bottom))];
+    return Object.defineProperty({ id, kind: e.kind, ...(e.kind === 'control' && { role }), label, ...(e.kind === 'control' && { state }) }, PLACE, { value: { box: e.box, ports: e.ports, unit: { x, y, right, bottom, width: right - x, height: bottom - y }, of } });
+  });
+  return { elements, els, more: raw.map((e) => !!e.more), pictures };
+}
+
+// The elements of a prototype under root, each with its neighbours (rightOf, below: their ids) and its style.
+async function drawnBy(root) {
+  const { elements, els, more, pictures } = await elementsOf(root, 'root is behind a dialog that is open: leave root out to read the dialog');
+  const rules = await rulesOf(els.filter(Boolean));
+  for (const [k, e] of elements.entries()) {
+    const style = els[k] ? await els[k].evaluate(look, { rules: rules.shift(), more: more[k] }) : {};
+    for (const [relation, other] of neighbours(e, elements)) e[relation] = other.id;
+    if (Object.keys(style).length) e.style = style;
   }
-  return { pictures, elements: elements.map((e) => ({ id: e.id, kind: e.kind, ...(e.role && { role: e.role }), label: e.label, ...(e.state && { state: e.state }), ...neighbours(e, elements), ...(Object.keys(e.style).length && { style: e.style }) })) };
+  return { elements, pictures };
 }
 
 // Draws the file and reads it: { elements, blocked, pictures }. root: the part that is the screen. press: names of buttons to press first, in their order.
@@ -260,11 +305,184 @@ async function read(browser, { path: file, root = 'body', press = [], text, view
     const scope = page.locator(`css=${root}`);
     const count = await scope.count();
     if (count !== 1) throw new SfUiError(count ? 'AMBIGUOUS' : 'NOT_FOUND', `${count} elements of the prototype match root ${root}: give a selector that matches one`, { root, count });
-    const { elements, pictures } = await elementsOf(await scope.elementHandle());
+    const { elements, pictures } = await drawnBy(await scope.elementHandle());
     const asked = blocked.size ? { blocked: [...blocked] } : {};
     if (!elements.length) throw new SfUiError('NOT_FOUND', `the prototype draws no control, heading or text in ${root}${blocked.size ? `; it asked for ${blocked.size} files that it does not hold (blocked), and it gets none: save it as one file` : ''}`, { root, ...asked });
     return { elements, ...asked, ...(Object.keys(pictures).length && { pictures }) };
   })(), Date.now() + timeout, 'the file')).catch(late);
 }
 
-module.exports = { read };
+// What the page draws for each part of a style (want): { differs: { part: [expected, page] }, unread: { part: why }, during }. text: el holds a text, and
+// more: others too. The box of a text is the nearest element round it that paints one and holds nothing else.
+const lookAgainst = composed((el, { want, text, more, px }) => {
+  const pen = new OffscreenCanvas(1, 1).getContext('2d');
+  const rgba = (colour) => { // in any notation Chrome gives, as four numbers of 0 to 255
+    pen.fillStyle = '#000';
+    pen.fillStyle = `color(from ${colour} srgb r g b / alpha)`;
+    return pen.fillStyle.match(/^color\(srgb (\S+) (\S+) ([^\s)]+)(?: \/ ([^\s)]+))?\)$/)?.slice(1).map((v) => Math.round(Math.min(1, Math.max(0, Number(v ?? 1) || 0)) * 255));
+  };
+  const SIDES = ['Top', 'Right', 'Bottom', 'Left'];
+  const CORNERS = ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'];
+  const paints = (n) => { const c = getComputedStyle(n); return c.backgroundImage !== 'none' || rgba(c.backgroundColor)?.[3] !== 0 || SIDES.some((p) => parseFloat(c[`border${p}Width`]) > 0); };
+  let holder = el;
+  if (text && !more && !paints(el)) {
+    const said = (n) => textOf(n, true).replace(/\s+/g, ' ').trim();
+    for (const a of chain(up(el))) {
+      if (a.nodeType !== 1) continue;
+      if (a === document.body || said(a) !== said(el) || a.querySelector('input, select, textarea, button')) break;
+      if (paints(a)) { holder = a; break; }
+    }
+  }
+  const [css, own, box] = [getComputedStyle(holder), getComputedStyle(el), holder.getBoundingClientRect()];
+  const half = Math.min(box.width, box.height) / 2; // no corner is drawn rounder than this
+  const border = (p) => (parseFloat(css[`border${p}Width`]) > 0 ? css[`border${p}Color`] : 'none');
+  const radius = (p) => { const v = css[`border${p}Radius`]; return Math.min(half, parseFloat(v) * (/^[\d.]+%/.test(v) ? box.width / 100 : 1)); };
+  const [differs, unread] = [{}, {}];
+  for (const [part, expected] of Object.entries(want)) {
+    const side = part.match(/^border(Top|Right|Bottom|Left)?Color$/);
+    const corner = part.match(/^border(\w*)Radius$/);
+    if (more && !/^(color|fontSize|backgroundColor)$/.test(part)) { unread[part] = 'its text shares its box with more'; continue; }
+    if (part === 'backgroundColor' && css.backgroundImage !== 'none') { unread[part] = 'the page paints an image or a gradient there'; continue; }
+    if (typeof expected === 'string') {
+      const colours = side ? (side[1] ? [side[1]] : SIDES).map(border) : [part === 'color' ? own.color : rgba(css.backgroundColor)?.[3] === 0 ? 'none' : css.backgroundColor];
+      const read = [expected, ...colours].map((c) => (c === 'none' ? c : rgba(c)?.join()));
+      if (read.includes(undefined)) unread[part] = `a colour that cannot be read (${[expected, ...colours][read.indexOf(undefined)]})`;
+      else if (read.some((c) => c !== read[0])) differs[part] = [expected, [...new Set(colours)].join(' ')];
+      continue;
+    }
+    const sizes = corner ? (corner[1] ? [corner[1]] : CORNERS).map(radius) : [part === 'fontSize' ? parseFloat(own.fontSize) : box[part]];
+    const meant = corner ? Math.min(half, expected) : expected;
+    if (sizes.some((v) => Math.abs(v - meant) > px)) differs[part] = [expected, sizes.length > 1 && new Set(sizes).size > 1 ? sizes.map((v) => Math.round(v * 10) / 10).join(' ') : Math.round(sizes[0] * 10) / 10];
+  }
+  const moving = [el, holder].some((n) => n.getAnimations().some((a) => a.playState === 'running' && a.effect.getComputedTiming().endTime !== Infinity));
+  // The name is given because a page with no doctype takes :hover alone for links only.
+  const during = moving ? 'an animation' : el.matches(`${el.localName}:hover`) ? 'hover' : el.matches(':focus') ? 'focus' : undefined;
+  return { differs, unread, during };
+});
+
+// Each element of the prototype (mine) with the one of the page (theirs) of its role and label, as a Map. Several of one label pair up in their order;
+// when the page shows more or fewer, the ones that stand as the prototype draws them. Last, any other with that label, but no text for a control.
+function pairUp(mine, theirs, ignored) {
+  const key = (e) => `${e.role ?? e.kind}\n${e.label}`;
+  const [groups, others] = [Map.groupBy(mine, key), Map.groupBy(theirs, key)];
+  const pairs = new Map();
+  for (const [k, some] of groups) if (others.get(k)?.length === some.length) some.forEach((p, n) => pairs.set(p, others.get(k)[n]));
+  const sure = [...pairs].filter(([p]) => !ignored.has(p.id));
+  const fit = (p, q) => sure.reduce((sum, [a, b]) => sum + ['rightOf', 'below'].reduce((n, r) => n
+    + (holds(r, p[PLACE], a[PLACE]) && holds(r, q[PLACE], b[PLACE])) + (holds(r, a[PLACE], p[PLACE]) && holds(r, b[PLACE], q[PLACE])), 0), 0);
+  for (const [k, some] of groups) {
+    const those = others.get(k) ?? [];
+    if (!those.length || pairs.has(some[0])) continue;
+    // best[i][j]: the most that some from i and those from j can fit, in their order. One left over takes what is free below.
+    const score = some.map((p) => those.map((q) => (ignored.has(p.id) ? 0 : fit(p, q))));
+    const best = Array.from({ length: some.length + 1 }, () => Array(those.length + 1).fill(0));
+    for (let i = some.length - 1; i >= 0; i -= 1) for (let j = those.length - 1; j >= 0; j -= 1) best[i][j] = Math.max(best[i + 1][j], best[i][j + 1], best[i + 1][j + 1] + score[i][j]);
+    for (let [i, j] = [0, 0]; i < some.length && j < those.length;) {
+      if (best[i][j] === best[i + 1][j + 1] + score[i][j]) { pairs.set(some[i], those[j]); i += 1; j += 1; } else if (best[i][j] === best[i][j + 1]) j += 1; else i += 1;
+    }
+  }
+  const free = new Set(theirs);
+  for (const q of pairs.values()) free.delete(q);
+  for (const p of mine) {
+    const q = !pairs.has(p) && p.label && [...free].find((e) => e.label === p.label && (p.kind !== 'control' || e.kind === 'control'));
+    if (q) { pairs.set(p, q); free.delete(q); }
+  }
+  return pairs;
+}
+
+// What the page has in the place of an element it does not show: one of the same role, in no pair, that follows or precedes the same element.
+function inPlaceOf(p, mine, theirs, pairs) {
+  const taken = new Map([...pairs].map(([a, b]) => [b, a]));
+  const next = (all, from, step, known) => { for (let k = all.indexOf(from) + step; all[k]; k += step) if (known.has(all[k])) return all[k]; return null; };
+  return theirs.find((q) => !taken.has(q) && (q.role ?? q.kind) === (p.role ?? p.kind)
+    && [1, -1].some((step) => { const [a, b] = [next(mine, p, step, pairs), next(theirs, q, step, taken)]; return a ? pairs.get(a) === b : !b; }));
+}
+
+// The elements that stand elsewhere on the page, as a Map of each to what the prototype says and the page does not. pairs: the elements that count, each
+// with its own of the page. asked: those that can fail. told and unread take what is no failure.
+function moved(pairs, asked, told, unread) {
+  const at = (e) => pairs.get(e)[PLACE];
+  // A control and its label are one box where the prototype holds the relation so, since the platform puts its labels where it wants.
+  const broken = (r, a, b) => { const part = holds(r, a[PLACE], b[PLACE], 'unit') ? 'unit' : 'box'; return !holds(r, at(a), at(b), part); };
+  const all = [...pairs.keys()];
+  const sameUnit = (a, b) => a[PLACE].of !== undefined && a[PLACE].of === b[PLACE].of;
+  let edges = [];
+  for (const a of all) {
+    for (const [r, b] of neighbours(a, all)) {
+      if (!asked.has(a) && !asked.has(b)) continue;
+      if (sameUnit(a, b)) {
+        const side = [['rightOf', a, b, 'rightOf'], ['rightOf', b, a, 'leftOf'], ['below', a, b, 'below'], ['below', b, a, 'above']].find(([s, x, y]) => holds(s, at(x), at(y)));
+        if (side?.[3] !== r) told(a, 'position', `${side?.[3] ?? 'over'} ${b.id}, its label or control, not ${r}`);
+      } else if (r === 'rightOf' && !inRow(boxesOf(at(a), at(b)))) unread(asked.has(a) ? a : b, 'position', `${r} ${b.id}: one of the two is scrolled out of view`);
+      else if (broken(r, a, b)) edges.push([r, a, b]);
+    }
+  }
+  // A relation has two ends, and one of them moved: the one with the most broken relations, to any element.
+  const wide = (e) => all.filter((o) => o !== e && !sameUnit(e, o) && [[e, o], [o, e]].some(([a, b]) => ['rightOf', 'below'].some((r) => holds(r, a[PLACE], b[PLACE]) && broken(r, a, b)))).length;
+  const out = new Map();
+  while (edges.length) {
+    const ends = [...new Set(edges.flatMap(([, a, b]) => [a, b]))].filter((e) => asked.has(e)).map((e) => ({ e, count: wide(e) }));
+    const { e } = ends.reduce((x, y) => (y.count > x.count ? y : x));
+    out.set(e, edges.filter((x) => x.includes(e)).map(([r, a, b]) => (a === e ? `${r} ${b.id}` : `${r === 'below' ? 'above' : 'leftOf'} ${a.id}`)));
+    edges = edges.filter((x) => !x.includes(e));
+  }
+  return out;
+}
+
+// Holds what read returned (elements, the objects themselves) to what scope (a locator) draws: presence, label, state, position, style. ignore: [{ ids, reason }],
+// what is not the design. only: the ids to hold now. Returns { passed, ignored, told, unread }: told is a difference that is no failure, unread what could
+// not be compared, each by id. Throws PROTOTYPE_MISMATCH with these and failed: [{ id, <what>: { expected, page } }].
+async function compare(scope, elements, { ignore = [], only } = {}) {
+  const ids = new Set(elements.map((e) => e.id));
+  const ignored = new Map(ignore.flatMap((x) => x.ids.map((id) => [id, x.reason])));
+  const unknown = [...ignored.keys(), ...(only ?? [])].filter((id) => !ids.has(id));
+  if (unknown.length) throw new SfUiError('BAD_ARGS', `the prototype has no element ${unknown.join(', ')}: give ids as the read gave them`, { unknown });
+  if ([...ignored.values()].some((reason) => !/\S/.test(reason ?? ''))) throw new SfUiError('BAD_ARGS', 'give each ignore a reason: why it is not the design');
+  const both = (only ?? []).filter((id) => ignored.has(id));
+  if (both.length) throw new SfUiError('BAD_ARGS', `only names what ignore leaves out: ${both.join(', ')}`, { both });
+  const asked = new Set(elements.filter((e) => !ignored.has(e.id) && (!only || only.includes(e.id))));
+  if (!asked.size) throw new SfUiError('BAD_ARGS', 'no element is left to compare', { elements: elements.length, ignored: ignored.size });
+
+  const { elements: theirs, els, more } = await elementsOf(await scope.elementHandle(), 'what is compared is behind a dialog that is open: compare the dialog, or close it first');
+  const pairs = pairUp(elements, theirs, ignored);
+  const [failures, notes, gaps] = [new Map(), {}, {}];
+  const fail = (e, what, expected, page, extra) => { failures.set(e, { ...failures.get(e), [what]: { expected, page, ...extra } }); };
+  const told = (e, what, said) => { (notes[e.id] ??= {})[what] = said; };
+  const unread = (e, what, why) => { (gaps[e.id] ??= {})[what] = why; };
+  for (const e of asked) {
+    const q = pairs.get(e);
+    if (!q) {
+      const other = inPlaceOf(e, elements, theirs, pairs);
+      if (other) fail(e, 'label', e.label, other.label); else fail(e, 'presence', 'shown', 'not shown');
+      continue;
+    }
+    const [role, its] = [e, q].map((x) => x.role ?? x.kind);
+    if (role !== its) told(e, 'role', its);
+    const count = (all) => all.filter((x) => (x.role ?? x.kind) === role && x.label === e.label).length;
+    if (count(theirs) > count(elements)) told(e, 'count', count(theirs));
+    // What is chosen in a list is what the field holds, not the design.
+    const states = Object.keys(e.state ?? {}).filter((k) => !(role === 'option' && /^(selected|checked)$/.test(k)));
+    const known = states.filter((k) => q.state && k in q.state);
+    if (known.length < states.length) unread(e, 'state', states.filter((k) => !known.includes(k)).join(', '));
+    const wrong = known.filter((k) => e.state[k] !== q.state[k]);
+    if (wrong.length) fail(e, 'state', ...[e, q].map((x) => Object.fromEntries(wrong.map((k) => [k, x.state[k]]))));
+    if (!e.style) continue;
+    const k = theirs.indexOf(q);
+    if (!els[k]) { unread(e, 'style', 'the page draws it with another element'); continue; }
+    const seen = await els[k].evaluate(lookAgainst, { want: e.style, text: q.kind === 'text', more: more[k], px: RELATION_PX });
+    const parts = Object.entries(seen.differs);
+    if (parts.length) fail(e, 'style', ...[0, 1].map((n) => Object.fromEntries(parts.map(([part, v]) => [part, v[n]]))), seen.during && { during: seen.during });
+    if (Object.keys(seen.unread).length) unread(e, 'style', seen.unread);
+  }
+  const counted = new Map([...pairs].filter(([p]) => !ignored.has(p.id)));
+  const mineOf = new Map([...counted].map(([p, q]) => [q, p]));
+  for (const [e, expected] of moved(counted, asked, told, unread)) fail(e, 'position', expected, neighbours(counted.get(e), [...mineOf.keys()]).map(([r, q]) => `${r} ${mineOf.get(q).id}`));
+
+  const answer = { passed: [...asked].filter((e) => !failures.has(e)).map((e) => e.id), ...(ignored.size && { ignored: Object.fromEntries(ignored) }), ...(Object.keys(notes).length && { told: notes }), ...(Object.keys(gaps).length && { unread: gaps }) };
+  if (!failures.size) return answer;
+  const failed = [...asked].filter((e) => failures.has(e)).map((e) => ({ id: e.id, ...failures.get(e) }));
+  const said = failed.slice(0, 5).map(({ id, ...what }) => `${id} (${Object.entries(what).map(([k, v]) => (k === 'presence' ? 'not shown' : `${k} ${JSON.stringify(v.page)}, not ${JSON.stringify(v.expected)}`)).join('; ')})`);
+  throw new SfUiError('PROTOTYPE_MISMATCH', `${failed.length} of ${asked.size} elements differ from the prototype: ${said.join(', ')}${failed.length > 5 ? ` and ${failed.length - 5} more` : ''}`, { failed, ...answer });
+}
+
+module.exports = { read, compare };

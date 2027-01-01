@@ -368,4 +368,4 @@ function map(tool, args, out, err) {
   }
 }
 
-module.exports = { CANNOT_TELL, noteAccess, accessOf, samePersona, keyed, words, decide, isPx, LAYOUT, told, at, AIM, RELATIONS, checkExpect, checkPress, checking, sized, expectFocus, expectRelations, expectReading, record, proves, SAVES_DENSITY, weak, ledger, noteError, noteApex, free, sweep, begin, finish, latest, drain, recorded, waited, map, FAIL };
+module.exports = { CANNOT_TELL, noteAccess, accessOf, samePersona, keyed, words, decide, isPx, LAYOUT, told, at, AIM, RELATIONS, RELATION_PX, checkExpect, checkPress, checking, sized, expectFocus, expectRelations, expectReading, record, proves, SAVES_DENSITY, weak, ledger, noteError, noteApex, free, sweep, begin, finish, latest, drain, recorded, waited, map, FAIL };

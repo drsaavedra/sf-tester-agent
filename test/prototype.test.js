@@ -1,6 +1,6 @@
 'use strict';
 
-// prototype.read on local HTML files: what a file draws, as a list, and that the file reaches nothing outside it.
+// prototype.read on local HTML files: what a file draws, as a list, and that the file reaches nothing outside it. prototype.compare: that list held to a page.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -210,5 +210,183 @@ test('a file reaches no network and no local file, no org', { timeout: 90_000 },
     const r = await prototype.read(browser, { path: write('cookie.html', '<p id="c"></p><script>document.querySelector("#c").textContent = `Cookies: ${document.cookie || "none"}`;</script>') });
     assert.equal(r.elements[0].label, 'Cookies: none');
     await page.context().close();
+  });
+});
+
+// The crew prototype, and the same screen built another way: other tags, SLDS-like rows, a toggle with its label on the left, labels above their boxes.
+const CREW = fs.readFileSync(path.join(__dirname, 'prototype', 'crew.html'), 'utf8');
+const swap = (html, ...pairs) => pairs.reduce((out, [from, to]) => { assert.equal(out.split(from).length, 2, `once in the page: ${from}`); return out.replace(from, () => to); }, html);
+const BUILT = `<style>* { box-sizing: border-box } body { margin: 40px 0 0 300px; font: 13px sans-serif } .line { display: flex; gap: 8px; align-items: center } .far { justify-content: space-between } .status { padding: 2px 8px; border-radius: 4px; background: #fff3d6; color: #5c3b00; font-size: 12px }
+  .list { height: 120px; overflow: auto } .real { position: absolute; opacity: 0; width: 1px } .mark { display: inline-block; width: 16px; height: 16px; border: 1px solid #777 } .track { display: block; width: 48px; height: 24px; border-radius: 24px; background: #777 }</style>
+  <button>Back</button><article id="built"><header class="line"><h2>Crew for flight 418</h2><div><span class="status"><b style="font-weight:400">Draft</b></span></div></header>
+  <div class="line far"><div class="line"><label for="f">Find crew</label><input id="f" value="Typed"></div><div class="line"><button>Export</button><button>Clear</button><button>Add crew</button></div></div>
+  <div class="line"><span><input class="real" type="checkbox" id="i"><label for="i"><span class="mark"></span> Show inactive</label></span><label class="line"><span>Notify by email</span><input class="real" type="checkbox"><span class="track"></span></label></div>
+  <div class="list"><p>No crew yet</p><p>Add a person or load the sample crew.</p></div><div class="line far"><p></p><div class="line"><button>Load sample crew</button><button disabled>Send plan</button></div></div></article>`;
+
+test('compare: a page held to the prototype, no org', { timeout: 120_000 }, async (t) => {
+  const page = await localPage(t);
+  const write = folder(t);
+  const readAt = (html, options) => prototype.read(page.context().browser(), { path: write('crew.html', html), ...options });
+  const crew = await readAt(CREW, { root: '#screen' });
+  const loaded = await readAt(CREW, { root: '#screen', press: ['Load sample crew'], text: 'Sample crew loaded' });
+  const open = (html) => page.goto(pathToFileURL(write('built.html', html)).href); // not setContent, which keeps the last page's script names
+  const against = async (html, elements = crew.elements, options = {}, root = '#screen') => { if (html) { await page.mouse.move(0, 0); await open(html); } return prototype.compare(page.locator(root), elements, options); };
+  const failed = async (...args) => { try { await against(...args); } catch (e) { assert.equal(e.code, 'PROTOTYPE_MISMATCH', e.stack); return e.evidence.failed; } return []; };
+  const local = async (html, built, options) => against(built, (await readAt(html)).elements, options, 'body');
+  const localFailed = async (html, built, options) => failed(built, (await readAt(html)).elements, options, 'body');
+  const all = crew.elements.map((e) => e.id);
+  const show = async (html) => { await open(html); await page.getByRole('button', { name: 'Load sample crew' }).click(); await page.getByText('Sample crew loaded').waitFor(); };
+
+  await t.test('the same page passes, each element of it, and so does one moved as a whole', async () => {
+    assert.ok(all.length >= 15);
+    assert.deepEqual(await against(CREW), { passed: all });
+    assert.deepEqual(await against(swap(CREW, ['<main id="screen">', '<main id="screen" style="position:absolute;left:333px;top:777px;width:900px">'])), { passed: all });
+    await show(CREW);
+    assert.deepEqual(await against(null, loaded.elements), { passed: loaded.elements.map((e) => e.id) });
+  });
+
+  await t.test('one difference fails on its element only', async () => {
+    const EXPORT = '      <button type="button" id="export">Export</button>\n';
+    const ADD = '      <button type="button" id="add">Add crew</button>\n';
+    const look = (from, to) => [CREW.match(/\.crew-status \{.*\}/)[0], CREW.match(/\.crew-status \{.*\}/)[0].replace(from, to)];
+    for (const [pairs, expected] of [
+      [[['<p>No crew yet</p>', '']], { id: 'text:No crew yet', presence: { expected: 'shown', page: 'not shown' } }],
+      [[[EXPORT, EXPORT.replace('">', '" style="visibility:hidden">')]], { id: 'button:Export', presence: { expected: 'shown', page: 'not shown' } }],
+      [[['>Export<', '>Export all<']], { id: 'button:Export', label: { expected: 'Export', page: 'Export all' } }],
+      [[['id="send" disabled', 'id="send"']], { id: 'button:Send plan', state: { expected: { disabled: true }, page: { disabled: false } } }],
+      [[['id="inactive"', 'id="inactive" checked']], { id: 'checkbox:Show inactive', state: { expected: { checked: false }, page: { checked: true } } }],
+      [[[EXPORT, ''], [ADD, ADD + EXPORT]], { id: 'button:Export', position: { expected: ['leftOf button:Clear'], page: ['rightOf button:Add crew', 'below text:Draft'] } }],
+      [[look('#fff3d6', '#e3f3ff')], { id: 'text:Draft', style: { expected: { backgroundColor: 'rgb(255, 243, 214)' }, page: { backgroundColor: 'rgb(227, 243, 255)' } } }],
+      [[look('#5c3b00', '#5c3b01')], { id: 'text:Draft', style: { expected: { color: 'rgb(92, 59, 0)' }, page: { color: 'rgb(92, 59, 1)' } } }],
+      [[look('background: #fff3d6;', '')], { id: 'text:Draft', style: { expected: { backgroundColor: 'rgb(255, 243, 214)' }, page: { backgroundColor: 'none' } } }],
+      [[look('12px', '14px')], { id: 'text:Draft', style: { expected: { fontSize: 12 }, page: { fontSize: 14 } } }],
+      [[look('4px', '0')], { id: 'text:Draft', style: { expected: { borderRadius: 4 }, page: { borderRadius: 0 } } }],
+      [[[EXPORT, ''], ['</main>', '<button>Other</button></main>']], { id: 'button:Export', presence: { expected: 'shown', page: 'not shown' } }],
+    ]) assert.deepEqual(await failed(swap(CREW, ...pairs)), [expected], JSON.stringify(pairs));
+  });
+
+  await t.test('one that moved to another row is the one that fails, not its neighbours', async () => {
+    const CLEAR = '      <button type="button" id="clear">Clear</button>\n';
+    const r = await failed(swap(CREW, [CLEAR, ''], ['<p id="count"></p>', `<p id="count"></p>${CLEAR}`]));
+    assert.deepEqual(r.map((e) => [e.id, Object.keys(e), e.position.expected]), [['button:Clear', ['id', 'position'], ['rightOf button:Export', 'leftOf button:Add crew', 'above button:Send plan']]]);
+  });
+
+  await t.test('the error names each element, what was expected and what the page has, and keeps the rest', async () => {
+    const e = await against(swap(CREW, ['>Export<', '>Export all<'], ['id="send" disabled', 'id="send"'])).catch((x) => x);
+    assert.match(e.message, /^PROTOTYPE_MISMATCH: 2 of 15 elements differ from the prototype: button:Export \(label "Export all", not "Export"\), button:Send plan \(state \{"disabled":false\}, not \{"disabled":true\}\)$/);
+    assert.deepEqual(e.evidence.passed, all.filter((id) => !/Export|Send/.test(id)));
+    await assert.rejects(local('<p>A</p><p>B</p><p>C</p><p>D</p><p>E</p><p>F</p>', '<i></i>'), /text:E \(not shown\) and 1 more$/);
+  });
+
+  await t.test('the same screen built another way passes: what a box holds is no difference, and another role or side of a label is told', async () => {
+    const r = await against(BUILT, crew.elements, {}, '#built');
+    assert.deepEqual(r, { passed: all, told: { 'switch:Notify by email': { role: 'checkbox' }, 'text:Notify by email': { position: 'leftOf switch:Notify by email, its label or control, not rightOf' } } });
+    const form = await readAt(CREW, { root: '#form', press: ['Add crew'] });
+    const stacked = '<div id="built" style="display:flex;flex-wrap:wrap;width:400px"><div style="width:50%"><label for="n">Name</label><br><input id="n" required></div><div style="width:50%"><label for="r">Role</label><br><input id="r"></div><div><button>Cancel</button> <button>Save</button></div></div>';
+    assert.deepEqual(Object.keys((await against(stacked, form.elements, {}, '#built')).told), ['textbox:Name', 'textbox:Role']);
+    assert.deepEqual((await failed(stacked.replace('flex-wrap:wrap', 'flex-wrap:wrap;flex-direction:row-reverse'), form.elements, {}, '#built')).length > 0, true, 'control: the boxes still have their order');
+  });
+
+  await t.test('a page with other data passes once the data is ignored', async () => {
+    const other = swap(CREW, ["'Ada', 'Ben'", "'Zoe', 'Yan', 'Xena', 'Will'"], ["['Captain', 'First officer', 'Purser', 'Flight attendant']", "['Pilot', 'Name', 'Role']"]);
+    await show(other);
+    const first = loaded.elements.findIndex((e) => e.label === 'Ada Park');
+    const data = loaded.elements.slice(first, first + 120).map((e) => e.id);
+    const ignore = [{ ids: data, reason: 'sample rows' }, { ids: ['text:60 crew'], reason: 'a count of them' }];
+    assert.ok((await failed(null, loaded.elements)).length > 20, 'control: without it the rows fail');
+    const ignored = await local('<p>Ada</p><p>Crew</p>', '<p>Crew</p><p>Ada</p>', { ignore: [{ ids: ['text:Ada'], reason: 'a name' }] });
+    assert.deepEqual(ignored.passed, ['text:Crew'], 'nothing is placed by what is ignored');
+    await show(other);
+    const r = await against(null, loaded.elements, { ignore });
+    assert.deepEqual([r.passed.length, r.ignored['text:60 crew'], Object.keys(r.ignored).length], [loaded.elements.length - 121, 'a count of them', 121]);
+  });
+
+  await t.test('only compares some now, each still held to where the others stand', async () => {
+    assert.deepEqual(await against(CREW, crew.elements, { only: ['button:Add crew'] }), { passed: ['button:Add crew'] });
+    const gone = swap(CREW, ['<p>No crew yet</p>', '']);
+    assert.deepEqual(await against(gone, crew.elements, { only: ['button:Add crew'] }), { passed: ['button:Add crew'] });
+    const ADD = '      <button type="button" id="add">Add crew</button>\n';
+    const r = await failed(swap(CREW, [ADD, ''], ['<p id="count"></p>', `<p id="count"></p>${ADD}`]), crew.elements, { only: ['button:Add crew'] });
+    assert.deepEqual(r.map((e) => [e.id, Object.keys(e)]), [['button:Add crew', ['id', 'position']]]);
+    const EXPORT = '      <button type="button" id="export">Export</button>\n';
+    const other = await failed(swap(CREW, [EXPORT, ''], [ADD, ADD + EXPORT]), crew.elements, { only: ['button:Clear'] });
+    assert.deepEqual(other.map((e) => [e.id, e.position.expected]), [['button:Clear', ['rightOf button:Export']]], 'it stands elsewhere to one that is not asked');
+  });
+
+  await t.test('an id that is not there, no reason, one both named and ignored, and nothing left are refused', async () => {
+    for (const [options, said] of [[{ only: ['button:No'] }, /no element button:No/], [{ ignore: [{ ids: ['button:No'], reason: 'x' }] }, /no element button:No/], [{ ignore: [{ ids: ['button:Export'] }] }, /a reason/], [{ ignore: [{ ids: ['button:Export'], reason: ' ' }] }, /a reason/],
+      [{ only: ['button:Export', 'button:Clear'], ignore: [{ ids: ['button:Export'], reason: 'x' }] }, /leaves out: button:Export/], [{ only: [] }, /no element is left/], [{ ignore: [{ ids: all, reason: 'x' }] }, /no element is left/]]) {
+      await assert.rejects(against(null, crew.elements, options), (e) => e.code === 'BAD_ARGS' && said.test(e.message), JSON.stringify(options));
+    }
+  });
+
+  await t.test('several of one label pair up in order, and with one gone the others keep their place', async () => {
+    const html = '<div><b>One</b> <button>Go</button></div><div><b>Two</b> <button disabled>Go</button></div><div><b>Three</b> <button>Go</button></div>';
+    assert.deepEqual(await localFailed(html, html), []);
+    assert.deepEqual((await localFailed(html, html.replace(' disabled', ''))).map((e) => e.id), ['button:Go #2']);
+    assert.deepEqual(await localFailed(html, html.replace(' <button>Go</button>', '')), [{ id: 'button:Go', presence: { expected: 'shown', page: 'not shown' } }]);
+    assert.deepEqual((await local(html, `<button>Go</button>${html}`)).told, Object.fromEntries(['button:Go', 'button:Go #2', 'button:Go #3'].map((id) => [id, { count: 4 }])));
+    const two = await localFailed('<div>One <button>Go</button></div><div><button>Go</button></div>', '<div><button>Go</button></div><div><button>Go</button></div><div>One <button>Go</button></div>');
+    assert.ok(two.length && two.every((e) => !e.presence), 'both are on the page, wherever they stand');
+  });
+
+  await t.test('a text is no control, and a control may be another one', async () => {
+    assert.deepEqual(await localFailed('<button>Save</button>', '<p>Save</p>'), [{ id: 'button:Save', presence: { expected: 'shown', page: 'not shown' } }]);
+    assert.deepEqual((await local('<button>Save</button><p>Ada</p>', '<a href="#">Save</a><p><a href="#">Ada</a></p>')).told, { 'button:Save': { role: 'link' }, 'text:Ada': { role: 'link' } });
+  });
+
+  await t.test('what a list has chosen is data, and a state the page does not give is not compared', async () => {
+    const list = '<div role="listbox" aria-label="Rank"><div role="option" aria-selected="true">Captain</div><div role="option" aria-selected="false">Purser</div></div>';
+    assert.deepEqual((await readAt(list)).elements.find((e) => e.label === 'Captain').state, { disabled: false, selected: true }, 'control: the read has it');
+    assert.deepEqual(await localFailed(list, list.replace('"true"', '"x"').replace('"false"', '"true"').replace('"x"', '"false"')), []);
+    assert.deepEqual(await localFailed(list.replaceAll('option', 'tab').replace('listbox', 'tablist'), list.replaceAll('option', 'tab').replace('listbox', 'tablist').replace('"true"', '"false"')), [{ id: 'tab:Captain', state: { expected: { selected: true }, page: { selected: false } } }]);
+    assert.deepEqual((await local('<input aria-label="Rank" required>', '<select aria-label="Rank" required></select>')).unread, { 'textbox:Rank': { state: 'required, readonly' } });
+  });
+
+  await t.test('a row scrolled down a list is still in the list, and in no row with what is beside it', async () => {
+    const rows = '<p>One</p><p>Two</p><p>Three</p>';
+    const html = `<div>${rows}</div><button>Under</button>`;
+    const scrolls = html.replace('<div>', '<div style="height:40px;overflow:auto">');
+    assert.deepEqual(await localFailed(html, scrolls), []);
+    assert.deepEqual(await localFailed(scrolls, scrolls), []);
+    assert.deepEqual((await localFailed(html, scrolls.replace('<p>Two</p><p>Three</p>', '<p>Three</p><p>Two</p>'))).length, 1, 'control: in the list its rows keep their order');
+    const beside = '<div style="display:flex;align-items:end"><div>One<br>Two</div><button>Beside</button></div>';
+    assert.deepEqual((await local(beside, beside.replace('<div>', '<div style="height:12px;overflow:auto;line-height:20px">'))).unread, { 'button:Beside': { position: 'rightOf text:Two: one of the two is scrolled out of view' } });
+    const down = await readAt(`${beside.replace('One<br>Two', 'Above<br>I').replace('<div>', '<div id="d" style="height:12px;overflow:auto;line-height:20px">')}<script>document.querySelector('#d').scrollTop = 99;</script>`);
+    assert.equal(down.elements.find((e) => e.label === 'Beside').rightOf, 'text:I', 'not the line above what shows, though it ends nearer');
+  });
+
+  await t.test('the look: what the page cannot give is unread, what is not there fails, a pill is a pill', async () => {
+    const LOOK = '<style>.s{box-sizing:border-box;display:inline-block;background:#abcdef;border:1px solid #123456;border-radius:999px;width:100px;height:20px}</style>';
+    const html = `${LOOK}<span class="s">Here</span>`;
+    const style = async (built) => { const [e] = await localFailed(html, built); return e?.style.page; };
+    const unread = async (built) => { const e = await against(built, (await readAt(html)).elements, {}, 'body').catch((x) => x.evidence); return e.unread?.['text:Here']?.style; };
+    assert.equal(await style(html.replace('999px', '50px').replace('#abcdef', 'color(srgb 0.6706 0.8039 0.9373)').replace('20px', '20.9px')), undefined);
+    assert.equal(await style('<div style="background:#abcdef;border:1px solid #123456;border-radius:10px;box-sizing:border-box;width:100px;height:20px"><b>Here</b></div>'), undefined, 'painted by the element round it');
+    assert.deepEqual(await style('<div style="background:#abcdef"><p>More</p><b>Here</b></div>'), { backgroundColor: 'none', borderColor: 'none', borderRadius: 0, width: (await page.locator('b').boundingBox()).width.toFixed(1) * 1, height: Math.round((await page.locator('b').boundingBox()).height * 10) / 10 }, 'but not by one that holds more');
+    assert.equal((await style('<div style="background:#abcdef"><b>Here</b><input></div>')).backgroundColor, 'none', 'nor by one that holds a box');
+    assert.deepEqual(await style(html.replace('1px solid #123456', '0')), { borderColor: 'none' });
+    const wide = '<p style="width:200px;height:60px;border-radius:10px">Here</p>';
+    assert.deepEqual(await localFailed(wide, wide.replace('10px"', '5%"')), []);
+    assert.deepEqual(await style(html.replace('999px', '999px 0 0 0')), { borderRadius: '10 0 0 0' });
+    assert.deepEqual(await unread(html.replace('background:#abcdef', 'background:linear-gradient(red,blue)')), { backgroundColor: 'the page paints an image or a gradient there' });
+    assert.deepEqual(Object.keys(await unread(html.replace('Here', 'Here<button>Go</button>'))), ['borderColor', 'borderRadius', 'width', 'height']);
+    const box = '<style>input{width:20px;height:20px}</style><label><input type="checkbox"> On</label>';
+    assert.deepEqual((await local(box, '<label><input type="checkbox" style="opacity:0;position:absolute;width:0"><span style="display:inline-block;width:16px;height:16px;border:1px solid"></span> On</label>')).unread, { 'checkbox:On': { style: 'the page draws it with another element' } });
+  });
+
+  await t.test('a colour read under the mouse, in focus or on its way says so', async () => {
+    const html = '<style>button{color:#111111} button:hover{color:#222222}</style><button>Go</button>';
+    const [e] = (await readAt(html)).elements;
+    const during = async (css, act) => { await page.mouse.move(600, 600); await open(html.replace('button:hover{color:#222222}', css)); await act(); return (await prototype.compare(page.locator('body'), [e]).catch((x) => x.evidence.failed[0].style))?.during; };
+    assert.equal(await during('button:hover{color:#222222}', () => page.getByRole('button').hover()), 'hover');
+    assert.equal(await during('button:focus{color:#222222}', () => page.getByRole('button').focus()), 'focus');
+    assert.equal(await during('button{animation:x 60s} @keyframes x{from,to{color:#222222}}', () => {}), 'an animation');
+    assert.equal(await during('button{color:#222222}', () => {}), undefined);
+  });
+
+  await t.test('a part behind an open dialog is refused', async () => {
+    await page.setContent('<main><button>Go</button></main><dialog><button>Save</button></dialog><script>document.querySelector("dialog").showModal()</script>');
+    await assert.rejects(prototype.compare(page.locator('main'), crew.elements), (e) => e.code === 'NOT_FOUND' && /compare the dialog/.test(e.message));
   });
 });
