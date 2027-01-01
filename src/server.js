@@ -669,10 +669,13 @@ const withoutBlocked = (steps) => steps.reduceRight((out, x) => {
 // A duplicate alert that the next step saves past, as a user does: no refusal, and a replay takes it (assertSaved).
 const DUPLICATE = 'met a duplicate alert';
 const savedPast = (steps, i) => steps[i].refused === DUPLICATE && steps[i + 1]?.tool === 'sf_save';
-// The first click on a density that a click on Refresh Now then saves; -1 with none. Its put-back is the same switch.
+// The last click on a density before the first Refresh Now that saves one; -1 with none. An earlier one can be a page's own button,
+// and a later switch is the put-back.
 const densitySwitch = (steps) => {
   const clicks = (x, ...names) => x.tool === 'sf_click' && names.includes(x.args.name ?? x.args.text);
-  return steps.findIndex((x, i) => clicks(x, 'Comfy', 'Compact') && steps.slice(i + 1).some((y) => clicks(y, 'Refresh Now')));
+  const density = (x) => clicks(x, 'Comfy', 'Compact');
+  const saved = steps.findIndex((x, i) => clicks(x, 'Refresh Now') && steps.slice(0, i).some(density));
+  return steps.slice(0, Math.max(saved, 0)).findLastIndex(density);
 };
 // Why a replay of a passing route may fail or prove nothing, one reason a step: the end save keeps such a route for a person.
 // ponytail: only sf_create_record makes a record here; one a button or a flow made reads as not made, which keeps a draft.

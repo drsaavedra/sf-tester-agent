@@ -2344,6 +2344,7 @@ test('end save: a route that switches the display density stays a candidate and 
   const there = [click('name', 'View profile'), click('text', 'Compact'), refresh, held];
   for (const [title, calls, step] of [
     ['Switches and puts back', [open, ...there, click('name', 'View profile'), click('text', 'Comfy'), refresh], 3], // the viewport step that a layout check adds counts
+    ['Clicks a Compact of the page, then switches', [open, click('name', 'Compact'), ...there], 4],
     ['Switches by name', [open, click('name', 'Comfy'), click('name', 'Refresh Now'), ['sf_api', check]], 1],
     ['Holds the user\'s own', [open, held]],
     ['Clicks a Compact of the page', [open, click('name', 'Compact'), held]],
