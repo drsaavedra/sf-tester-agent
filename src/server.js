@@ -1430,7 +1430,7 @@ tool('sf_measure', 'Layout readings in CSS px of the viewport, for one element b
     styles: z.array(z.string()).optional().describe('computed CSS properties to read, e.g. grid-template-columns, z-index'),
     textBox: z.boolean().optional().describe('also return textLines: the box of the text on each line'),
     control: z.boolean().optional().describe('also return control, what a screen reader gets: role, name, named (false when the name says nothing) and its states (disabled, checked, expanded, selected, pressed, required, readonly), one it does not give left out'),
-    contrast: z.boolean().optional().describe('also return contrast, WCAG AA, of its text with the lowest margin: ratio, needs (4.5, or 3 for large text), ok and text; exempt when disabled; unknown, the reason, when it cannot be told (a gradient, an image)'),
+    contrast: z.boolean().optional().describe('also return contrast, WCAG AA, of its text with the lowest margin: ratio, needs (4.5, or 3 for large text), ok and text; exempt when disabled; unknown, the reason, when it cannot be told (a gradient, an image). It can scroll the page, and puts it back'),
     ...aim, ...where,
     // After where: its frame (one scope's iframe) would otherwise replace this description, which measure means.
     frame: z.string().optional().describe('CSS selector of an iframe in the target (e.g. a Visualforce page): aim and selector then look inside it, rects in page px'),

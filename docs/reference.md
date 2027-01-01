@@ -1671,6 +1671,8 @@ Some codes have cases that their message in the table does not show:
   - A disabled control and its label have no minimum: `ok` is `true`, with `exempt: "disabled"`.
   - `unknown` gives the reason when the tool cannot calculate the contrast. Examples are a gradient, an image, a filter, a text shadow, a layer over the text, and colours that continue to change.
     There is then no `ok`. If a different text in the element is too low, the answer is that text, with `ok: false`.
+  - When a text is not in view, or is below a fixed bar, the tool scrolls the page to read it, and then scrolls the page back. Thus the scroll handlers of the page run:
+    a menu that closes on scroll can close, and a list can load more rows.
 - `sf_press` with `to` is a check that Tab reaches a control. `key` is `Tab` or `Shift+Tab`. The tool starts where the focus is, and presses the key one time or more until the control
   has the focus. A control that has the focus at the start counts only when Tab moves the focus away and then back to it. The answer has `presses` and `control`. Then press `Enter` or `Space` without `to`, and check what that did.
   - `to` has no component key (`lwcApiName`, `lwcNth`, `flexiPageApiName`) and no `recordId`, because the tool opens a page to find a component, and that moves the focus. Open the page first.
