@@ -1093,7 +1093,8 @@ in the repo, tracked or new, a project in a subfolder too, and takes each one's 
   select it.
 - A tool's own file under `src/` (`list.js`, `form.js`, `nav.js`; the `TOOLS` map in `src/select.js`) also selects the
   routes with a step that file is for, under `tools`: a step of its tool, or any step aimed at a component
-  (`lwcApiName`, for `lwc.js`), a modal (`inModal`, for `modal.js`) or an iframe (`frame`, for `layer.js`). A route that reaches
+  (`lwcApiName`, for `lwc.js`), a modal (`inModal`, for `modal.js`) or an iframe (`frame`, for `layer.js`).
+  A change to `drag.js` also selects each layout check that has `expect.to`, because `drag.js` checks the keys of `to`. A route that reaches
   the file another way is not selected, and the full replay finds that: through a file that requires it, or by a
   call every step makes (`layer.js` reads the page under each click).
   A file under every route (`act.js`, `session.js`, `server.js`) selects the smoke slice alone.

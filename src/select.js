@@ -52,7 +52,8 @@ function reaching(before = {}, after = {}) {
   return { changed, reach };
 }
 
-// The steps whose handler calls each tool module: its tools, or with a dot the scopeOf argument (a drag's to and a layout expect's have their own) that reaches it.
+// The steps whose handler calls each tool module: its tools, with a leading dot the scopeOf argument (a drag's to and a layout
+// expect's have their own) that reaches it, or expect.to, a layout check with a second element.
 // ponytail: not a file that requires it, a call under every step (nav.isId, layer.read) or a bare recordId (lwc.onRecord): the end-of-goal replay finds those.
 const TOOLS = {
   'src/access.js': ['sf_verify_checks'],
