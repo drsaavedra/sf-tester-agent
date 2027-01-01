@@ -1134,8 +1134,6 @@ async function waitFor(scope, { text, gone = false, exact = false, stays = false
     return [shown, await answer(shown.count()), read];
   };
   const began = scope; // a gone is asked of the dialog the wait began in
-  const found = new Map(); // text condition's index -> the text of the element that met it
-  const inBox = new Map(); // text condition that only a box met -> whether what it holds is possibly not saved
   const unshown = new Map(); // text condition's index -> its copies in the part on the last poll, those of them in a box, and if a typed box holds it too; a gone that holds judged none to show
   const saw = (c, r) => { // a later gone in this session is not of a text never seen, and before the next action it is of one that was there
     const text = r?.said || c.text;
@@ -1147,6 +1145,7 @@ async function waitFor(scope, { text, gone = false, exact = false, stays = false
   let blocked = false; // a read used up the time: the texts after it are not read
   let staying = false; // the text showed, and stay looks on: in the same dialog, and at which document each count ran in
   let swapped = false; // the last 0 of a gone or a stay was counted while the document was replaced
+  // What it gives is true or, for a text that shows, what met it: the text of that element, and if only a box did.
   const holds = async (c, index) => {
     const { words } = patterns[index];
     if (c.toast != null) return toastsFor(page, c).length > 0;
@@ -1172,7 +1171,7 @@ async function waitFor(scope, { text, gone = false, exact = false, stays = false
     let cut = false; // copies left unread (the deadline, or a read that timed out): the covers so far do not speak for them
     let clipped = false;
     let boxed = null; // the read of the first box that shows it, for when no other copy does
-    const met = (r) => { covers.delete(index); if (r.said) found.set(index, foundIn(r.said, words)); if (r.box) inBox.set(index, !!r.maybeUnsaved); else inBox.delete(index); return true; };
+    const met = (r) => { covers.delete(index); return { ...(r.said && { found: foundIn(r.said, words) }), ...(r.box && { inBox: true, ...(r.maybeUnsaved && { maybeUnsaved: true }) }) }; };
     for (let i = 0; i < Math.min(n, 10); i++) {
       if (i && !boxed && Date.now() >= end) { cut = true; break; } // the first copy is always read; past the deadline a later one only to look past a box
       const r = await readCopy(shown, i, true, words);
@@ -1192,12 +1191,12 @@ async function waitFor(scope, { text, gone = false, exact = false, stays = false
   };
   // A document swap reads as gone for a moment, so gone holds only on two polls in a row, seen at the first.
   // Every condition is checked each poll; the first to hold wins, and on the same poll the lower index.
-  const first = new Map(); // gone condition's index -> { seen, poll } of its first zero
+  const first = new Map(); // condition's index -> { seen, poll } of a gone's first zero, or of the first sight of a box that waits for GONE_MS
   // The type of the toast that met the condition: error only when no other toast met it.
   const typeOf = (c) => { const types = c.toast == null ? [] : toastsFor(page, c).map((t) => norm(t.type)); return types.find((x) => x !== 'error') ?? types[0]; };
   const wents = new Map(); // gone condition's index -> whether the last action took its text away, read once
   const went = async (c, index) => { if (!wents.has(index)) wents.set(index, await inTime(wentSince(page, c, began), 2_500, false)); return wents.get(index); };
-  const done = async (h) => ({ ...(any ? { matched: { index: h.index, ...h.c, ...(typeOf(h.c) && { type: typeOf(h.c) }) }, toasts: raised(page) } : {}), ...(found.has(h.index) && { found: found.get(h.index) }), ...(inBox.has(h.index) && { inBox: true, ...(inBox.get(h.index) && { maybeUnsaved: true }) }), ...(h.c.gone && !seenOnce.has(h.index) && !(await went(h.c, h.index)) && await neverSeen(page, h.c, unshown.get(h.index).copies)), [AT]: { seen: h.seen } });
+  const done = async (h) => ({ ...(any ? { matched: { index: h.index, ...h.c, ...(typeOf(h.c) && { type: typeOf(h.c) }) }, toasts: raised(page) } : {}), ...h.proof, ...(h.c.gone && !seenOnce.has(h.index) && !(await went(h.c, h.index)) && await neverSeen(page, h.c, unshown.get(h.index).copies)), [AT]: { seen: h.seen } });
   // The page by its address, under a dialog the one it names: a record, an object (its home, lists and New dialog, which Lightning
   // writes one for another), else the path.
   const pageAt = () => {
@@ -1206,8 +1205,8 @@ async function waitFor(scope, { text, gone = false, exact = false, stays = false
     return (/\/lightning\/r\/(?:\w+\/)?(\w{15})/.exec(path) ?? /\/lightning\/(?:o\/|n\/standard-)(\w+)/.exec(path) ?? [path, path])[1];
   };
   // Looks on at a text that showed, past the time limit too, until a poll begun STAYS_MS later tells. One poll without it is no
-  // leaving, two in a row are; one that the page did not answer, or that a document swap crossed, says neither.
-  const stay = async ({ c, index, seen }) => {
+  // leaving, two in a row are; one that the page did not answer, or that a document swap crossed, says neither. Gives the last proof.
+  const stay = async ({ c, index, seen, proof }) => {
     const [from, over, was] = [Date.parse(seen), Date.parse(seen) + STAYS_MS, pageAt()];
     [staying, blocked, end] = [true, false, from + STAYS_MAX_MS];
     let left = null; // the first of the polls in a row without it
@@ -1220,7 +1219,8 @@ async function waitFor(scope, { text, gone = false, exact = false, stays = false
       swapped = false;
       asked = Date.now();
       const movedTo = pageAt() !== was && page.url();
-      if (!movedTo && await holds(c, index)) { if (asked >= over) return {}; left = null; continue; }
+      const still = !movedTo && await holds(c, index);
+      if (still) { proof = still; if (asked >= over) return proof; left = null; continue; }
       if (unread.size) left = null; // it is in the page
       if (!movedTo && (blocked || swapped || unread.size)) continue;
       const again = !!left;
@@ -1230,7 +1230,7 @@ async function waitFor(scope, { text, gone = false, exact = false, stays = false
       throw new SfUiError('TEXT_LEFT', `"${text}"${exact ? ' (exact)' : ''} showed, but ${movedTo ? `the page moved to ${movedTo}` : by ? `${by.tag}${by.label ? ` (${by.label})` : ''} covered it` : 'left'} after ${ms} ms: with stays it must still show there after ${STAYS_MS} ms`,
         { text, ...(exact && { exact }), seen, left: new Date(left.at).toISOString(), afterMs: ms, ...(movedTo ? { movedTo } : by && { coveredBy: by }), snapshot: await shot() });
     }
-    if (unread.size) return { coverUnchecked: true };
+    if (unread.size) return { ...proof, coverUnchecked: true };
     throw new SfUiError('TIMEOUT', `"${text}"${exact ? ' (exact)' : ''} showed, but the page did not answer in time to say if it stayed for ${STAYS_MS} ms`, { text, stays, ...(exact && { exact }), seen, timeout, snapshot: await shot() });
   };
   let held = null; // the winner of the last poll, kept one poll while a lower-index gone on that poll confirms
@@ -1242,40 +1242,37 @@ async function waitFor(scope, { text, gone = false, exact = false, stays = false
     looking = [];
     const hits = held ? [held] : [];
     let pendingBelow = Infinity; // lowest index of a gone whose first zero is this poll
+    const asked = Date.now(); // one for the poll, so that the looks of a gone and of a box end on the same one
     for (const [index, c] of conds.entries()) {
-      const asked = Date.now();
-      if (!(await holds(c, index))) {
-        first.delete(index);
-        if (blocked) looking.push(...before.filter((h) => h.index === index));
-        else for (const m of [found, inBox]) m.delete(index); // of a box that no longer shows it
-        continue;
-      }
+      const proof = await holds(c, index);
+      if (!proof) { first.delete(index); if (blocked) looking.push(...before.filter((h) => h.index === index)); continue; }
       const now = new Date().toISOString();
       if (c.gone && !first.has(index)) { first.set(index, { seen: now, poll }); pendingBelow = Math.min(pendingBelow, index); continue; }
-      const hit = { index, c, ...(first.get(index) || { seen: now, poll }) };
+      const doubted = !stays && proof.maybeUnsaved; // with stays, stay looks on by itself
+      if (doubted && !first.has(index)) first.set(index, { seen: now, poll });
+      const hit = { index, c, proof, ...((c.gone || doubted) ? first.get(index) : { seen: now, poll }) };
       // Gone at once only for a text that was there; any other can still come, so its absence holds from GONE_MS on. So does a
       // box that may be unsaved: until then the page can draw the text, lock the box, or open a refused form again.
-      if (asked < t0 + GONE_MS && (c.gone ? !seenOnce.has(index) && !(await went(c, index)) : inBox.get(index))) looking.push(hit);
+      if (asked < t0 + GONE_MS && (c.gone ? !seenOnce.has(index) && !(await went(c, index)) : doubted)) looking.push(hit);
       else hits.push(hit);
     }
     const best = hits.sort((x, y) => x.poll - y.poll || x.index - y.index)[0];
-    if (best && (best.poll < poll || pendingBelow > best.index)) return { ...(stays && await stay(best)), ...await done(best) };
+    if (best && (best.poll < poll || pendingBelow > best.index)) return done(stays ? { ...best, proof: await stay(best) } : best);
     held = best || null;
     // One poll past the deadline at most: a gone seen once gets its second poll, but alternating gones cannot extend it.
-    if (Date.now() >= end) { if (late || !first.size) break; late = true; }
+    if (Date.now() >= end) { if (late || !conds.some((c, i) => c.gone && first.has(i))) break; late = true; }
     await new Promise((r) => setTimeout(r, 100));
   }
   if (held) return done(held); // a hold on the extra deadline poll still held in time
-  if (looking.length) return { ...(stays && await stay(looking[0])), ...await done(looking[0]), ...(looking[0].c.gone && { cutShort: true }) };
+  if (looking.length) return { ...await done(looking[0]), ...(looking[0].c.gone && { cutShort: true }) };
   // A busy page can lose every read of a text's cover: the text in the DOM is shown, as before the check, and says so.
   const blind = Math.min(...unread);
   if (unread.size) {
-    const hit = { index: blind, c: conds[blind], seen: new Date().toISOString() };
     const { copies: all, held } = unshown.get(blind);
     const box = held > 0 && held === all;
-    saw(hit.c, { box });
-    if (box) inBox.set(blind, true); // no read of the box says that it is saved
-    return { ...(stays ? await stay(hit) : { coverUnchecked: true }), ...await done(hit) };
+    saw(conds[blind], { box });
+    const hit = { index: blind, c: conds[blind], seen: new Date().toISOString(), proof: { coverUnchecked: true, ...(box && { inBox: true, maybeUnsaved: true }) } }; // no read of the box says that it is saved
+    return done(stays ? { ...hit, proof: await stay(hit) } : hit);
   }
   const covered = [...covers].filter(([, c]) => c.length);
   if (covered.length) {

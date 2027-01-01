@@ -3131,8 +3131,8 @@ test('waitFor reads no box that the session typed in while it can be edited, no 
   await t.test('a box that may be unsaved ends a wait only after 3 s without something better', async () => {
     const timed = async (then, opts) => {
       await filled('');
+      const from = Date.now(); // before the page's second begins
       await page.evaluate((x) => { setTimeout(() => eval(x), 1_000); }, then);
-      const from = Date.now();
       const r = await look({ timeout: 6_000, ...opts });
       return [r.found ?? r, r.maybeUnsaved, Math.floor((Date.now() - from) / 1_000), r.cutShort].slice(0, r.cutShort ? 4 : 3);
     };
@@ -3208,6 +3208,44 @@ test('what a wait and a gone take from a typed box, by what it holds and where e
   ];
   const got = [];
   for (const [what, args] of rows) got.push([what, await ask(args)]);
+  assert.deepEqual(got, rows.map(([what, , want]) => [what, want]));
+});
+
+// No org: a box that the page filled and that is open to edits is held for 3 s, as what it was when it first showed the text.
+test('a box held for 3 s keeps its first sight, its place in any and its mark, no org', { timeout: 120_000 }, async (t) => {
+  const page = await localPage(t);
+  const ask = async ({ then = '', late = '', ...cond }) => { // then: what the page does after 1 s, late: after 2 s
+    await page.setContent('<main><label>Name <input value="Acme Corp"></label></main>');
+    act.forgetTexts(page);
+    const from = Date.now();
+    await page.evaluate((all) => all.forEach((x, i) => setTimeout(() => eval(x), (i + 1) * 1_000)), [then, late]);
+    const r = await act.waitFor(page, { timeout: 5_000, ...cond }).catch((e) => e);
+    if (r.code) return `${r.code}${r.evidence.afterMs === undefined ? '' : ` after ${Math.round(r.evidence.afterMs / 1_000)} s`}`;
+    return `${r.matched?.index ?? ''} ${r.maybeUnsaved ? 'weak' : 'full'}, seen at ${Math.floor((Date.parse(r[AT].seen) - from) / 1_000)} s`.trim();
+  };
+  // Saving is away on one poll only, the one on which the 3 s of the box end; then it shows again, and the box is empty.
+  const redraw = async () => {
+    const t0 = Date.now();
+    let swap = 0;
+    const count = (find) => {
+      if ('Saving'.search(find) < 0) return Number(swap < 2);
+      if (Date.now() - t0 >= 3_005) swap += 1;
+      return Number(swap !== 1);
+    };
+    const nth = () => ({ evaluate: async () => ({ covered: [], checked: 1, box: true, maybeUnsaved: true, said: 'Acme Corp' }) });
+    const scope = { page: () => ({ context: () => ({}), evaluate: async () => 1 }), ariaSnapshot: async () => '', elementHandle: async () => null, ...copiesOf({ count: async (find) => count(find), nth }) };
+    const r = await act.waitFor(scope, { any: [{ text: 'Saving', gone: true }, { text: 'Acme Corp' }], timeout: 5_000 }).catch((e) => e);
+    return r.code ?? `${r.matched.index} ${r.maybeUnsaved ? 'weak' : 'full'}, ${r.found}`;
+  };
+  const rows = [
+    ['stays, and the page empties it', () => ask({ text: 'Acme Corp', stays: true, then: "document.querySelector('input').value = ''" }), 'TEXT_LEFT after 1 s'],
+    ['beside a gone whose text never showed', () => ask({ any: [{ text: 'Acme Corp' }, { text: 'Loading', gone: true }] }), '0 weak, seen at 0 s'],
+    ['alone', () => ask({ text: 'Acme Corp' }), 'weak, seen at 0 s'],
+    ['away for a second', () => ask({ text: 'Acme Corp', then: "document.querySelector('input').value = ''", late: "document.querySelector('input').value = 'Acme Corp'" }), 'weak, seen at 2 s'],
+    ['held for a poll while a gone confirms, then away', redraw, '1 weak, Acme Corp'],
+  ];
+  const got = [];
+  for (const [what, run] of rows) got.push([what, await run()]);
   assert.deepEqual(got, rows.map(([what, , want]) => [what, want]));
 });
 
