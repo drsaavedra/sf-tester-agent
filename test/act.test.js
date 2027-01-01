@@ -2487,6 +2487,25 @@ test('press Tab to a control counts the presses, names what it reached and leave
   });
 });
 
+test('press Tab to a control that has the focus already reaches it only when the focus comes back to it, no org', { timeout: 60_000 }, async (t) => {
+  const { page, open, to, missed } = await reachOn(t);
+  const focus = (id) => page.evaluate((i) => document.querySelector(i).focus(), id);
+  await open('<textarea id="code" aria-label="Code" onkeydown="if (event.key === \'Tab\') event.preventDefault()"></textarea><button>Save</button>');
+  await focus('#code');
+  const held = await missed({ role: 'textbox', name: 'Code' });
+  assert.deepEqual([held.evidence.presses, held.evidence.stops], [10, []]);
+  assert.match(held.message, /the focus stays on textbox "Code"/);
+  await open('<input type="date" id="on" aria-label="On" tabindex="-1"><button>Save</button>');
+  await focus('#on');
+  assert.match((await missed({ selector: '#on' })).message, /the focus came round to button "Save"; its tabindex is -1/, 'its parts take presses, and are no reach');
+  await open('<button id="only">Save</button>');
+  await focus('#only');
+  assert.ok((await to({ name: 'Save' })).presses > 1, 'the one control of a page: the focus left it and came back');
+  await open('<button id="a">First</button><button>Second</button><p>Words</p>');
+  await focus('#a');
+  assert.match((await missed({ selector: 'p' })).message, /the focus came round to button "First"/, 'a lap ends where it started');
+});
+
 test('press Tab reaches a control in an iframe of another site, and passes none on the way in or out, no org', { timeout: 60_000 }, async (t) => {
   // A frame that works all the time answers the key late: a stop in it that is read too soon is passed unseen.
   const busy = '<script>setInterval(() => { for (const end = performance.now() + 90; performance.now() < end;); }, 1)</script>';

@@ -722,8 +722,8 @@ const STUCK_TABS = 10; // presses on one stop: a date box takes a few, one for e
 const TAB_MS = 200; // a frame of another site says a moment later that it took the focus or left it
 const said = (c) => (c ? `${c.role}${c.named ? ` "${c.name}"` : ' with no name'}` : 'a control that left the page');
 
-// Presses Tab (or Shift+Tab) until the aimed control, or what it holds, has the focus: at least once, since a focus set by a script or
-// a click proves no reach. Gives how many presses, the control as a screen reader gets it, and whether its focus shows.
+// Presses Tab (or Shift+Tab) until the aimed control, or what it holds, has the focus. One that it has already, by a script or
+// a click, proves no reach: it must move there. Gives how many presses, the control as a screen reader gets it, and whether its focus shows.
 async function tabTo(page, scope, { key, to: { selector, nth, ...by }, timeout = 10_000 }) {
   const find = async () => {
     const el = selector ? await bySelector(scope, { selector, nth, timeout }) : await resolve(scope, { ...by, role: by.role ?? 'button', nth, timeout });
@@ -731,13 +731,15 @@ async function tabTo(page, scope, { key, to: { selector, nth, ...by }, timeout =
   };
   const top = page.mainFrame();
   const walk = `w${(marks += 1)}`;
-  // Which stop of this walk has the focus: its number, 0 for a new one, null for none (the page itself).
+  // Which stop of this walk has the focus: its number (-1 where it started), 0 for a new one, null for none (the page itself).
   const stopOf = ({ at }) => at.evaluate((e, w) => (!e || (e.localName === 'body' && !e.isContentEditable) || e.localName === 'iframe' ? null : e.__sfUiTab?.[0] === w ? e.__sfUiTab[1] : 0), walk);
+  const visit = ({ at }, n) => at.evaluate((e, m) => { e.__sfUiTab = m; }, [walk, n]);
   let control = await find();
-  let here;
   const stops = [];
-  let [last, stays, presses] = [-1, 0, 0]; // last: the press that made the last stop
+  let [last, stays, presses] = [-1, 0, 0]; // last: the stop that has the focus, by the press that made it
   await armToasts(page);
+  let here = await focused(top);
+  if (await stopOf(here) !== null) await visit(here, last); // only a focus that moves is a reach
   const fail = async (why) => {
     const read = (el) => semantics.read([el]).then(([c]) => c, () => null);
     const names = [];
@@ -745,7 +747,7 @@ async function tabTo(page, scope, { key, to: { selector, nth, ...by }, timeout =
     const own = await read(control.asElement());
     const no = await control.evaluate((e) => (e.matches(':disabled') ? 'it is disabled' : e.tabIndex >= 0 ? '' : e.hasAttribute('tabindex') ? 'its tabindex is -1' : 'it is no control that takes the focus')).catch(() => '');
     const arrows = /^(tab|radio|option|menuitem.*|treeitem|gridcell)$/.test(own?.role) ? 'in a group of these Tab reaches one, and the arrow keys the others' : '';
-    throw new SfUiError('NOT_REACHED', `${key} did not reach ${selector || `"${by.name ?? by.text ?? by.role}"`} in ${presses} presses: ${[why(names.at(-1)), no, arrows].filter(Boolean).join('; ')}`, { presses, stops: names, ...(own && { control: own }) });
+    throw new SfUiError('NOT_REACHED', `${key} did not reach ${selector || `"${by.name ?? by.text ?? by.role}"`} in ${presses} presses: ${[why(names.at(-1) ?? said(await read(here.at.asElement()))), no, arrows].filter(Boolean).join('; ')}`, { presses, stops: names, ...(own && { control: own }) });
   };
   for (;;) {
     await page.keyboard.press(key);
@@ -759,8 +761,9 @@ async function tabTo(page, scope, { key, to: { selector, nth, ...by }, timeout =
     // Drawn anew on the way, it is another element: found again.
     if (!await control.evaluate((e) => e.isConnected).catch(() => false)) control = await find();
     const mine = (await control.asElement().ownerFrame()) === here.frame;
-    if (n !== null && mine && await control.evaluate(composed((el, at) => chain(at).includes(el)), here.at)) break;
+    if (n !== null && n !== last && mine && await control.evaluate(composed((el, at) => chain(at).includes(el)), here.at)) break;
     if (n === null || n === last) {
+      if (n === null) last = null; // it left that stop, so the same one again is a move
       stays += 1;
       if (stays >= STUCK_TABS) await fail((at) => (n === null ? `nothing took the focus in the last ${STUCK_TABS}` : `the focus stays on ${at}`));
     } else {
@@ -769,7 +772,7 @@ async function tabTo(page, scope, { key, to: { selector, nth, ...by }, timeout =
       if (stops.length > 5) await stops.shift().dispose();
       if (n) await fail((at) => `the focus came round to ${at}`);
       last = presses;
-      await here.at.evaluate((e, m) => { e.__sfUiTab = m; }, [walk, last]);
+      await visit(here, last);
     }
     if (presses >= MAX_TABS) await fail((at) => `the focus is on ${at}. If it comes later on the page, sf_click something nearer first`);
   }

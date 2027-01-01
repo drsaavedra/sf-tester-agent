@@ -1668,7 +1668,7 @@ Some codes have cases that their message in the table does not show:
   - `unknown` gives the reason when the tool cannot calculate the contrast. Examples are a gradient, an image, a filter, a text shadow, a layer over the text, and colours that continue to change.
     There is then no `ok`. If a different text in the element is too low, the answer is that text, with `ok: false`.
 - `sf_press` with `to` is a check that Tab reaches a control. `key` is `Tab` or `Shift+Tab`. The tool starts where the focus is, and presses the key one time or more until the control
-  has the focus. The answer has `presses`, `control` and `focusShows`. Then press `Enter` or `Space` without `to`, and check what that did.
+  has the focus. A control that has the focus at the start counts only when Tab moves the focus away and then back to it. The answer has `presses`, `control` and `focusShows`. Then press `Enter` or `Space` without `to`, and check what that did.
   - `focusShows` tells if the focus shows. The tool compares pictures of the control, and of 8 px around it, with the focus and without it. With `focusShows: true` in the call,
     a focus that does not show gives `FOCUS_NOT_SHOWN`.
   - A text box can show its focus only by its text cursor, and WCAG 2.4.7 accepts that. `focusShows` is then `true`, with `shownBy: "text cursor"`.
