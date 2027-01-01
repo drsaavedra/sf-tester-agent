@@ -7,6 +7,7 @@ const { SfUiError, coverOf, AT } = require('./errors');
 const { composed } = require('./composed');
 const { within: inTime } = require('./wait');
 const windows = require('./window');
+const semantics = require('./semantics');
 
 // A page is read from its one main landmark (the app shell's header and nav otherwise fill the snapshot first);
 // an open modal hides main, so the body then shows the modal. ponytail: menus or toasts outside main are left out.
@@ -710,6 +711,123 @@ async function press(page, { key }) {
   return { ...(!taken && { warning: `this browser does not act on ${key} itself, and it cannot be read that the page took it: no handler stopped it, and the focus and the address are as before; ${next}` }), [AT]: { pressed: new Date().toISOString() } };
 }
 
+// In the page: the control an aimed element stands for: a label's own, and for a text the button, link or label that holds it.
+const standsFor = composed((el, byText) => {
+  const own = (n) => (n.localName === 'label' && n.control) || n;
+  const holds = 'a, button, label, summary, [role=button], [role=link], [role=tab], [role=menuitem], [role=option], [role=checkbox], [role=switch], [role=radio]';
+  return own((byText && chain(el).find((n) => n.nodeType === 1 && n.matches(holds))) || el);
+});
+const MAX_TABS = 200;
+const STUCK_TABS = 10; // presses on one stop: a date box takes a few, one for each of its parts
+const TAB_MS = 200; // a frame of another site says a moment later that it took the focus or left it
+const said = (c) => (c ? `${c.role}${c.named ? ` "${c.name}"` : ' with no name'}` : 'a control that left the page');
+
+// Presses Tab (or Shift+Tab) until the aimed control, or what it holds, has the focus: at least once, since a focus set by a script or
+// a click proves no reach. Gives how many presses, the control as a screen reader gets it, and whether its focus shows.
+async function tabTo(page, scope, { key, to: { selector, nth, ...by }, timeout = 10_000 }) {
+  const find = async () => {
+    const el = selector ? await bySelector(scope, { selector, nth, timeout }) : await resolve(scope, { ...by, role: by.role ?? 'button', nth, timeout });
+    return el.evaluateHandle(standsFor, by.text != null, { timeout });
+  };
+  const top = page.mainFrame();
+  const walk = `w${(marks += 1)}`;
+  // Which stop of this walk has the focus: its number, 0 for a new one, null for none (the page itself).
+  const stopOf = ({ at }) => at.evaluate((e, w) => (!e || (e.localName === 'body' && !e.isContentEditable) || e.localName === 'iframe' ? null : e.__sfUiTab?.[0] === w ? e.__sfUiTab[1] : 0), walk);
+  let control = await find();
+  let here;
+  const stops = [];
+  let [last, stays, presses] = [-1, 0, 0]; // last: the press that made the last stop
+  await armToasts(page);
+  const fail = async (why) => {
+    const read = (el) => semantics.read([el]).then(([c]) => c, () => null);
+    const names = [];
+    for (const el of stops) names.push(said(await read(el)));
+    const own = await read(control.asElement());
+    const no = await control.evaluate((e) => (e.matches(':disabled') ? 'it is disabled' : e.tabIndex >= 0 ? '' : e.hasAttribute('tabindex') ? 'its tabindex is -1' : 'it is no control that takes the focus')).catch(() => '');
+    const arrows = /^(tab|radio|option|menuitem.*|treeitem|gridcell)$/.test(own?.role) ? 'in a group of these Tab reaches one, and the arrow keys the others' : '';
+    throw new SfUiError('NOT_REACHED', `${key} did not reach ${selector || `"${by.name ?? by.text ?? by.role}"`} in ${presses} presses: ${[why(names.at(-1)), no, arrows].filter(Boolean).join('; ')}`, { presses, stops: names, ...(own && { control: own }) });
+  };
+  for (;;) {
+    await page.keyboard.press(key);
+    presses += 1;
+    let n;
+    for (const end = Date.now() + TAB_MS; ; await new Promise((r) => { setTimeout(r, 20); })) {
+      here = await focused(top);
+      n = await stopOf(here).catch((e) => { if (!lost(e)) throw e; return null; });
+      if ((n !== null && n !== last) || Date.now() >= end) break;
+    }
+    // Drawn anew on the way, it is another element: found again.
+    if (!await control.evaluate((e) => e.isConnected).catch(() => false)) control = await find();
+    const mine = (await control.asElement().ownerFrame()) === here.frame;
+    if (n !== null && mine && await control.evaluate(composed((el, at) => chain(at).includes(el)), here.at)) break;
+    if (n === null || n === last) {
+      stays += 1;
+      if (stays >= STUCK_TABS) await fail((at) => (n === null ? `nothing took the focus in the last ${STUCK_TABS}` : `the focus stays on ${at}`));
+    } else {
+      stays = 0;
+      stops.push(here.at);
+      if (stops.length > 5) await stops.shift().dispose();
+      if (n) await fail((at) => `the focus came round to ${at}`);
+      last = presses;
+      await here.at.evaluate((e, m) => { e.__sfUiTab = m; }, [walk, last]);
+    }
+    if (presses >= MAX_TABS) await fail((at) => `the focus is on ${at}. If it comes later on the page, sf_click something nearer first`);
+  }
+  const pressed = new Date().toISOString();
+  const [reached] = await semantics.read([here.at.asElement()]);
+  return { presses, control: reached, ...await focusShows(page, here), [AT]: { pressed } };
+}
+
+// Whether the control with the focus is drawn otherwise than without it: pictures of its box, with the focus, without and with it
+// again, so what only the first leave changed (an error under a required box) is no sign of focus. It has the focus again at the end.
+const RING_PX = 8; // how far round the box a ring is looked for
+const STILL_MS = 2_000;
+// Selected text is no ring: Tab selects what a box holds.
+const PICTURE = { animations: 'disabled', caret: 'hide', timeout: 10_000, style: '::selection { background: transparent !important; color: inherit !important }' };
+async function focusShows(page, { frame, at }) {
+  const cannot = (unknown) => ({ focusShows: null, unknown });
+  // SLDS hides a checkbox and draws its label; Aura draws a box beside it.
+  const drawn = (await at.evaluateHandle((e) => [e, ...(e.labels || []), e.nextElementSibling].find((n) => n?.getBoundingClientRect().width > 1) || e)).asElement();
+  const room = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+  // What shows there once two pictures in a row are the same; null when they never are, in five at least on a slow machine.
+  const picture = async (clip) => {
+    for (let was, n = 1, end = Date.now() + STILL_MS; ; n += 1, await new Promise((r) => { setTimeout(r, 100); })) {
+      const now = await page.screenshot({ ...PICTURE, clip });
+      if (was?.equals(now)) return now;
+      if (n >= 5 && Date.now() >= end) return null;
+      was = now;
+    }
+  };
+  const look = async () => {
+    const b = await drawn.boundingBox();
+    if (!b) return null;
+    const [x, y] = [Math.max(0, Math.floor(b.x - RING_PX)), Math.max(0, Math.floor(b.y - RING_PX))];
+    const clip = { x, y, width: Math.min(room.width, Math.ceil(b.x + b.width + RING_PX)) - x, height: Math.min(room.height, Math.ceil(b.y + b.height + RING_PX)) - y };
+    return clip.width > 0 && clip.height > 0 ? { clip, png: await picture(clip) } : null;
+  };
+  const turn = async (on) => {
+    await at.evaluate((e, go) => (go ? e.focus({ preventScroll: true }) : e.blur()), on);
+    return frame.evaluate(([a, b]) => a === b, [at, await active(frame)]);
+  };
+  const changing = 'the page keeps changing around it';
+  let on = await look();
+  for (let tries = 0; tries < 3; tries += 1) {
+    if (!on) return { focusShows: false }; // it is in no part of the page that a user sees
+    if (!on.png) return cannot(changing);
+    if (await turn(false)) return cannot('the page gives the focus back to it, so it was not seen without');
+    const off = await picture(on.clip);
+    if (!await turn(true)) return cannot('it did not take the focus back after it lost it, so the focus is elsewhere now');
+    const again = await look();
+    if (!off || (again && !again.png)) return cannot(changing);
+    if (again && JSON.stringify(again.clip) === JSON.stringify(on.clip)) {
+      if (again.png.equals(off)) return { focusShows: false };
+      if (again.png.equals(on.png)) return { focusShows: true };
+    }
+    on = again;
+  }
+  return cannot(changing);
+}
+
 // A Rich Text Area's group: one of that name that holds a toolbar. form's shownOf counts it, openRich opens it (R13).
 function richGroup(scope, name) {
   const byRole = rolesOf(Boolean(scope.hiddenBy)); // as resolve finds the textbox after
@@ -1284,4 +1402,4 @@ async function waitFor(scope, { text, gone = false, exact = false, stays = false
   throw new SfUiError('TIMEOUT', `none of ${what.join(', ')} within ${timeout} ms${note}`, { conditions: conds, timeout, toasts: raised(page), snapshot: await shot() });
 }
 
-module.exports = { SECRET, lost, near, coverOver, click, hover, oneAim, MAX_MEASURED, bySelector, knowCustomHome, press, refuseTabKey, fill, within, openRich, richGroup, replaceText, boxValue, readBack, NUMBER, hostNumber, plainNumber, typeNumber, WAIT_MS, GONE_MS, STAYS_MS, STAYS_MAX_MS, TOAST_TYPES, conditions, waitFor, toasts, armToasts, readPage, forgetTexts, recordToasts, raised, mainOf, ariaOf, snapshot, marked, cut, DIALOG_MAX, resolve, rowsOf, newContext };
+module.exports = { SECRET, lost, near, coverOver, click, hover, oneAim, MAX_MEASURED, bySelector, knowCustomHome, press, tabTo, refuseTabKey, fill, within, openRich, richGroup, replaceText, boxValue, readBack, NUMBER, hostNumber, plainNumber, typeNumber, WAIT_MS, GONE_MS, STAYS_MS, STAYS_MAX_MS, TOAST_TYPES, conditions, waitFor, toasts, armToasts, readPage, forgetTexts, recordToasts, raised, mainOf, ariaOf, snapshot, marked, cut, DIALOG_MAX, resolve, rowsOf, newContext };

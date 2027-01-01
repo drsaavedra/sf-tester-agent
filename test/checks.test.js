@@ -682,6 +682,25 @@ test('a CANNOT_TELL record passes nothing, fails nothing and never takes the pla
   assert.equal(checks.map('sf_measure', { selector: 'p' }, null, fail('CANNOT_TELL', {})), null, 'no expect, no check');
 });
 
+test('a press of Tab to a control is one check by its key and aim: reached, and with focusShows a focus that shows', () => {
+  const out = (focusShows, more) => ({ presses: 3, control: { role: 'button', name: 'Save' }, focusShows, ...more });
+  const code = (o) => { try { return checks.expectFocus(o) === o; } catch (e) { return e; } };
+  assert.equal(code(out(true)), true);
+  const [bare, unsaid] = [code(out(false)), code(out(null, { unknown: 'it moves' }))];
+  assert.deepEqual([bare.code, bare.evidence.presses, unsaid.code, unsaid.evidence.unknown], ['FOCUS_NOT_SHOWN', 3, 'CANNOT_TELL', 'it moves']);
+  const args = { key: 'Tab', to: { name: 'Save' }, focusShows: true };
+  const rec = (o, err, a = args) => checks.map('sf_press', a, o, err);
+  const passed = rec(out(true));
+  assert.deepEqual(passed, { tool: 'sf_press', oracle: 'rendered', target: { key: 'Tab', name: 'Save' }, expected: { reached: true, focusShows: true }, actual: { reached: true, presses: 3, focusShows: true }, pass: true });
+  const missed = rec(null, fail('NOT_REACHED', { presses: 9, stops: ['link "Home"'] }));
+  assert.deepEqual([missed.pass, missed.actual], [false, { reached: false, presses: 9, stops: ['link "Home"'] }]);
+  assert.deepEqual([rec(null, bare).pass, rec(null, unsaid).pass, rec(null, unsaid).weak, rec(null, unsaid).reason], [false, null, true, 'cannot tell: it moves']);
+  assert.deepEqual([rec(null, fail('NOT_FOUND', {})), rec(out(true), undefined, { key: 'Tab' })], [null, null], 'an aim that finds nothing, and a plain key, are no check');
+  assert.equal(checks.decide([missed, rec(null, unsaid)], 'positive', 'PASS'), 'FAIL', 'one that cannot tell never takes the place of a fail');
+  assert.equal(checks.decide([missed, passed], 'positive', 'PASS'), 'PASS');
+  assert.equal(checks.decide([missed, rec(out(true), undefined, { ...args, key: 'Shift+Tab' })], 'positive', 'PASS'), 'FAIL', 'the other way is another check');
+});
+
 // A box and the one it is held to, as the layout reading gives them. TO is 100 by 40 px at 200, 100.
 const rect = (x, y, width, height) => ({ x, y, width, height, right: x + width, bottom: y + height });
 const TO = { tag: 'button', label: 'Add', rect: rect(200, 100, 100, 40) };

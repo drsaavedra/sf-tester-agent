@@ -2422,6 +2422,131 @@ test('a covered check that fails or runs past 2 s says so in the snapshot', { ti
   await assert.rejects(act.marked(malformed, 'snap'), TypeError);
 });
 
+// No org: Tab pressed until a control has the focus, as a keyboard user gets to it.
+const reachOn = async (t) => {
+  const page = await localPage(t);
+  const open = (html) => page.setContent(`<style>body { background: #fff; margin: 40px } button, input, label { margin: 20px }</style>${html}`);
+  const to = (aim, key = 'Tab') => act.tabTo(page, page, { key, to: aim, timeout: 2_000 });
+  const missed = (aim, key) => to(aim, key).then((r) => assert.fail(`reached: ${JSON.stringify(r)}`), (e) => { assert.equal(e.code, 'NOT_REACHED', e.stack); return e; });
+  const here = () => page.evaluate(() => { let a = document.activeElement; while (a.shadowRoot?.activeElement) a = a.shadowRoot.activeElement; return a.id || a.localName; });
+  return { page, open, to, missed, here };
+};
+
+test('press Tab to a control counts the presses, names what it reached and leaves the focus there, no org', { timeout: 60_000 }, async (t) => {
+  const { page, open, to, missed, here } = await reachOn(t);
+
+  await t.test('by name, text and selector, back with Shift+Tab, and round again when it has the focus already', async () => {
+    await open('<a href="#">Home</a><input type="date" aria-label="From"><button id="save">Save</button><button id="go"><span>Go on</span></button>');
+    const save = await to({ name: 'Save' });
+    assert.deepEqual([save.presses, save.control, await here()], [6, { role: 'button', name: 'Save', named: true, disabled: false }, 'save'], 'the date box takes 4');
+    assert.deepEqual([(await to({ text: 'Go on' })).presses, await here()], [1, 'go'], 'the button that holds the text');
+    assert.deepEqual([(await to({ selector: '#save' }, 'Shift+Tab')).presses, await here()], [1, 'save']);
+    assert.ok((await to({ name: 'Save' })).presses > 6, 'a control that has the focus is no reach yet');
+    await assert.rejects(to({ name: 'None' }), { code: 'NOT_FOUND' });
+  });
+
+  await t.test('a control Tab passes is not reached, and the error says why and where the focus went', async () => {
+    await open('<a href="#">Home</a><button tabindex="-1">Save</button><button disabled>Off</button><div onclick="1">Plain</div><button>Last</button>');
+    const save = await missed({ name: 'Save' });
+    assert.match(save.message, /^NOT_REACHED: Tab did not reach "Save" in \d presses: the focus came round to link "Home"; its tabindex is -1$/);
+    assert.deepEqual([save.evidence.stops, save.evidence.control.name], [['link "Home"', 'button "Last"', 'link "Home"'], 'Save']);
+    await page.getByRole('button', { name: 'Save' }).focus();
+    assert.equal((await missed({ name: 'Save' })).evidence.control.role, 'button', 'a focus set by a script is no reach');
+    assert.match((await missed({ name: 'Off' })).message, /it is disabled/);
+    assert.match((await missed({ text: 'Plain' })).message, /it is no control that takes the focus/);
+    await open('<div role="tablist"><button role="tab">One</button><button role="tab" tabindex="-1">Two</button></div>');
+    assert.match((await missed({ role: 'tab', name: 'Two' })).message, /the arrow keys the others/);
+  });
+
+  await t.test('a focus trap, one that holds a single control, and a page with nothing to focus', async () => {
+    await open(`<div id="trap"><button id="a">First</button><button id="b">Second</button></div><button>Save</button>
+      <script>document.querySelector('#b').addEventListener('keydown', (e) => { if (e.key === 'Tab') { e.preventDefault(); document.querySelector('#a').focus(); } });</script>`);
+    const trap = await missed({ name: 'Save' });
+    assert.deepEqual([trap.evidence.presses, trap.evidence.stops], [3, ['button "First"', 'button "Second"', 'button "First"']]);
+    await open('<textarea aria-label="Code" onkeydown="if (event.key === \'Tab\') event.preventDefault()"></textarea><button>Save</button>');
+    assert.match((await missed({ name: 'Save' })).message, /the focus stays on textbox "Code"/);
+    await open('<div role="button" aria-label="Save">x</div>');
+    assert.match((await missed({ name: 'Save' })).message, /nothing took the focus/);
+  });
+
+  await t.test('200 presses at the most', async () => {
+    await open(`${'<button>Row</button>'.repeat(205)}<button>Save</button>`);
+    const far = await missed({ name: 'Save' });
+    assert.deepEqual([far.evidence.presses, far.evidence.stops.length], [200, 5]);
+    assert.match(far.message, /sf_click something nearer first/);
+  });
+
+  await t.test('in a shadow root, and one that a redraw replaced on the way', async () => {
+    await open('<a href="#">Home</a><x-box></x-box>');
+    await page.evaluate(() => { document.querySelector('x-box').attachShadow({ mode: 'open' }).innerHTML = '<button id="in">Inner</button><button id="two" tabindex="-1">Out</button>'; });
+    assert.deepEqual([(await to({ name: 'Inner' })).presses, await here()], [2, 'in']);
+    assert.equal((await to({ selector: 'x-box' })).control.name, 'Inner', 'a component is reached with what it holds');
+    await missed({ name: 'Out' });
+    await open(`<input aria-label="Name" onfocus="document.querySelector('p').innerHTML = '<button id=new>Save</button>'"><p><button id="old">Save</button></p>`);
+    assert.deepEqual([(await to({ name: 'Save' })).presses, await here()], [2, 'new']);
+  });
+});
+
+test('press Tab reaches a control in an iframe of another site, and passes none on the way in or out, no org', { timeout: 60_000 }, async (t) => {
+  // A frame that works all the time answers the key late: a stop in it that is read too soon is passed unseen.
+  const busy = '<script>setInterval(() => { for (const end = performance.now() + 90; performance.now() < end;); }, 1)</script>';
+  const server = require('node:http').createServer((req, res) => {
+    res.setHeader('content-type', 'text/html');
+    const far = `<iframe src="http://127.0.0.1:${server.address().port}/far${req.url}"></iframe>`;
+    res.end(req.url.startsWith('/far') ? `<button>One</button><button>Two</button>${req.url.endsWith('busy') ? busy : ''}` : `<button>Before</button>${far}<button>After</button>`);
+  });
+  await new Promise((r) => { server.listen(0, r); });
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const page = await localPage(t);
+  const inside = page.frameLocator('iframe').locator('body');
+  for (const [name, scope, presses, at = ''] of [['One', inside, 2, 'busy'], ['One', inside, 2], ['Two', inside, 3], ['After', page, 4]]) {
+    await page.goto(`http://localhost:${server.address().port}/${at}`);
+    await inside.getByRole('button', { name: 'Two' }).waitFor();
+    const r = await act.tabTo(page, scope, { key: 'Tab', to: { name } });
+    assert.deepEqual([r.control.name, r.presses, r.focusShows], [name, presses, true]);
+  }
+});
+
+test('press Tab says whether the focus shows, by pictures with it and without it, no org', { timeout: 60_000 }, async (t) => {
+  const { page, open, to, here } = await reachOn(t);
+  const shows = async (html, aim) => { await open(html); const { focusShows, unknown } = await to(aim); return unknown ?? focusShows; };
+  const bare = '<style>* { outline: none }</style>';
+
+  await t.test('the ring of the browser, one drawn late or by a class, and none', async () => {
+    assert.equal(await shows('<button>Save</button>', { name: 'Save' }), true);
+    assert.equal(await shows(`${bare}<button>Save</button>`, { name: 'Save' }), false);
+    assert.equal(await shows(`${bare}<style>button:focus { outline: 0 solid red; box-shadow: 0 0 0 0 red }</style><button>Save</button>`, { name: 'Save' }), false, 'a ring of 0 px');
+    assert.equal(await shows(`${bare}<style>button { transition: box-shadow 9s } button:focus { box-shadow: 0 0 3px red }</style><button>Save</button>`, { name: 'Save' }), true);
+    assert.equal(await shows(`${bare}<style>.on { background: #ccc }</style><button onfocus="this.className = 'on'" onblur="this.className = ''">Save</button>`, { name: 'Save' }), true);
+    assert.equal(await shows(`${bare}<style>.on { background: #ccc }</style><button onfocus="setTimeout(() => { this.className = 'on' }, 120)" onblur="this.className = ''">Save</button>`, { name: 'Save' }), true, 'drawn a moment later');
+    assert.equal(await shows('<style>button:focus { outline: 1px solid red; outline-offset: 4px }</style><button>Save</button>', { name: 'Save' }), true, 'round the box, not on it');
+  });
+
+  await t.test('a ring on the label of a hidden checkbox, and a hidden checkbox with none', async () => {
+    const box = (css) => `${bare}<style>input { position: absolute; width: 1px; height: 1px; margin: 0; clip-path: inset(50%) } ${css}</style><input type="checkbox" id="c"><label for="c"><i></i> Inactive</label>`;
+    const ring = box('input:focus-visible + label { box-shadow: 0 0 3px blue }');
+    for (const aim of [{ role: 'checkbox', name: 'Inactive' }, { selector: '#c' }, { selector: 'label' }, { text: 'Inactive' }]) assert.equal(await shows(ring, aim), true, JSON.stringify(aim));
+    assert.equal(await here(), 'c');
+    assert.equal(await shows(box(''), { role: 'checkbox', name: 'Inactive' }), false);
+  });
+
+  await t.test('neither the caret, selected text nor an error shown once left is a sign of focus', async () => {
+    const need = (css = '') => `${bare}<style>.bad { border: 2px solid red } ${css}</style><input aria-label="Name" required onblur="this.className = 'bad'; document.querySelector('p').textContent = 'Complete this field'"><p></p>`;
+    assert.equal(await shows(`${bare}<input aria-label="Name">`, { role: 'textbox', name: 'Name' }), false, 'the caret');
+    assert.equal(await shows(`${bare}<input aria-label="Name" value="Acme">`, { role: 'textbox', name: 'Name' }), false, 'its text, which Tab selects');
+    assert.equal(await shows(need(), { role: 'textbox', name: 'Name' }), false);
+    assert.equal(await page.locator('p').textContent(), 'Complete this field', 'control: it was left');
+    assert.equal(await shows(need('input:focus { outline: 2px solid blue }'), { role: 'textbox', name: 'Name' }), true);
+  });
+
+  await t.test('not told when the page keeps changing, takes the control away or gives the focus back', async () => {
+    const tick = '<button>Save <b></b></button><script>setInterval(() => { document.querySelector("b").textContent = performance.now(); }, 20)</script>';
+    assert.match(await shows(tick, { selector: 'button' }), /keeps changing/);
+    assert.match(await shows('<button onblur="this.remove()">Save</button><button>Next</button>', { name: 'Save' }), /did not take the focus back/);
+    assert.match(await shows('<button onblur="this.focus()">Save</button>', { name: 'Save' }), /gives the focus back/);
+  });
+});
+
 // No org: a real click and a real press each start a new toast window, so a toast from before them is gone after.
 test('click and press clear the toasts raised before them, no org', { timeout: 30_000 }, async (t) => {
   const { localPage } = require('./helpers');

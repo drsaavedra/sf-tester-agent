@@ -1424,10 +1424,10 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `APP_NOT_OPENED` | 2 | `session.js` | {name} did not open in {...} s: the page shows app {...} at {...} |
 | `APP_UNAVAILABLE` | 1 | `session.js` | {name} is not a Lightning app this user can open |
 | `AUTH_UNREADABLE` | 1 | `session.js` | {alias} has auth, but it could not be read (keychain or file access); try sf org display -o {alias} |
-| `BAD_ARGS` | 83 | `access.js`, `act.js`, `checks.js`, `combinations.js`, `drag.js`, `form.js`, `go.js`, `improvements.js`, `layer.js`, `list.js`, `lwc.js`, `nav.js`, `navmap.js`, `replay.js`, `server.js`, `watch.js` | give a name ("" for an unnamed icon button), a text, or a row for a role alone |
+| `BAD_ARGS` | 86 | `access.js`, `act.js`, `checks.js`, `combinations.js`, `drag.js`, `form.js`, `go.js`, `improvements.js`, `layer.js`, `list.js`, `lwc.js`, `nav.js`, `navmap.js`, `replay.js`, `server.js`, `watch.js` | give a name ("" for an unnamed icon button), a text, or a row for a role alone |
 | `BUDGET_SPENT` | 1 | `server.js` | this session used its budget of {led.budget} tool calls: end an open scenario with a reason that starts "not tested:", then call sf_end |
 | `CANCELLED` | 2 | `server.js` | the caller cancelled sf_start, so {id} was closed |
-| `CANNOT_TELL` | 1 | `checks.js` | {path} cannot be told for "{text}": {unknown}. This is no pass and no fail: report it as not measured |
+| `CANNOT_TELL` | 2 | `checks.js` | {path} cannot be told for "{text}": {unknown}. This is no pass and no fail: report it as not measured |
 | `CLICK_MISSED` | 2 | `act.js` | "{...}" took the press, but the release did not reach it, so no click did: {why} |
 | `COLUMN_NOT_FOUND` | 1 | `list.js` | the list has no column {label} |
 | `CONTROL_DISABLED` | 1 | `act.js` | "{...}" is disabled, and stayed so for {...} s, so it was not pressed: a user cannot press it either until the page enables it |
@@ -1445,6 +1445,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `FIELD_VALUE_MISMATCH` | 1 | `assert.js` | {apiName} expected {...} |
 | `FILTER_NOT_FOUND` | 1 | `list.js` | the list view holds no filter "{field} {operator} {value}" |
 | `FILTER_NOT_SAVED` | 1 | `list.js` | the list view holds {...} filters "{field} {operator} {value}", not {n} |
+| `FOCUS_NOT_SHOWN` | 1 | `checks.js` | Tab reached {which}, but it is drawn the same with the focus and without it, the caret and selected text aside |
 | `FORM_BEHIND` | 1 | `form.js` | the form for {...} is in the tab "{tab}", behind the one that shows: press it with sf_click role tab, then go on |
 | `FORM_CLOSED` | 3 | `form.js` | the edit form for {f.recordId, else "the new record"} is no longer open |
 | `FORM_COVERED` | 1 | `form.js` | the form for {...} is under the dialog {...}: finish or close that dialog first |
@@ -1467,6 +1468,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `NOT_MOVED` | 1 | `list.js` | no picklist of {recordId} took the value {to} |
 | `NOT_ON_LIST` | 2 | `list.js` | no list view is open: open one with sf_open_list first |
 | `NOT_ON_PAGE` | 5 | `lwc.js` | {lwcApiName} is not placed on {page} and no component showing now renders it; a parent on a closed tab is not searched, so open the parent first (sf_lwc_read it) |
+| `NOT_REACHED` | 1 | `act.js` | {key} did not reach {...} in {presses} presses: {...} |
 | `NOT_RECORDING` | 1 | `server.js` | call sf_apex start first; or the recording ended at sf_apex stop |
 | `NOT_SAVED` | 3 | `list.js` | "{all}" did not tick |
 | `NOT_SEARCHABLE_YET` | 2 | `form.js` | {field.label}: this user reads record {value} ("{name}"), but its search, made again for up to 60 s, listed no record, only its full search ({full}); a record another user made can take about a minute to be searchable |

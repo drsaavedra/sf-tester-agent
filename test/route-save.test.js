@@ -1493,6 +1493,31 @@ test('an expect equal to an earlier reading of the same aim is marked weak, not 
   assert.deepEqual([other.pass, other.weak], [true, undefined]);
 });
 
+test('a press of Tab to a control is a check, saved with the page size it ran at', { timeout: 30_000 }, async (t) => {
+  const { call, saved } = await serve(t);
+  const reach = (name, more) => ['sf_press', { key: 'Tab', to: { name }, ...more }];
+  const shows = { focusShows: true };
+  const ok = await run(call, 'Reached', 'PASS', [open, reach('Save'), reach('Save', shows)]);
+  assert.deepEqual([ok.body.verdict, ok.body.weak, ok.body.route?.saved], ['PASS', undefined, true], JSON.stringify(ok.body));
+  assert.deepEqual(saved().at(-1).route.map((x) => x.tool), ['sf_open_tab', 'sf_viewport', 'sf_press', 'sf_press']);
+  assert.deepEqual(saved().at(-1).route.at(-1).args, reach('Save', shows)[1]);
+  for (const step of [reach('Out'), reach('Bare', shows)]) assert.equal((await run(call, `Fails ${step[1].to.name}`, 'PASS', [open, step], false)).body.verdict, 'FAIL', step[1].to.name);
+  // Not asked for, a focus that does not show is a reading: the control was reached.
+  const bare = (await call(...reach('Bare'))).body;
+  assert.deepEqual([bare.presses, bare.focusShows, bare.given], [3, false, { key: 'Tab', to: { name: 'Bare' } }]);
+  const unsaid = await run(call, 'Ticks', 'PASS', [open, reach('Ticking', shows)], false);
+  assert.deepEqual([unsaid.body.weak, unsaid.body.route, unsaid.body.checks.map((c) => [c.pass, c.weak])], [true, { saved: false, reason: 'NO_CHECK' }, [[null, true]]], JSON.stringify(unsaid.body));
+});
+
+test('a press that no Tab can hold, or whose to names no control, is refused, in a route before its first step', { timeout: 30_000 }, async (t) => {
+  const { call } = await serve(t);
+  for (const args of [{ key: 'Enter', to: { name: 'Save' } }, { key: 'Tab', focusShows: true }, { key: 'Tab', to: { role: 'button' } }, { key: 'Tab', to: { name: 'Save', selector: 'button' } }, { key: 'Tab', to: { name: 'Save', lwcNth: 2 } }]) {
+    assert.equal((await call('sf_press', args)).body.code, 'BAD_ARGS', JSON.stringify(args));
+    const { body } = await call('sf_run_route', { steps: [opened, { tool: 'sf_press', args }] });
+    assert.deepEqual([body.code, body.evidence?.step, body.evidence?.tool], ['BAD_ARGS', 1, 'sf_press'], JSON.stringify(body));
+  }
+});
+
 test('an expect on control or contrast turns its reading on, and one that cannot tell saves no route and proves nothing', { timeout: 30_000 }, async (t) => {
   const { call, saved } = await serve(t);
   const hold = (selector, key, value) => ['sf_measure', { selector, expect: { path: `elements.0.${key}`, value } }];
