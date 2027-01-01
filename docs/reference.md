@@ -266,9 +266,12 @@ The tester uses `sf_prototype`, which has two actions:
 - `read` draws the file in a separate browser, at the size of the tested page. It lists each control, each heading, and each text that no control
   holds. An element has an `id`, its label and its state. It also has the nearest element on its left (`rightOf`) and above it (`below`). `style` has
   only the colours and the sizes that a CSS rule of the file sets on that element. An inherited value or a rule for `*` does not count.
-- `compare` draws the file again and holds each element to the component, the modal or the page. It compares the label, the state, the position and the
+- `compare` holds each element to the component, the modal or the page. It compares the label, the state, the position and the
   `style`. Sizes and positions have a tolerance of 1 px, and a font size has 0.1 px. It uses no page coordinates, thus the screen can be at a different
   position on the page.
+
+The tool draws a file one time in a run for each `root`, state and page size, and again only after the file changes or for a new `selector` of `ignore`.
+Thus a date or a random value that a script of the file draws stays the same in the run.
 
 These parameters tell the tool what to compare:
 
@@ -291,7 +294,7 @@ The answer of a `compare` has these parts:
   addresses that the file asked for. `the file itself, again` is a form or a link that loads the file again: the tool does not let it, thus the state
   that a `press` brought stays. It has the first 10 addresses, and `moreBlocked` is the number of the others. Report these and `unread` as not checked.
 
-A `compare` is a check of its scenario and a step of its saved route. The route has no `read` step, because each `compare` draws the file. The
+A `compare` is a check of its scenario and a step of its saved route. The route has no `read` step, because a `compare` draws the file when the run did not draw it. The
 catalogue keeps the path of the file relative to its own folder, thus keep the two together. A replay compares the page with the file as it is at that time.
 
 `sf_end` returns `prototypes`, and `sf_scenario` `end` with `close: true` returns it in `closed`. It has one entry for each file, `root`, state and page size. An

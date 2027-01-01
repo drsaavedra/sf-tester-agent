@@ -221,7 +221,7 @@ const captured = (name, run) => async (args, extra = {}) => {
   if (green && led && args.only === undefined && !extra.signal?.aborted && await sameOrg(args.org, user) && led.gen === gen && !led.open) led.verify = { tool: name, args: stored(name, args) };
   const recorded = steps && led.steps === steps && !extra.signal?.aborted && (name !== 'sf_verify_checks' || green) && !byPlace(name, args)
     && !(readsRecords(name, args) && !args.expect) // step 8's list of the run's records, read before the last scenario ends, is no step of it
-    && !(name === 'sf_prototype' && args.action === 'read'); // it touches no page, and a compare draws the file itself
+    && !(name === 'sf_prototype' && args.action === 'read'); // it touches no page, and a compare draws the file when this run has not
   // A new page: a look at the last one is not one an expect copies. One not recorded (cancelled, or past its scenario) is not a known page.
   if (led && isEntry({ tool: name, args })) Object.assign(led, { readings: [], names: new Set() }, recorded ? { lost: false } : { lastEntry: undefined, lost: true });
   // Back to a page no entry of this run may name, unless it closed a window: the page under it is as it was.
@@ -1451,7 +1451,7 @@ tool('sf_measure', 'Layout readings in CSS px of the viewport, for one element b
     return atDensity(() => lib.layer.measure(scope, own), expect && ((read) => checks.expectReading(read, expect)));
   });
 
-tool('sf_prototype', 'Hold the built page to its prototype, an .html file, element by element. read draws the file at the page\'s size, with no network, and lists its controls, headings and texts: id, the states that are on, the neighbour it is rightOf and the one it is below, and the colours and sizes (px) its own CSS sets; rows counts a long list, of which only the first row is listed. compare draws the file too, and checks that the component, the modal or the page shows each element now, with that label, state, place and style: wait for the page first. PROTOTYPE_MISMATCH lists each element that differs in failed. unread could not be compared, and neither are pictures: report both as not checked. told is a difference that is no failure. sf_end lists the elements with no check.',
+tool('sf_prototype', 'Hold the built page to its prototype, an .html file, element by element. read draws the file at the page\'s size, with no network, and lists its controls, headings and texts: id, the states that are on, the neighbour it is rightOf and the one it is below, and the colours and sizes (px) its own CSS sets; rows counts a long list, of which only the first row is listed. compare checks that the component, the modal or the page shows each element now, with that label, state, place and style: wait for the page first. PROTOTYPE_MISMATCH lists each element that differs in failed. unread could not be compared, and neither are pictures: report both as not checked. told is a difference that is no failure. sf_end lists the elements with no check.',
   {
     action: z.enum(['read', 'compare']),
     path: z.string().describe('absolute path of the .html file'),
