@@ -1613,6 +1613,7 @@ Some codes have cases that their message in the table does not show:
   a related record. `shows` gives its object and its name, also in the check in `sf_scenario`. Open the tab that holds the correct field first. A field without a name on the page is read.
 - `visible` of `sf_measure` and `sf_on_top` is 0 for an element that CSS hides with `visibility` or `content-visibility`. `inView` of `sf_measure` does not count it.
 - `sf_measure` with a `selector` takes no `name`, `role`, `text`, `row` or `column`: the answer is `BAD_ARGS`. It reads each match, thus it also refuses `nth` without `relations`. Match 2 is `elements.1` in `expect.path`.
+  A saved route with such a step also stops with `BAD_ARGS`, before its first step. Earlier versions ignored these keys, thus remove them from the step.
   An empty `selector`, or a call that names no element, component, modal or iframe, is also `BAD_ARGS`, before the first step of a route.
 - `expect` of `sf_measure` has two forms: `path` with `value`, or `relations` with `to`. The second form compares the box of the element with the box of
   one other element, for example `{ "relations": ["leftOf", "sameRow"], "to": { "name": "Add" } }`. All the relations must be true.
