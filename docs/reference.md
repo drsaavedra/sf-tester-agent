@@ -1744,6 +1744,7 @@ Some codes have cases that their message in the table does not show:
 - `NOT_FOUND` from `sf_prototype`: `root`, a name in `press` or the `selector` of an `ignore` matches nothing, or the file draws no element. If the file needs the web to draw, the
   message tells you to save it as one file. It is also the answer when an open dialog is above `root`, or above the part of the page to compare.
 - `AMBIGUOUS` from `sf_prototype`: more than one element of the file matches `root`. `TIMEOUT`: the file did not load in 30 s, or a `press` or a `text` took more than 5 s.
+  It is also the answer when the page does not give its elements in 30 s. Then nothing was compared, and the call is not a check.
 - `AMBIGUOUS` for a component (`lwcApiName`): more than one copy shows. `copies` gives the text of each copy and the components that it is in. When the page
   has the component in more than one place, `places` gives them. Give `lwcNth`, a number from 1. `nth` counts the elements in the component, not
   the components. An `lwcNth` with no `lwcApiName` is `BAD_ARGS`.

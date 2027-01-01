@@ -16,6 +16,7 @@ const { VIEWPORT, byDeadline, distance } = require('./session');
 const HOME = 'https://prototype.invalid/'; // a web address, since Chrome lets no web page load a file: URL
 const READ_MS = 30_000;
 const PRESS_MS = 5_000;
+const timedOut = (what, evidence) => (e) => { throw e.name === 'TimeoutError' ? new SfUiError('TIMEOUT', `${what}: ${e.message.split('\n')[0]}`, evidence) : e; };
 const [QUIET_MS, SETTLE_MS] = [300, 3_000];
 const PRESSED = ['tab', 'link', 'checkbox', 'switch', 'radio', 'menuitem']; // what a press takes when no button has the name
 // Chrome's own names for some: Date, DateTime, InputTime, ColorWell, and DisclosureTriangle for a summary.
@@ -142,12 +143,15 @@ const list = composed((found, { kinds, selectors }) => {
     group.boxes.push(box);
     group.nodes.push(t);
   }
+  const solid = (t) => /\S/.test(t.data ?? t.value);
+  const holds = new Map(); // how many text nodes, controls and headings each element holds
+  for (const n of [...nodes.map(([t]) => t).filter(solid), ...own.keys()]) for (const a of chain(n)) holds.set(a, (holds.get(a) ?? 0) + 1);
   for (const { said, boxes, nodes: its } of groups) {
     const label = said.replace(/\s+/g, ' ').trim();
     if (!/[^\s\p{Cf}\p{Co}]/u.test(label)) continue;
     const el = chain(its[0]).find((a) => a.nodeType === 1 && its.every((t) => chain(t).includes(a)));
     // An element that holds more than this text has a box of its own, which is not the text's.
-    const more = nodes.some(([t]) => !its.includes(t) && /\S/.test(t.data ?? t.value) && chain(t).includes(el)) || [...own.keys()].some((n) => chain(n).includes(el));
+    const more = holds.get(el) > its.filter(solid).length;
     out.push({ kind: 'text', label, box: union(boxes), el, more, ports: ports(its[0]), i: chain(its[0]).map((a) => labels.get(a)).find((i) => i !== undefined), at: order.get(its[0]) });
   }
   for (const all of Map.groupBy(out, (e) => e.i ?? e).values()) for (const e of all) e.unit = union(all.map((o) => o.box));
@@ -309,7 +313,6 @@ function checkFile(file) {
 async function read(browser, { path: file, root = 'body', press = [], text, selectors = [], viewport = VIEWPORT, timeout = READ_MS }) {
   checkFile(file);
   const wait = { timeout: Math.min(PRESS_MS, timeout / 4) };
-  const late = (e) => { throw e.name === 'TimeoutError' ? new SfUiError('TIMEOUT', `the prototype was not read: ${e.message.split('\n')[0]}`, { path: file }) : e; };
   return inside(browser, file, viewport, (page, blocked) => byDeadline((async () => {
     await page.goto(HOME, { timeout });
     await settle(page);
@@ -328,7 +331,7 @@ async function read(browser, { path: file, root = 'body', press = [], text, sele
     const asked = blocked.size ? { blocked: [...blocked] } : {};
     if (!elements.length) throw new SfUiError('NOT_FOUND', `the prototype draws no control, heading or text in ${root}${blocked.size ? `; it asked for ${blocked.size} files that it does not hold (blocked), and it gets none: save it as one file` : ''}`, { root, ...asked });
     return { elements, ...asked, ...(Object.keys(pictures).length && { pictures }) };
-  })(), Date.now() + timeout, 'the file')).catch(late);
+  })(), Date.now() + timeout, 'the file')).catch(timedOut('the prototype was not read', { path: file }));
 }
 
 // What the page draws for each part of a style (want): { differs: { part: [expected, page] }, unread: { part: why }, during }; one that differs under the
@@ -391,14 +394,20 @@ function pairUp(mine, theirs, ignored, asked) {
   const pairs = new Map();
   for (const [k, some] of groups) if (others.get(k)?.length === some.length) some.forEach((p, n) => pairs.set(p, others.get(k)[n]));
   const sure = [...pairs].filter(([p]) => !ignored.has(p.id));
-  const fit = (p, q) => sure.reduce((sum, [a, b]) => sum + ['rightOf', 'below'].reduce((n, r) => n
-    + (holds(r, p[PLACE], a[PLACE]) && holds(r, q[PLACE], b[PLACE])) + (holds(r, a[PLACE], p[PLACE]) && holds(r, b[PLACE], q[PLACE])), 0), 0);
+  // How e stands to each of refs, one bit for a relation in one direction, so that a pair costs no more than a look at the bits both have.
+  const stands = (e, refs) => Uint8Array.from(refs, (a) => ['rightOf', 'below'].reduce((bits, r) => (bits << 2) | (holds(r, e[PLACE], a[PLACE]) << 1) | holds(r, a[PLACE], e[PLACE]), 0));
+  const COUNT = Array.from({ length: 16 }, (_, n) => [1, 2, 4, 8].filter((bit) => n & bit).length);
+  const fit = (its, those) => its.reduce((sum, bits, n) => sum + COUNT[bits & those[n]], 0);
   for (const [k, some] of groups) {
     const those = others.get(k) ?? [];
     if (!those.length || pairs.has(some[0])) continue;
     // best[i][j]: the most that some from i and those from j can fit, in their order. One left over takes what is free below.
     // Where two fit alike, the one asked goes first: all of those together count less than one fit.
-    const score = some.map((p) => those.map((q) => (ignored.has(p.id) ? 0 : fit(p, q) * (some.length + 1)) + (asked.has(p) ? 1 : 0)));
+    const built = those.map((q) => stands(q, sure.map(([, b]) => b)));
+    const score = some.map((p) => {
+      const meant = ignored.has(p.id) ? null : stands(p, sure.map(([a]) => a));
+      return built.map((its) => (meant ? fit(meant, its) * (some.length + 1) : 0) + (asked.has(p) ? 1 : 0));
+    });
     const best = Array.from({ length: some.length + 1 }, () => Array(those.length + 1).fill(0));
     for (let i = some.length - 1; i >= 0; i -= 1) for (let j = those.length - 1; j >= 0; j -= 1) best[i][j] = Math.max(best[i + 1][j], best[i][j + 1], best[i + 1][j + 1] + score[i][j]);
     for (let [i, j] = [0, 0]; i < some.length && j < those.length;) {
@@ -468,10 +477,11 @@ function moved(pairs, asked, told, unread) {
   }
   // A relation has two ends, and one of them moved: the one with the most broken relations, to any element.
   const wide = (e) => all.filter((o) => o !== e && !sameUnit(e, o) && [[e, o], [o, e]].some(([a, b]) => ['rightOf', 'below'].some((r) => holds(r, a[PLACE], b[PLACE]) && broken(r, a, b)))).length;
+  const ends = () => [...new Set(edges.flatMap(([, a, b]) => [a, b]))].filter((e) => asked.has(e));
+  const counts = new Map(ends().map((e) => [e, wide(e)]));
   const out = new Map();
   while (edges.length) {
-    const ends = [...new Set(edges.flatMap(([, a, b]) => [a, b]))].filter((e) => asked.has(e)).map((e) => ({ e, count: wide(e) }));
-    const { e } = ends.reduce((x, y) => (y.count > x.count ? y : x));
+    const e = ends().reduce((x, y) => (counts.get(y) > counts.get(x) ? y : x));
     out.set(e, edges.filter((x) => x.includes(e)).map(([r, a, b]) => (a === e ? `${r} ${b.id}` : `${r === 'below' ? 'above' : 'leftOf'} ${a.id}`)));
     edges = edges.filter((x) => !x.includes(e));
   }
@@ -480,7 +490,9 @@ function moved(pairs, asked, told, unread) {
 
 // Holds what read returned (elements) to what scope (a locator) draws. ignore: [{ ids, reason }], what is not the design. only: the ids to hold now. Returns
 // { passed, ignored, told, unread }, or throws PROTOTYPE_MISMATCH with these and failed: [{ id, <what>: { expected, page } }]. told is no failure.
-async function compare(scope, elements, { ignore = [], only } = {}) {
+const compare = (scope, elements, { timeout = READ_MS, ...options } = {}) => byDeadline(against(scope, elements, options), Date.now() + timeout, 'the page')
+  .catch(timedOut('nothing was compared (wait until the page answers, or compare one component of it)'));
+async function against(scope, elements, { ignore = [], only }) {
   const ids = new Set(elements.map((e) => e.id));
   const ignored = new Map(ignore.flatMap((x) => x.ids.map((id) => [id, x.reason])));
   const unknown = [...ignored.keys(), ...(only ?? [])].filter((id) => !ids.has(id));

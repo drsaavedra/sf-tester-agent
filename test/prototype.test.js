@@ -458,6 +458,30 @@ test('compare: a page held to the prototype, no org', { timeout: 120_000 }, asyn
     assert.match((await look('', () => page.mouse.move(150, 50), padded)).backgroundColor, /^rgb\(18, 52, 86\) now, but the mouse/, 'over the box that paints it, beside its text');
   });
 
+  await t.test('a long list in another order, or with some rows gone, takes no long time', async () => {
+    const list = (rows) => `<h2>Crew</h2><table>${rows.map((n) => `<tr><td>Name ${n}</td><td>Role ${n}</td><td><button>Edit</button></td></tr>`).join('')}</table>`;
+    const rows = [...Array(200).keys()];
+    const { elements } = await readAt(list(rows));
+    for (const [built, differ] of [[rows.toReversed(), 200], [rows.filter((n) => n % 50 !== 5), 12]]) {
+      await open(list(built));
+      const from = process.cpuUsage();
+      const e = await prototype.compare(page.locator('body'), elements).catch((x) => x);
+      const { user, system } = process.cpuUsage(from);
+      assert.ok(e.evidence.failed.length >= differ, `${e.evidence.failed.length} differ`);
+      assert.ok((user + system) / 1e6 < 3, `${(user + system) / 1e6} s of work for ${built.length} rows`);
+    }
+  });
+
+  await t.test('a page of many texts is read in time, and one that does not answer is a TIMEOUT', async () => {
+    const deep = (html) => '<div>'.repeat(30) + html + '</div>'.repeat(30);
+    const { elements } = await readAt('<h2>Crew</h2>');
+    await open(`<h2>Crew</h2>${deep([...Array(2000).keys()].map((n) => deep(`<p>Text ${n}</p>`)).join(''))}`);
+    assert.deepEqual(await prototype.compare(page.locator('body'), elements, { timeout: 5_000 }), { passed: ['heading:Crew'] });
+    await open('<h2>Crew</h2>');
+    await page.evaluate(() => { setTimeout(() => { for (const end = Date.now() + 4_000; Date.now() < end;); }, 0); });
+    await assert.rejects(prototype.compare(page.locator('body'), elements, { timeout: 500 }), (e) => e.code === 'TIMEOUT' && /^TIMEOUT: nothing was compared \(wait until/.test(e.message));
+  });
+
   await t.test('a part behind an open dialog is refused', async () => {
     await page.setContent('<main><button>Go</button></main><dialog><button>Save</button></dialog><script>document.querySelector("dialog").showModal()</script>');
     await assert.rejects(prototype.compare(page.locator('main'), crew.elements), (e) => e.code === 'NOT_FOUND' && /compare the dialog/.test(e.message));
