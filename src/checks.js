@@ -240,7 +240,7 @@ function expectFocus(out) {
   const { focusShows, unknown, presses, control } = out;
   const which = `${control.role} "${control.name}"`;
   if (focusShows === null) throw new SfUiError(CANNOT_TELL, `Tab reached ${which}, but whether its focus shows cannot be told: ${unknown}. This is no pass and no fail: report it as not measured`, { presses, control, focusShows, unknown });
-  if (!focusShows) throw new SfUiError('FOCUS_NOT_SHOWN', `Tab reached ${which}, but it is drawn the same with the focus and without it, the caret and selected text aside`, { presses, control, focusShows });
+  if (!focusShows) throw new SfUiError('FOCUS_NOT_SHOWN', `Tab reached ${which}, but it shows no text cursor and is drawn the same with the focus and without it, selected text aside`, { presses, control, focusShows });
   return out;
 }
 
@@ -341,7 +341,7 @@ function map(tool, args, out, err) {
   }
   if (tool === 'sf_press') {
     const reached = code !== 'NOT_REACHED';
-    return make('rendered', { reached: true, ...(args.focusShows && { focusShows: true }) }, { reached, ...pick(got, ['presses', 'stops', 'focusShows']) }, { key: args.key, ...args.to }, doubt);
+    return make('rendered', { reached: true, ...(args.focusShows && { focusShows: true }) }, { reached, ...pick(got, ['presses', 'stops', 'focusShows', 'shownBy']) }, { key: args.key, ...args.to }, doubt);
   }
   if (tool === 'sf_wait') {
     const cond = waited(args);

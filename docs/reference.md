@@ -1445,7 +1445,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `FIELD_VALUE_MISMATCH` | 1 | `assert.js` | {apiName} expected {...} |
 | `FILTER_NOT_FOUND` | 1 | `list.js` | the list view holds no filter "{field} {operator} {value}" |
 | `FILTER_NOT_SAVED` | 1 | `list.js` | the list view holds {...} filters "{field} {operator} {value}", not {n} |
-| `FOCUS_NOT_SHOWN` | 1 | `checks.js` | Tab reached {which}, but it is drawn the same with the focus and without it, the caret and selected text aside |
+| `FOCUS_NOT_SHOWN` | 1 | `checks.js` | Tab reached {which}, but it shows no text cursor and is drawn the same with the focus and without it, selected text aside |
 | `FORM_BEHIND` | 1 | `form.js` | the form for {...} is in the tab "{tab}", behind the one that shows: press it with sf_click role tab, then go on |
 | `FORM_CLOSED` | 3 | `form.js` | the edit form for {f.recordId, else "the new record"} is no longer open |
 | `FORM_COVERED` | 1 | `form.js` | the form for {...} is under the dialog {...}: finish or close that dialog first |

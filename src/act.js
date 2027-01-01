@@ -780,10 +780,16 @@ async function tabTo(page, scope, { key, to: { selector, nth, ...by }, timeout =
 
 // Whether the control with the focus is drawn otherwise than without it: pictures of its box, with the focus, without and with it
 // again, so what only the first leave changed (an error under a required box) is no sign of focus. It has the focus again at the end.
+// With no other sign, the cursor in a box a user types in is one (WCAG 2.4.7): read from the page, since it blinks out of a picture.
 const RING_PX = 8; // how far round the box a ring is looked for
 const STILL_MS = 2_000;
 // Selected text is no ring: Tab selects what a box holds.
 const PICTURE = { animations: 'disabled', caret: 'hide', timeout: 10_000, style: '::selection { background: transparent !important; color: inherit !important }' };
+const hasCursor = (e) => {
+  const typedIn = e.isContentEditable ? !e.parentElement?.isContentEditable : e.matches(':read-write') && !/^(date|datetime-local|month|time|week)$/.test(e.type); // a date box marks its part instead
+  const clear = /^rgba\(.*, 0\)$|\/ 0\)$/.test(getComputedStyle(e).caretColor);
+  return typedIn && !clear && e.getBoundingClientRect().width > 1 && e.checkVisibility({ opacityProperty: true });
+};
 async function focusShows(page, { frame, at }) {
   const cannot = (unknown) => ({ focusShows: null, unknown });
   // SLDS hides a checkbox and draws its label; Aura draws a box beside it.
@@ -820,7 +826,7 @@ async function focusShows(page, { frame, at }) {
     const again = await look();
     if (!off || (again && !again.png)) return cannot(changing);
     if (again && JSON.stringify(again.clip) === JSON.stringify(on.clip)) {
-      if (again.png.equals(off)) return { focusShows: false };
+      if (again.png.equals(off)) return await at.evaluate(hasCursor) ? { focusShows: true, shownBy: 'text cursor' } : { focusShows: false };
       if (again.png.equals(on.png)) return { focusShows: true };
     }
     on = again;

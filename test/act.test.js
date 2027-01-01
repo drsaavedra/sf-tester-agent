@@ -2530,10 +2530,9 @@ test('press Tab says whether the focus shows, by pictures with it and without it
     assert.equal(await shows(box(''), { role: 'checkbox', name: 'Inactive' }), false);
   });
 
-  await t.test('neither the caret, selected text nor an error shown once left is a sign of focus', async () => {
-    const need = (css = '') => `${bare}<style>.bad { border: 2px solid red } ${css}</style><input aria-label="Name" required onblur="this.className = 'bad'; document.querySelector('p').textContent = 'Complete this field'"><p></p>`;
-    assert.equal(await shows(`${bare}<input aria-label="Name">`, { role: 'textbox', name: 'Name' }), false, 'the caret');
-    assert.equal(await shows(`${bare}<input aria-label="Name" value="Acme">`, { role: 'textbox', name: 'Name' }), false, 'its text, which Tab selects');
+  await t.test('in a picture neither selected text nor an error shown once left is a sign of focus', async () => {
+    const need = (css = '') => `${bare}<style>input { caret-color: transparent } .bad { border: 2px solid red } ${css}</style><input aria-label="Name" required onblur="this.className = 'bad'; document.querySelector('p').textContent = 'Complete this field'"><p></p>`;
+    assert.equal(await shows(`${bare}<input aria-label="Name" style="caret-color: transparent" value="Acme">`, { role: 'textbox', name: 'Name' }), false, 'its text, which Tab selects');
     assert.equal(await shows(need(), { role: 'textbox', name: 'Name' }), false);
     assert.equal(await page.locator('p').textContent(), 'Complete this field', 'control: it was left');
     assert.equal(await shows(need('input:focus { outline: 2px solid blue }'), { role: 'textbox', name: 'Name' }), true);
@@ -2545,6 +2544,21 @@ test('press Tab says whether the focus shows, by pictures with it and without it
     assert.match(await shows('<button onblur="this.remove()">Save</button><button>Next</button>', { name: 'Save' }), /did not take the focus back/);
     assert.match(await shows('<button onblur="this.focus()">Save</button>', { name: 'Save' }), /gives the focus back/);
   });
+});
+
+test('press Tab takes the text cursor for a sign of focus where one is drawn and a user types, and names it, no org', { timeout: 60_000 }, async (t) => {
+  const { open, to } = await reachOn(t);
+  const box = '[aria-label=Name]';
+  const sign = async (html, css = '') => { await open(`<style>* { outline: none } ${css}</style>${html}`); const r = await to({ selector: box }); return [r.focusShows, r.shownBy ?? r.unknown]; };
+  const [cursor, none] = [[true, 'text cursor'], [false, undefined]];
+  const input = '<input aria-label="Name">';
+  for (const html of [input, '<input type="email" aria-label="Name" value="a@b.co">', '<textarea aria-label="Name"></textarea>', '<div contenteditable aria-label="Name">Words</div>']) assert.deepEqual(await sign(html), cursor, html);
+  for (const [colour, want] of [['transparent', none], ['color(srgb 1 0 0 / 0)', none], ['rgb(255, 0, 0)', cursor]]) assert.deepEqual(await sign(input, `input { caret-color: ${colour} }`), want, colour);
+  for (const html of ['<input aria-label="Name" readonly>', '<button aria-label="Name">Save</button>', '<input type="checkbox" aria-label="Name">',
+    '<div contenteditable tabindex="-1">Words <button aria-label="Name">Save</button></div>',
+    '<div style="opacity: 0"><input aria-label="Name"></div>', '<input id="n" aria-label="Name" style="width: 1px; padding: 0; border: 0"><label for="n">Name</label>']) assert.deepEqual(await sign(html), none, html);
+  assert.deepEqual(await sign('<input type="date" aria-label="Name">', '::-webkit-datetime-edit, ::-webkit-calendar-picker-indicator { display: none }'), none, 'a date box marks a part and has no cursor');
+  assert.deepEqual(await sign(input, 'input:focus { box-shadow: 0 0 3px red }'), [true, undefined], 'control: a ring is the sign when there is one');
 });
 
 // No org: a real click and a real press each start a new toast window, so a toast from before them is gone after.

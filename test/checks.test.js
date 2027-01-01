@@ -692,6 +692,7 @@ test('a press of Tab to a control is one check by its key and aim: reached, and 
   const rec = (o, err, a = args) => checks.map('sf_press', a, o, err);
   const passed = rec(out(true));
   assert.deepEqual(passed, { tool: 'sf_press', oracle: 'rendered', target: { key: 'Tab', name: 'Save' }, expected: { reached: true, focusShows: true }, actual: { reached: true, presses: 3, focusShows: true }, pass: true });
+  assert.equal(rec(out(true, { shownBy: 'text cursor' })).actual.shownBy, 'text cursor', 'the record says what showed it');
   const missed = rec(null, fail('NOT_REACHED', { presses: 9, stops: ['link "Home"'] }));
   assert.deepEqual([missed.pass, missed.actual], [false, { reached: false, presses: 9, stops: ['link "Home"'] }]);
   assert.deepEqual([rec(null, bare).pass, rec(null, unsaid).pass, rec(null, unsaid).weak, rec(null, unsaid).reason], [false, null, true, 'cannot tell: it moves']);
