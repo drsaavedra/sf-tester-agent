@@ -625,6 +625,7 @@ async function pastOwnChart(target, timeout) {
 function oneAim({ selector, ...by }, { who = 'the call', nth = true } = {}) {
   const beside = ['name', 'role', 'text', 'row', 'column'].filter((k) => by[k] != null);
   if (selector && beside.length) throw new SfUiError('BAD_ARGS', `${who} gives a selector and ${beside.join(', ')}, which a selector does not take: give the selector ${nth ? 'with nth for one match' : 'alone'}, or leave it out`, { selector, beside });
+  if (selector && by.nth != null && !nth) throw new SfUiError('BAD_ARGS', `a selector reads every match, so nth picks none: read match ${by.nth} at elements.${by.nth - 1} in expect.path. nth picks one only with expect.relations`, { selector, nth: by.nth });
 }
 
 // Puts the mouse over the element, so a tooltip opens or a hover style applies, and with focus also focuses it (a

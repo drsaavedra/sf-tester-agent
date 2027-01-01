@@ -248,7 +248,13 @@ test('layer relate reads two elements in one state of the page, no org', { timeo
   await t.test('a name or a row beside a selector is refused, on either side and with no relation', async () => {
     await assert.rejects(layer.measure(body, { name: 'Add', selector: '.c' }), code('BAD_ARGS', /a selector and name/));
     await assert.rejects(held({ selector: '.c', row: 'Ada' }, { name: 'Add' }, ['leftOf']), code('BAD_ARGS', /a selector and row/));
-    await assert.rejects(held({ name: 'Clear' }, { selector: '#add', text: 'Add' }, ['leftOf']), code('BAD_ARGS', /a selector and text/));
+    await assert.rejects(held({ name: 'Clear' }, { selector: '#add', text: 'Add' }, ['leftOf']), code('BAD_ARGS', /expect\.to gives a selector and text/));
+  });
+
+  await t.test('nth beside a selector with no relation, and an empty selector on either side, are refused', async () => {
+    await assert.rejects(layer.measure(body, { selector: '.c', nth: 2 }), code('BAD_ARGS', /read match 2 at elements\.1/));
+    await assert.rejects(layer.measure(body, { selector: '' }), code('BAD_ARGS', /the call gives an empty selector/));
+    await assert.rejects(held({ name: 'Clear' }, { selector: '' }, ['leftOf']), code('BAD_ARGS', /expect\.to gives an empty selector/));
   });
 
   await t.test('the element itself is no other element, however it is aimed', async () => {

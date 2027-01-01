@@ -234,7 +234,6 @@ const RELATION_PX = 1; // the default tolerance: a browser rounds
 function checkExpect({ expect, ...aim }) {
   const { path, value, relations, to } = expect ?? {};
   oneAim(aim, { nth: !!relations }); // with any expect or none: a row beside a selector would be left out in silence
-  if (aim.selector && aim.nth != null && !relations) throw new SfUiError('BAD_ARGS', `a selector reads every match, so nth picks none: read match ${aim.nth} at elements.${aim.nth - 1} in expect.path. nth picks one only with expect.relations`, { selector: aim.selector, nth: aim.nth });
   // A frame is where to look, so alone it would measure the body inside, whose box is not the iframe's.
   for (const [who, x] of [...(relations ? [['the call', aim]] : []), ['expect.to', to]]) {
     if (x?.frame && x.name == null && x.text == null && !x.selector) throw new SfUiError('BAD_ARGS', `${who} gives a frame and no element in it: name one, or for the iframe itself give its selector in place of frame`, { expect });

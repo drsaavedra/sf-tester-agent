@@ -532,8 +532,10 @@ async function measure(scope, { frame, ...opts } = {}) {
 }
 
 // What an aim names, as locators or, for every match of a selector, the nodes themselves. one: the selector's one match, or its nth.
-async function find(scope, { name, role, text, row, column, nth, selector, one, timeout = 10_000 }) {
-  oneAim({ selector, name, role, text, row, column }, { nth: !!one }); // for a caller of the library: the server checks before this
+async function find(scope, { name, role, text, row, column, nth, selector, one, who = 'the call', timeout = 10_000 }) {
+  // For a caller of the library: the server checks before this.
+  oneAim({ selector, name, role, text, row, column, nth }, { who, nth: !!one });
+  if (selector === '') throw new SfUiError('BAD_ARGS', `${who} gives an empty selector: give one, or leave it out`, { selector });
   const named = name != null || text != null;
   if (!named && !selector && !scope.ariaSnapshot) throw new SfUiError('BAD_ARGS', 'name an element, give a selector, or give a component or modal as the target');
   if (selector && one) return [await bySelector(scope, { selector, nth, timeout })];
@@ -578,7 +580,7 @@ async function nodes(scope, { frame, timeout = 10_000, ...aim }) {
 const STILL_MS = 5_000;
 const STILL_GAP_MS = 100; // over some frames: inside one, an element that slides has one box
 async function relate(scope, aim, toScope, toAim) {
-  const [from, other] = [{ ...aim, one: !!aim.nth, hidden: true }, { ...toAim, one: true, hidden: true }];
+  const [from, other] = [{ ...aim, one: !!aim.nth, hidden: true }, { ...toAim, one: true, hidden: true, who: 'expect.to' }];
   const both = async () => { const out = await measure(scope, from); return { ...out, to: (await measure(toScope, other)).elements[0] }; };
   const boxes = (r) => JSON.stringify([...r.elements, r.to].map((e) => [e.rect, e.hidden]));
   let out = await both(); // it can wait for either element, so the time to stand still starts after it
