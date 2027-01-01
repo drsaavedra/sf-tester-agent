@@ -670,11 +670,11 @@ const withoutBlocked = (steps) => steps.reduceRight((out, x) => {
 const DUPLICATE = 'met a duplicate alert';
 const savedPast = (steps, i) => steps[i].refused === DUPLICATE && steps[i + 1]?.tool === 'sf_save';
 // The last click on a density before the first Refresh Now that saves one; -1 with none. An earlier one can be a page's own button,
-// and a later switch is the put-back.
+// and a later switch is the put-back. A {{placeholder}} in a label can hold a density, so it counts as one.
 const densitySwitch = (steps) => {
-  const clicks = (x, ...names) => x.tool === 'sf_click' && names.includes(x.args?.text || x.args?.name); // sf_click reads text first
-  const density = (x) => clicks(x, ...Object.values(lib.session.DENSITY));
-  const saved = steps.findIndex((x, i) => clicks(x, checks.SAVES_DENSITY) && steps.slice(0, i).some(density));
+  const label = (x) => (x.tool === 'sf_click' && (x.args?.text || x.args?.name)) || ''; // sf_click reads text first
+  const density = (x) => Object.values(lib.session.DENSITY).includes(label(x)) || label(x).includes('{{');
+  const saved = steps.findIndex((x, i) => label(x) === checks.SAVES_DENSITY && steps.slice(0, i).some(density));
   return steps.slice(0, Math.max(saved, 0)).findLastIndex(density);
 };
 const SWITCHES = 'switches the display density, a setting saved on the user: a replay that stops before the route puts it back leaves it switched, and the next replay cannot click the density that is already on';
