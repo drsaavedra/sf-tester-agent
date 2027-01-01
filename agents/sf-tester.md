@@ -292,6 +292,8 @@ you have one to save.
    the page to that state, wait for it (`sf_wait`), then `compare`; for a component opened with `sf_go`, give no place.
    Leave out notes and sample data with `root` or `ignore`, each `ignore` with its reason, never because an element
    differs. What the brief or a note says a user does not see is an `ignore` too, proved with `sf_wait` `gone: true`.
+   The file's source can show which states there are, but take no check from it, only from `sf_prototype`: a style or a
+   structure in it is not the page's.
    A requirement that a value or message shows is proved with `sf_wait` on that text, with `exact` for a status or a
    picklist value. Text under a fixed bar reads
    `covered:` in a snapshot, which reads at the current scroll, and shown to `sf_wait`: `sf_wait` decides.

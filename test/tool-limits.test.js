@@ -243,6 +243,8 @@ test('the agent holds the page to a prototype the brief names, and reports what 
   // An ignore is the way to hide a fault, so its use is bounded, and a control a user must not see still gets a check.
   assert.match(agent, /Leave out notes and sample data with `root` or `ignore`, each `ignore` with its reason, never because an element differs\./);
   assert.match(agent, /What the brief or a note says a user does not see is an `ignore` too, proved with `sf_wait` `gone: true`\./);
+  // A tester that read the file's CSS made a check of text-align from it, which failed a good page.
+  assert.match(agent, /The file's source can show which states there are, but take no check from it, only from `sf_prototype`: a style or a structure in it is not the page's\./);
   assert.match(agent, /a prototype's `unread`, `pictures` and `noCheck` \(`prototypes` in what `sf_end` or `closed` returns\) as not checked/);
 });
 
