@@ -1344,20 +1344,20 @@ tool('sf_fill', 'Type into a textbox by accessible name in a component, the newe
 // The one other element of a call, aimed with the keys of its own aim and place.
 const otherZ = (...more) => z.object(Object.fromEntries(['name', 'role', 'text', 'row', 'column', 'lwcApiName', 'flexiPageApiName', 'frame'].map((k) => [k, z.string().optional()]).concat([['nth', aim.nth.describe('')], ['lwcNth', lwcNth.describe('')], ['inModal', z.boolean().optional()], ...more]))).strict().optional();
 
-const limitPress = (args) => { checks.checkPress(args); if (args.to) lib.drag.check({ to: args.to }); };
 tool('sf_press', 'Press a key on whatever has focus: Tab after sf_fill so a box that is read once left is taken (a list view\'s Filter Logic shows its Save only then; sf_fill already leaves a Lightning date, time or number box), Enter to confirm, Escape to close a dropdown or dialog, a chord like Shift+Tab. Throws BAD_ARGS on an unknown key name, or a browser tab key; a back or reload key gives a warning when it cannot be read that the page took it; at.pressed says when.\nWith to, a keyboard check: presses Tab (or Shift+Tab) from where the focus is, at least once, until that control has it, and returns presses, control as sf_measure gives it, and focusShows, whether the control is drawn otherwise with the focus or, by shownBy, has a text cursor (null, with unknown, when it cannot be told). Throws NOT_REACHED, with the last stops, when the focus comes round, stays in one place or after 200 presses. Then press Enter or Space with no to.',
   {
     key: z.string(),
-    to: otherZ(['selector', z.string().optional()]).describe('the control to reach, aimed as sf_hover aims; no recordId: open the page first'),
+    // No component key: to find one opens its page, and the walk starts where the focus is now.
+    to: otherZ(['selector', z.string().optional()]).unwrap().omit({ lwcApiName: true, lwcNth: true, flexiPageApiName: true }).optional().describe('the control to reach, aimed as sf_hover aims, on the page that is open; no recordId and no component'),
     focusShows: z.literal(true).optional().describe('with to: throws FOCUS_NOT_SHOWN unless the focus shows, and CANNOT_TELL (neither a pass nor a fail) when the page keeps changing'),
   },
   async ({ key, to, focusShows }) => {
-    limitPress({ key, to, focusShows });
+    checks.checkPress({ key, to, focusShows });
     const { page } = need();
     if (formHere() && !/(^|\+)Tab$/.test(key)) state.form.touched = true; // as a click; Tab only moves the focus
     if (!to) return lib.act.press(page, { key });
-    const { lwcApiName, lwcNth: copy, flexiPageApiName, inModal, frame, ...control } = to;
-    const scope = await scopeOf(need(), { lwcApiName, lwcNth: copy, flexiPageApiName, inModal, frame });
+    const { inModal, frame, ...control } = to;
+    const scope = await scopeOf(need(), { inModal, frame });
     const out = await lib.act.tabTo(need().page, scope, { key, to: control });
     return focusShows ? checks.expectFocus(out) : out;
   });
@@ -1585,7 +1585,7 @@ function stepLimits(name, { path, recordId, objectApiName, ...rest }) {
   if (name === 'sf_drag') lib.drag.check(rest);
   if (name === 'sf_hover') lib.act.oneAim(rest);
   if (name === 'sf_measure') limitMeasure({ ...rest, recordId });
-  if (name === 'sf_press') { limitPress(rest); if (plain(rest.key)) lib.act.refuseTabKey(rest.key); }
+  if (name === 'sf_press') { checks.checkPress(rest); if (plain(rest.key)) lib.act.refuseTabKey(rest.key); }
   if (name === 'sf_go') { lib.go.check({ ...rest, recordId }); lib.nav.segment(...[rest.name].filter(plain)); }
   else if (name !== 'sf_open_record' && !LOOKS.includes(name) && rest.via !== 'api' && !rest.inModal && plain(recordId)) lib.nav.recordOnly(recordId);
   if (name === 'sf_verify_checks') require('./access').check(rest); // the call's own rules

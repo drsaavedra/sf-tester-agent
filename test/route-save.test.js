@@ -1511,10 +1511,16 @@ test('a press of Tab to a control is a check, saved with the page size it ran at
 
 test('a press that no Tab can hold, or whose to names no control, is refused, in a route before its first step', { timeout: 30_000 }, async (t) => {
   const { call } = await serve(t);
-  for (const args of [{ key: 'Enter', to: { name: 'Save' } }, { key: 'Tab', focusShows: true }, { key: 'Tab', to: { role: 'button' } }, { key: 'Tab', to: { name: 'Save', selector: 'button' } }, { key: 'Tab', to: { name: 'Save', lwcNth: 2 } }]) {
+  for (const args of [{ key: 'Enter', to: { name: 'Save' } }, { key: 'Tab', focusShows: true }, { key: 'Tab', to: { role: 'button' } }, { key: 'Tab', to: { name: 'Save', selector: 'button' } }]) {
     assert.equal((await call('sf_press', args)).body.code, 'BAD_ARGS', JSON.stringify(args));
     const { body } = await call('sf_run_route', { steps: [opened, { tool: 'sf_press', args }] });
     assert.deepEqual([body.code, body.evidence?.step, body.evidence?.tool], ['BAD_ARGS', 1, 'sf_press'], JSON.stringify(body));
+  }
+  // To find a component opens its page, which moves the focus the walk starts from: no such key.
+  for (const key of ['lwcApiName', 'lwcNth', 'flexiPageApiName']) {
+    const { body } = await call('sf_run_route', { steps: [opened, { tool: 'sf_press', args: { key: 'Tab', to: { name: 'Save', [key]: key === 'lwcNth' ? 2 : 'crew' } } }] });
+    assert.deepEqual([body.code, body.evidence?.step], ['BAD_ARGS', 1], JSON.stringify(body));
+    assert.match(body.message, new RegExp(key), 'the refusal names the key');
   }
 });
 

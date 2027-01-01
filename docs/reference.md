@@ -1097,7 +1097,8 @@ in the repo, tracked or new, a project in a subfolder too, and takes each one's 
 - A tool's own file under `src/` (`list.js`, `form.js`, `nav.js`; the `TOOLS` map in `src/select.js`) also selects the
   routes with a step that file is for, under `tools`: a step of its tool, or any step aimed at a component
   (`lwcApiName`, for `lwc.js`), a modal (`inModal`, for `modal.js`) or an iframe (`frame`, for `layer.js`).
-  A change to `drag.js` also selects each layout check that has `expect.to`, because `drag.js` checks the keys of `to`. A route that reaches
+  A change to `drag.js` also selects each layout check that has `expect.to`, because `drag.js` checks the keys of `to`.
+  A change to `semantics.js` selects each `sf_measure` and each `sf_press` that has `to`. A route that reaches
   the file another way is not selected, and the full replay finds that: through a file that requires it, or by a
   call every step makes (`layer.js` reads the page under each click).
   A file under every route (`act.js`, `session.js`, `server.js`) selects the smoke slice alone.
@@ -1669,6 +1670,8 @@ Some codes have cases that their message in the table does not show:
     There is then no `ok`. If a different text in the element is too low, the answer is that text, with `ok: false`.
 - `sf_press` with `to` is a check that Tab reaches a control. `key` is `Tab` or `Shift+Tab`. The tool starts where the focus is, and presses the key one time or more until the control
   has the focus. A control that has the focus at the start counts only when Tab moves the focus away and then back to it. The answer has `presses`, `control` and `focusShows`. Then press `Enter` or `Space` without `to`, and check what that did.
+  - `to` has no component key (`lwcApiName`, `lwcNth`, `flexiPageApiName`) and no `recordId`, because the tool opens a page to find a component, and that moves the focus. Open the page first.
+    If the name is there more than one time, give `nth`, `row` or a `selector`.
   - `focusShows` tells if the focus shows. The tool compares pictures of the control, and of 8 px around it, with the focus and without it. With `focusShows: true` in the call,
     a focus that does not show gives `FOCUS_NOT_SHOWN`.
   - A text box can show its focus only by its text cursor, and WCAG 2.4.7 accepts that. `focusShows` is then `true`, with `shownBy: "text cursor"`.
