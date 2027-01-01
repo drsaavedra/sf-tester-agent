@@ -108,18 +108,22 @@ reference must be sent as saved. A `{{name}}` sent unfilled is refused `BAD_ARGS
 its argument and the placeholder, and the refusal stays. The same id with other steps is another route, as is an `sf_run_route` with another id
 or none: each is refused before any of its steps runs when one of its steps is such a tool, and for the same id the
 message names the first step that differs. A replay that passes, fails or ends `STALE_ROUTE` lifts the refusal, and so does the
-end of the scenario or a start on another org. A replay, or an `end` that saves its route promoted, lifts its requirement for the rest of the run: a later scenario
-of that requirement gets no `routeFirst` until `sf_end`, an `end` with `close: true` that closes the session, or a start on another org. A negative scenario never gets one. A
-retried `start` keeps a refusal that a replay lifted, keeps one that is still due, and sets one when its plan brings the
-requirement. Looks, logins and the records of the run stay allowed. In the benchmark run of 2026-10-20 (6 routes, 3 runs each, 18 runs per arm), a generic Playwright MCP agent took 12 model turns and 460k tokens,
+end of the scenario or a start on another org. A negative scenario never gets one. A
+retried `start` does not bring back a refusal that a replay lifted. It keeps the routes that are still due, but not those that belong to a different scenario of the run.
+It sets a refusal when its plan brings the requirement. Looks, logins and the records of the run stay allowed. In the benchmark run of 2026-10-20 (6 routes, 3 runs each, 18 runs per arm), a generic Playwright MCP agent took 12 model turns and 460k tokens,
 sf-tester exploring took 10 and 455k, and sf-tester replaying the saved route took 4 and 169k. The benchmark is in [bench](../bench/README.md).
 
-If the plan has more than one positive scenario with the same requirement and the same `persona`, such as the states of a screen, the title tells which
-route is for which scenario. This applies to each user of that requirement, also to a user with only one scenario of it.
-`start` then returns only the routes whose `task` is the title of the scenario (case, spaces, quotes and a full stop at the end do not
-count). If there is none, `start` returns no `routeFirst`, and no tool is refused. A replay then lifts the refusal for that title only.
-A retried `start` with such a plan drops a refusal for the route of a different title. Thus, keep the title of
-a scenario the same from run to run.
+Scenarios can share a requirement, such as the states of a screen. Thus the title of a scenario tells which routes are for it. A route belongs to the title
+that is its `task` (case, spaces, quotes and a full stop at the end do not count). `start` uses the first of these rules that applies:
+
+1. If tested routes of the requirement belong to the title of the scenario, `start` returns only those routes.
+2. If not, `start` returns the tested routes of the requirement that do not belong to a different positive scenario of the run. The scenarios of the run are
+   those of the last `plan`, and those that started. Thus a route saved by hand with other words, or with an old title, is still used. A new state
+   does not wait for the route of a different state.
+
+A replay, or an `end` that saves its route promoted, lifts the refusal for the title of the scenario and for its requirement, for the rest of the run. After that, a
+scenario of that requirement gets a `routeFirst` only for routes that belong to its own title. `sf_end`, an `end` with `close: true` that closes the
+session, or a start on another org starts a new run. Keep the title of a scenario the same from run to run. If you save its route by hand, use the title as the `task`.
 
 Before a saved route runs, `sf_run_route` checks it against the org with no browser: the hash of its app, of the
 FlexiPage it ends on, and of what each persona permission set grants (object, field, tab, Apex class, Visualforce

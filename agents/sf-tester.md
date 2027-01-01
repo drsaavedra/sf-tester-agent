@@ -170,7 +170,7 @@ you have one to save.
    the component or the dialog the requirement names, and run the `route` steps it returns with `sf_run_route`; the map is
    read from this org's metadata, so a step that fails is a finding about the page, not about the map's age.
    For a route `sf_scenario` `end` did not save (report its `reason`; on `SAVE_ROUTES_OFF` save it by hand only if the brief asked for routes), or a failed route you recovered, and unless the brief says not to save (on a production org, only if it asks), save that
-   route with `sf_save_route` after one replay with `sf_run_route`. An assert's expected value comes from the requirement or the brief, never from what the page happened to show, or the route only
+   route with `sf_save_route`, the scenario's title as its `task`, after one replay with `sf_run_route`. An assert's expected value comes from the requirement or the brief, never from what the page happened to show, or the route only
    re-checks its own first run. Report the result's `promoted`, and any `warning` or `note`; `NO_CATALOGUE` means the user keeps no catalogue, or names a file that is not one: report its message and carry on. Then `sf_start` with the org alias, the `app`, `session: "new"` and the brief's `Catalogue:` path as `catalogue`, if it gives one, check the `app` it
    returns (report its `warning`: the name you passed is also another app's label), keep the `session` id it returns, and pass it as `session` on every later sf-tester call (in `sf_run_route`, on the route, not its steps). Leave `budget` out unless the brief gives one. Make one call at a time per session:
    two calls on one page fight over it. If a requirement needs another persona and `loginAsEnabled` is false,

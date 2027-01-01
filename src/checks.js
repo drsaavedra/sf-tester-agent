@@ -55,6 +55,7 @@ function begin(led, title) {
   if (led.open === title) return; // a retried start has already been applied
   if (led.open) throw new SfUiError('BAD_ARGS', `scenario "${led.open}" is still open: end it before starting "${title}"`, { open: led.open, start: title });
   led.open = title;
+  (led.begun ??= new Set()).add(title); // the run's titles, for whose a tested route is
   led.ranAs = new Set(); // each user a step of it ran as
   led.checks = [];
   led.missed = []; // saves that did not hold, and saves blocked, for explain

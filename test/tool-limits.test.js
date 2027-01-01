@@ -283,6 +283,17 @@ test('sf_scenario takes the state a design draws as a technique', { timeout: 30_
   assert.match(plan.items.properties.technique.description, /, or the state a design draws \(empty, loading, error\)$/);
 });
 
+// The title a route was saved under is what gives it back to its scenario, so each place that writes or reads one says so.
+test('the tools and the agent say that a route is found by the title it was saved under', { timeout: 30_000 }, async () => {
+  const { tools: listed } = await client.listTools();
+  const of = (name) => listed.find((t) => t.name === name);
+  assert.match(of('sf_scenario').description, /start may return routeFirst, the tested routes saved under this title, else those of its requirement not saved under another title of this run, each with its sf_run_route call/);
+  assert.match(of('sf_scenario').inputSchema.properties.plan.items.properties.title.description, /^its saved route is found by it: keep it the same from run to run$/);
+  assert.match(of('sf_save_route').inputSchema.properties.task.description, /^for a planned scenario, its title; else the check in user terms/);
+  const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
+  assert.match(agent, /save that route with `sf_save_route`, the scenario's title as its `task`, after one replay with `sf_run_route`\./);
+});
+
 // Every literal no('X') reason end gives is named in sf_scenario's description; a no(code) from an error is not scanned.
 test('sf_scenario names every route reason end can give', { timeout: 30_000 }, async () => {
   const { tools: listed } = await client.listTools();

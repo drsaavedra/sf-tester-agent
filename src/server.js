@@ -292,31 +292,32 @@ function charge(led, name, args) {
 // Route first: in a scenario whose requirement matches a tested route, the tools that act on the org or the page wait
 // until sf_run_route ran that route; looks, logins and the run's records stay allowed (finding 2026-12-06 (b)).
 const ACTS = [...CLASSES.readSideEffect, ...CLASSES.uiWrite];
-// More than one positive scenario of a requirement as any one user, such as the states of a screen: for every user of it
-// the requirement does not tell whose route one is, the title it was saved under does.
-const shared = (led, title) => {
-  const of = (t, key) => checks.words(led.plan?.[t]?.[key]);
-  const users = Object.keys(led.plan ?? {}).filter((t) => led.kinds.get(t) !== 'negative' && of(t, 'requirement') === of(title, 'requirement')).map((t) => of(t, 'persona'));
-  return new Set(users).size < users.length;
-};
-// A replay, or a route saved promoted, frees its scenario for the rest of the run, and its requirement when no other one shares it.
-const ownKey = (title, want) => JSON.stringify([title, want]);
-function lift(led, title, want) {
-  led.lifted ??= new Set();
-  led.lifted.add(ownKey(title, want));
-  if (!shared(led, title)) led.lifted.add(want);
+// A tested route is owned by the title its task equals. The other positive titles of a requirement in this run: of the
+// newest plan, and started. One planned earlier and never started is no scenario of the run.
+const otherTitles = (led, title, want) => new Set([...(led.planned ?? []), ...(led.begun ?? [])]
+  .filter((t) => led.kinds.get(t) !== 'negative' && checks.words(led.plan?.[t]?.requirement) === want)
+  .map((t) => checks.words(t)).filter((t) => t !== checks.words(title)));
+// A replay, or a route saved promoted, frees the scenario's title and its requirement for the rest of the run.
+function lift(led, title, requirement) {
+  led.lifted ??= { titles: new Set(), requirements: new Set() };
+  led.lifted.titles.add(checks.words(title));
+  led.lifted.requirements.add(checks.words(requirement));
 }
 function routesFor(led, title) {
   const want = checks.words(led.plan?.[title]?.requirement);
-  const own = shared(led, title);
-  // Positive scenarios only (an unplanned one is judged positive), and once a run.
-  if (!want || led.kinds.get(title) === 'negative' || led.lifted?.has(ownKey(title, want)) || (!own && led.lifted?.has(want))) return undefined;
+  // Positive scenarios only (an unplanned one is judged positive).
+  if (!want || led.kinds.get(title) === 'negative') return undefined;
   let entries;
   try { entries = lib.combinations.list({ file: catalogueOf() }); } catch { return undefined; } // no readable catalogue: nothing to replay
   // No catalogue of its own (the bundled routes only): no saved values to show.
   const saved = (() => { try { return lib.combinations.own(catalogueOf()).placeholders ?? {}; } catch (e) { if (e?.code !== 'NO_CATALOGUE') throw e; return {}; } })();
   const apps = [led.app, state.s?.app?.developerName];
-  const routes = entries.filter((c) => c.status !== 'candidate' && checks.words(c.requirement) === want && (!own || checks.words(c.task) === checks.words(title)) && (!c.app || led.noApp || apps.includes(c.app)))
+  const found = entries.filter((c) => c.status !== 'candidate' && checks.words(c.requirement) === want && (!c.app || led.noApp || apps.includes(c.app)));
+  const own = found.filter((c) => checks.words(c.task) === checks.words(title));
+  const others = otherTitles(led, title, want);
+  // Its own routes until its title is lifted; with none, those no other title owns until the requirement is.
+  const free = own.length ? led.lifted?.titles.has(checks.words(title)) : led.lifted?.requirements.has(want);
+  const routes = (free ? [] : own.length ? own : found.filter((c) => !others.has(checks.words(c.task))))
     .map(({ id, task, route, validity }) => {
       const placeholders = [...new Set([...JSON.stringify(route).matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]))];
       // The value each placeholder was saved with (Dave, 2026-12-06: it defaults to the saved record), so the tester can fill it.
@@ -341,6 +342,13 @@ function sameArg(saved, sent) {
     return keys.length === Object.keys(sent).length && keys.every((k) => Object.hasOwn(sent, k) && sameArg(saved[k], sent[k]));
   }
   return saved === sent;
+}
+// What a retried start still waits on: the routes due, less those another title of the run owns.
+function stillDue(led) {
+  const due = led.routeFirst;
+  const others = due && otherTitles(led, due.scenario, due.requirement);
+  const routes = due?.routes.filter((r) => !others.has(checks.words(r.task))) ?? [];
+  return routes.length ? { ...due, routes } : undefined;
 }
 // The first sent step that differs from the saved route's, named, or undefined when they all match.
 function stepDiff(saved = [], sent = []) {
@@ -836,8 +844,7 @@ async function saveRun(led, title, steps, weak, from) {
       requirement: led.plan?.[title]?.requirement ?? title, ...(replaces && { replaces }), needs, ...(!led.noApp && { app: led.app ?? state.s?.app?.developerName }), route: swappedRoute, validity, literals,
     }, { file: into, promoted, placeholders: entries });
     // A route promoted now just passed in this run, so it lifts what a replay of it lifts.
-    const want = checks.words(led.plan?.[title]?.requirement);
-    if (promoted && want) lift(led, title, want);
+    if (promoted) lift(led, title, led.plan?.[title]?.requirement);
     const notes = [literals.length ? `kept a candidate that sf_promote_route refuses: ${lib.combinations.literalMessage(literals)}`
       : unread && 'kept a candidate: a record\'s Name could not be read, so a created Name may be left in a step; check the steps before sf_promote_route',
     doubts.length && `${MAY_FAIL}${doubts.join('; ')}`].filter(Boolean);
@@ -869,10 +876,10 @@ const needsMore = ({ access, overruled, weak, route }, pageFailed) => (overruled
   access && 'a failed access check overruled the result: the FAIL stands, unless the check was at fault, then correct it, run it and run the scenario again'].filter(Boolean).join('; ')
   : weak ? 'no check proves the PASS: run the scenario again with a check of what the requirement says'
     : route?.saved === false && !UNSAVED_FOR_GOOD.includes(route.reason) ? `the route was not saved (${route.reason}): save it with sf_save_route after one replay, unless the brief says not to save` : undefined);
-tool('sf_scenario', 'Plan, start and end the scenarios that test the requirements: each gets a verdict by code, and a passing one is saved as a route. Send plan before the first step, then start each scenario and end it with result, on the session your checks run on. One call can end one scenario and start the next; the same title as start and end is a FAIL you did not try.\nend returns:\n- verdict, the result to report: on a positive scenario a check whose last record failed makes it FAIL, whatever result says (overruled: true); a negative keeps result, unless access. A retry replaces a record only as the same user and, on the page, at the same viewport, and a weak pass never replaces a fail. unplanned: true means no plan on this session named it, so it was judged as positive\n- checks, what sf_wait, sf_assert_field, sf_list (not its display or mass), sf_prototype compare, and sf_api, sf_measure and sf_on_top with expect, and sf_press with to, compared since start, each with its user and viewport, with the neverSeen, neverSeenSince, coverUnchecked, inBox or maybeUnsaved of an sf_wait. weak: true on a PASS means that no check proves it: each is missing, or reads only density, or is marked weak because its expect copied a px number, a style value, a name or a ratio from a reading in this run, or because it could not tell (pass: null, which fails nothing either), or because an sf_wait was met only by an error toast and named no type, or only by a box whose value is possibly not saved, or because timeoutMs cut the look of a gone sf_wait short, or because an sf_prototype gave notCompared\n- access, the [verified] FAIL lines of sf_verify_checks on this scenario\'s requirement for a persona it ran as: they make a PASS a FAIL, a negative scenario\'s too, until the same check (id, kind, requirement, persona, expect) gives a [verified] PASS there. accessWarning, its FAIL lines that decide nothing: [predicted], another persona\'s, or of a check since corrected. personaUnread, why the org did not say who it ran as: every [verified] line then counted\n- explain, on a FAIL that access alone did not make, read after the verdict and never changing it: CAUSE is a likely cause, NOT SEARCHED a source that was not read, NO CAUSE that none was found in the rest. STALE or NOT STALE says if a reload showed the value the record holds\n- route, on a PASS: { saved: true, id, file, replay, promoted, placeholders } or { saved: false, reason }. replay is the command that runs it again: at once when promoted is true, and for a candidate only after sf_promote_route. Each record Id, and the Name of a record made in the run, is swapped for a {{name}} placeholder with its saved value, which a replay on another org must be given; literals lists one that could not be swapped, and unread says that a Name could not be read. Either keeps the route a candidate, as do a persona, a remap and an SF_TESTER_PROMOTE that is not auto. So does a doubt that note names: an edit saved to a record that no sf_create_record of the route made, or a switch of the display density, or an sf_wait met by an error toast, or given several conditions and met by no success toast, or an sf_wait with stays that passed only after a TEXT_LEFT, or an sf_save that was blocked, in conflict or unchanged. A green sf_verify_checks with no since is kept where it ran; the session\'s last one outside a scenario, with no only, leads each route until the session closes or a start that is not a live restart\nReasons: NO_STEPS, no plan was sent before the steps; NEGATIVE, a negative scenario saves none; NO_ENTRY, no step opened the page, or another step came before the one that did (only sf_whoami, sf_object_context, sf_toasts, sf_page_errors, sf_page_snapshot, sf_api and sf_verify_checks may), or sf_go back went to a page that no step opened (message says so); NO_CHECK, only weak checks or checks of density or its switch, or none, came after the page opened; SAVE_ROUTES_OFF, sf_start\'s saveRoutes is off; NO_CATALOGUE, DUPLICATE_ID, BAD_ARGS or another error\'s code, with its message.\nstart may return routeFirst, the tested routes of this requirement, each with its sf_run_route call and saved values: replay one, each placeholder filled and no step changed, before any tool that opens or acts on the page (ROUTE_FIRST until then).\nChanges nothing in the org.',
+tool('sf_scenario', 'Plan, start and end the scenarios that test the requirements: each gets a verdict by code, and a passing one is saved as a route. Send plan before the first step, then start each scenario and end it with result, on the session your checks run on. One call can end one scenario and start the next; the same title as start and end is a FAIL you did not try.\nend returns:\n- verdict, the result to report: on a positive scenario a check whose last record failed makes it FAIL, whatever result says (overruled: true); a negative keeps result, unless access. A retry replaces a record only as the same user and, on the page, at the same viewport, and a weak pass never replaces a fail. unplanned: true means no plan on this session named it, so it was judged as positive\n- checks, what sf_wait, sf_assert_field, sf_list (not its display or mass), sf_prototype compare, and sf_api, sf_measure and sf_on_top with expect, and sf_press with to, compared since start, each with its user and viewport, with the neverSeen, neverSeenSince, coverUnchecked, inBox or maybeUnsaved of an sf_wait. weak: true on a PASS means that no check proves it: each is missing, or reads only density, or is marked weak because its expect copied a px number, a style value, a name or a ratio from a reading in this run, or because it could not tell (pass: null, which fails nothing either), or because an sf_wait was met only by an error toast and named no type, or only by a box whose value is possibly not saved, or because timeoutMs cut the look of a gone sf_wait short, or because an sf_prototype gave notCompared\n- access, the [verified] FAIL lines of sf_verify_checks on this scenario\'s requirement for a persona it ran as: they make a PASS a FAIL, a negative scenario\'s too, until the same check (id, kind, requirement, persona, expect) gives a [verified] PASS there. accessWarning, its FAIL lines that decide nothing: [predicted], another persona\'s, or of a check since corrected. personaUnread, why the org did not say who it ran as: every [verified] line then counted\n- explain, on a FAIL that access alone did not make, read after the verdict and never changing it: CAUSE is a likely cause, NOT SEARCHED a source that was not read, NO CAUSE that none was found in the rest. STALE or NOT STALE says if a reload showed the value the record holds\n- route, on a PASS: { saved: true, id, file, replay, promoted, placeholders } or { saved: false, reason }. replay is the command that runs it again: at once when promoted is true, and for a candidate only after sf_promote_route. Each record Id, and the Name of a record made in the run, is swapped for a {{name}} placeholder with its saved value, which a replay on another org must be given; literals lists one that could not be swapped, and unread says that a Name could not be read. Either keeps the route a candidate, as do a persona, a remap and an SF_TESTER_PROMOTE that is not auto. So does a doubt that note names: an edit saved to a record that no sf_create_record of the route made, or a switch of the display density, or an sf_wait met by an error toast, or given several conditions and met by no success toast, or an sf_wait with stays that passed only after a TEXT_LEFT, or an sf_save that was blocked, in conflict or unchanged. A green sf_verify_checks with no since is kept where it ran; the session\'s last one outside a scenario, with no only, leads each route until the session closes or a start that is not a live restart\nReasons: NO_STEPS, no plan was sent before the steps; NEGATIVE, a negative scenario saves none; NO_ENTRY, no step opened the page, or another step came before the one that did (only sf_whoami, sf_object_context, sf_toasts, sf_page_errors, sf_page_snapshot, sf_api and sf_verify_checks may), or sf_go back went to a page that no step opened (message says so); NO_CHECK, only weak checks or checks of density or its switch, or none, came after the page opened; SAVE_ROUTES_OFF, sf_start\'s saveRoutes is off; NO_CATALOGUE, DUPLICATE_ID, BAD_ARGS or another error\'s code, with its message.\nstart may return routeFirst, the tested routes saved under this title, else those of its requirement not saved under another title of this run, each with its sf_run_route call and saved values: replay one, each placeholder filled and no step changed, before any tool that opens or acts on the page (ROUTE_FIRST until then).\nChanges nothing in the org.',
   {
     plan: z.array(z.object({
-      title: z.string().min(1),
+      title: z.string().min(1).describe('its saved route is found by it: keep it the same from run to run'),
       kind: z.enum(['positive', 'negative']).describe('fixed while the scenario is open'),
       requirement: z.string().min(1).optional().describe('the requirement, word for word from the brief; title is its short label'),
       source: z.enum(['requirement', 'brief', 'org rule']).optional(),
@@ -914,10 +921,11 @@ tool('sf_scenario', 'Plan, start and end the scenarios that test the requirement
     const led = (mark.plan || mark.start || mark.end) && checks.ledger(ledgers, id);
     for (const p of mark.plan || []) led.kinds.set(p.title, p.kind);
     if (mark.end && mark.end === mark.start) checks.begin(led, mark.start); // one call does both: a FAIL without trying
-    // The plan keeps each title's requirement and persona; a re-plan that leaves one out keeps the earlier one.
+    // The plan keeps each title's requirement; a re-plan that leaves it out keeps the earlier one.
     if (mark.plan) {
       led.plan = { ...led.plan };
-      for (const { title, requirement, persona, replaces } of mark.plan) if (requirement || persona || replaces) led.plan[title] = { ...led.plan[title], ...(requirement && { requirement }), ...(persona && { persona }), ...(replaces && { replaces }) };
+      led.planned = mark.plan.map((p) => p.title);
+      for (const { title, requirement, replaces } of mark.plan) if (requirement || replaces) led.plan[title] = { ...led.plan[title], ...(requirement && { requirement }), ...(replaces && { replaces }) };
     }
     let pageFailed;
     if (mark.end) {
@@ -965,8 +973,8 @@ tool('sf_scenario', 'Plan, start and end the scenarios that test the requirement
     if (mark.start && mark.start !== mark.end) {
       const retried = led.open === mark.start;
       checks.begin(led, mark.start);
-      // A retried start keeps a refusal still due, unless its plan shows the route as another scenario's; one that brings the plan the first lacked sets it.
-      led.routeFirst = routesFor(led, mark.start) ?? (retried && !shared(led, mark.start) ? led.routeFirst : undefined);
+      // A retried start keeps a refusal still due; one that brings the plan the first lacked sets it.
+      led.routeFirst = routesFor(led, mark.start) ?? (retried ? stillDue(led) : undefined);
       if (led.routeFirst) out.routeFirst = led.routeFirst.routes;
     }
     // The end can wait a while: a call the client gave up on closes nothing, and nobody reads its answer.
@@ -1068,7 +1076,7 @@ tool('sf_start', 'Start a browser session logged into Lightning as the owner of 
       const routes = routesAsked ?? !entry.s.production;
       const led = checks.ledger(ledgers, id);
       // Another org is a new run. The same org goes on with its open scenario; only a live restart keeps its access check.
-      if (!sameUser) Object.assign(led, { verify: undefined, access: undefined, drawn: undefined, prototypes: undefined, open: null, lifted: undefined, gen: led.gen + 1 });
+      if (!sameUser) Object.assign(led, { verify: undefined, access: undefined, drawn: undefined, prototypes: undefined, open: null, lifted: undefined, begun: undefined, gen: led.gen + 1 });
       else if (!live) Object.assign(led, { verify: undefined, gen: led.gen + 1 });
       // The default session can be another tester's next run, so its old fails go, and the answer lists them. A named id is one run's.
       const accessDropped = sameUser && !live && id === 'default' ? (led.access ?? []).map((f) => f.line) : [];
@@ -1794,7 +1802,7 @@ tool('sf_save_route', 'Save a route by hand to your own route catalogue: one tha
     component: z.string().min(1).describe('the base component, e.g. lightning-combobox'),
     container: z.string().min(1).describe('where it sits: record page tab, sidebar, LightningModal, screen flow...'),
     interaction: z.string().min(1).describe('what the user does, e.g. choose an option'),
-    task: z.string().min(1).describe('the check in user terms, with the {{name}} placeholders'),
+    task: z.string().min(1).describe('for a planned scenario, its title; else the check in user terms, with the {{name}} placeholders'),
     requirement: z.string().min(1).describe('the requirement the route proves, word for word from the brief, or for a scenario derived from a diff its title; a replay reports it'),
     needs: z.array(z.string()).optional().describe('the placeholder names the route uses'),
     app: z.string().min(1).optional().describe('the Lightning app the route was checked in: the app label the brief quotes, else as sf_start took it'),
