@@ -1681,7 +1681,7 @@ Some codes have cases that their message in the table does not show:
   - A `text` in `to` is for the control that holds it, as in `sf_measure` with `control`. An element above it that only takes the focus from Tab (`tabindex="0"`), for example a card, is such a control here. That control must have the focus, not a different control in it.
   - With `focusShows: true` in the call, the tool also checks that the focus shows, and the answer has `focusShows: true`. The tool compares pictures of the control, and of 8 px around it,
     with the focus and without it. A focus that does not show gives `FOCUS_NOT_SHOWN`.
-    When the control with the focus is off the page, for example a skip link that stays above the top, the evidence has `offPage: true`.
+    When the control with the focus is off the page, for example a skip link that stays above the top, the evidence has `offPage: true`. A control with no box of its own, for example an `<area>` of an image map, gives `CANNOT_TELL`.
   - A text box can show its focus only by its text cursor, and WCAG 2.4.7 accepts that. `focusShows` is then `true`, with `shownBy: "text cursor"`.
   - To make the pictures, the tool takes the focus away from the control and gives it back, by script. Thus the blur and focus handlers of the page run, and an inline edit can save or close.
     An error that shows after the call can come from the tool. Without `focusShows: true`, the tool makes no pictures and the focus stays on the control.

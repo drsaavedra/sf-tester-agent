@@ -2612,6 +2612,11 @@ test('press Tab says that the control is off the page, and not so for one that s
   const look = async (css, html) => { await open(`<style>#save { position: fixed; left: 20px; ${css} }</style>${html}`); const { focusShows, offPage, unknown } = await to({ selector: '#save' }, 'Tab', true); return [focusShows, offPage, unknown]; };
   const link = '<a id="save" href="#">Save</a>';
   assert.deepEqual(await look('top: -60px', link), [false, true, undefined]);
+  for (const edge of ['top: -26px', 'top: 720px', 'left: -46px; top: 20px', 'left: 1280px; top: 20px']) {
+    assert.deepEqual(await look(`${edge}; width: 40px; height: 24px; display: block; outline: 3px solid red; outline-offset: 2px`, link), [false, true, undefined], `only its ring shows: ${edge}`);
+  }
+  const map = '<img usemap="#m" width="60" height="60" alt=""><map name="m"><area id="save" href="#" shape="rect" coords="0,0,60,60" alt="Save"></map>';
+  assert.deepEqual(await look('', map), [null, undefined, 'it has no box of its own'], 'a part of an image, in view');
   const [slid, off] = await look('top: -60px } #save:focus { top: 20px; transition: top .4s', link);
   assert.deepEqual([slid === false, off], [false, undefined], 'seen once it came in');
   // Left once, it goes below the window and stays there.

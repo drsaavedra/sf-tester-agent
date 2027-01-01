@@ -806,12 +806,15 @@ async function focusShows(page, { frame, at }) {
       was = now;
     }
   };
+  let boxed = true;
+  const inside = (from, size, end) => from + size > 0 && from < end;
   const look = async () => {
     const b = await drawn.boundingBox();
-    if (!b) return null;
+    boxed = !!b;
+    if (!b || !inside(b.x, b.width, room.width) || !inside(b.y, b.height, room.height)) return null; // the strip round it is no sight of it
     const [x, y] = [Math.max(0, Math.floor(b.x - RING_PX)), Math.max(0, Math.floor(b.y - RING_PX))];
     const clip = { x, y, width: Math.min(room.width, Math.ceil(b.x + b.width + RING_PX)) - x, height: Math.min(room.height, Math.ceil(b.y + b.height + RING_PX)) - y };
-    return clip.width > 0 && clip.height > 0 ? { clip, png: await picture(clip) } : null;
+    return { clip, png: await picture(clip) };
   };
   const turn = async (on) => {
     await at.evaluate((e, go) => (go ? e.focus({ preventScroll: true }) : e.blur()), on);
@@ -819,7 +822,7 @@ async function focusShows(page, { frame, at }) {
   };
   let on = await look();
   for (const end = Date.now() + STILL_MS; !on && Date.now() < end; on = await look()) await new Promise((r) => { setTimeout(r, 100); }); // a skip link can slide in
-  if (!on) return { focusShows: false, offPage: true };
+  if (!on) return boxed ? { focusShows: false, offPage: true } : cannot('it has no box of its own');
   for (let tries = 0; tries < 3; tries += 1) {
     if (!on.png) return cannot(why);
     if (await turn(false)) return cannot('the page gives the focus back to it, so it was not seen without');
