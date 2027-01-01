@@ -695,9 +695,11 @@ test('a selector with a name, role, text, row or column is refused, whatever the
 });
 
 test('nth beside a selector is refused unless the call has relations, and the message says where that match is', () => {
-  const given = (expect) => () => checks.checkExpect({ selector: 'td', nth: 2, expect });
+  const given = (expect, nth = 2) => () => checks.checkExpect({ selector: 'td', nth, expect });
   for (const expect of [undefined, { path: 'elements.0.rect.width', value: 50 }]) assert.throws(given(expect), { code: 'BAD_ARGS', message: /read match 2 at elements\.1 in expect\.path/ }, JSON.stringify(expect));
   assert.doesNotThrow(given({ relations: ['leftOf'], to: { name: 'Add' } }));
+  assert.throws(given(undefined, 50), { code: 'BAD_ARGS', message: /read match 50 at elements\.49 / }, 'the last one read');
+  assert.throws(given(undefined, 51), { code: 'BAD_ARGS', message: /only the first 50 are read, so narrow the selector to reach match 51\. / });
 });
 
 test('a relation is recorded with both boxes, and its key holds the relations and to', async () => {

@@ -3,7 +3,7 @@
 // Stacking and clipping without vision: what paints on top at a target's centre and inset corners (hit tests
 // descend through shadow roots), and how much of its box survives the viewport and overflow-clipping ancestors.
 const { SfUiError } = require('./errors');
-const { resolve, bySelector, oneAim } = require('./act');
+const { resolve, bySelector, oneAim, MAX_MEASURED } = require('./act');
 const { composed } = require('./composed');
 
 // Runs in the page. ponytail: hit tests skip pointer-events:none layers.
@@ -467,9 +467,6 @@ async function onTop(scope, { name, role = 'button', text, row, column, nth, tim
   return { onTop: out.points.every((p) => p.onTarget), modalOpen, ...now, points: out.points, ...(scrolled && { scrolled }) };
 }
 
-// Layout readings in CSS px: one element aimed as onTop aims, every match of a CSS selector (Playwright's CSS
-// crosses open shadow roots), or the scope itself. count, rendered and inView make every sweep carry its denominator.
-const MAX_MEASURED = 50;
 // The one visible iframe a selector matches in the scope, waited for as the page loads it; also what the scoped tools use.
 async function oneFrame(scope, frame, timeout) {
   const frames = scope.locator(frame).locator('visible=true');
@@ -490,6 +487,8 @@ async function oneFrame(scope, frame, timeout) {
 
 const live = (r) => { if (r.detached) throw new SfUiError('NOT_FOUND', 'the element left the page while it was read: measure again', { detached: true }); return r; };
 
+// Layout readings in CSS px: one element aimed as onTop aims, every match of a CSS selector (Playwright's CSS
+// crosses open shadow roots), or the scope itself. count, rendered and inView make every sweep carry its denominator.
 // frame: a CSS selector for the one visible iframe in the scope (a Visualforce page); the aim and selector then work
 // inside it, and rects are mapped to page px through its position, border, padding and scale. visible and inView are
 // also cut by where the iframe shows on the page. ponytail: one frame deep, that cut uses the iframe's border box,
