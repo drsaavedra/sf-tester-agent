@@ -249,6 +249,20 @@ test('layer relate reads two elements in one state of the page, no org', { timeo
     await assert.rejects(held({ name: 'Add' }, { selector: '#add' }, ['sameRow']), code('BAD_ARGS', /the element itself/));
   });
 
+  await t.test('the page keeps no handle of an element, after a pass or a refusal', async () => {
+    const proto = Object.getPrototypeOf(body);
+    const real = { one: proto.elementHandle, all: proto.elementHandles };
+    const made = [];
+    proto.elementHandle = async function (...a) { const h = await real.one.apply(this, a); made.push(h); return h; };
+    proto.elementHandles = async function (...a) { const hs = await real.all.apply(this, a); made.push(...hs); return hs; };
+    try {
+      await held({ selector: '.c' }, { name: 'Add' }, ['leftOf']);
+      await assert.rejects(held({ selector: 'section button' }, { name: 'Add' }, ['leftOf']), code('BAD_ARGS'));
+    } finally { Object.assign(proto, { elementHandle: real.one, elementHandles: real.all }); }
+    const live = await Promise.all(made.map((h) => h.evaluate(() => true).catch(() => false)));
+    assert.deepEqual([made.length >= 7, live.filter(Boolean).length], [true, 0], `of ${made.length}`);
+  });
+
   await t.test('no box, hidden and no match hold nothing', async () => {
     for (const aim of [{ selector: '#gone' }, { selector: '#hidden' }]) await assert.rejects(held(aim, { name: 'Add' }, ['leftOf']), code('MEASURE_MISMATCH', /holds no relation/), aim.selector);
     await assert.rejects(held({ selector: '.none' }, { name: 'Add' }, ['leftOf']), code('MEASURE_MISMATCH', /no element matches/));

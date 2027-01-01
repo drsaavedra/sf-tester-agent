@@ -586,9 +586,14 @@ async function relate(scope, aim, toScope, toAim) {
     const was = boxes(out);
     out = await both();
     if (boxes(out) === was) {
-      const [mine, [its]] = [await nodes(scope, from), await nodes(toScope, other)];
-      const apart = (await mine[0]?.ownerFrame()) !== (await its.ownerFrame()); // a node is comparable in its own frame only
-      if (!apart && await its.evaluate((el, all) => all.includes(el), mine)) throw new SfUiError('BAD_ARGS', 'expect.to is the element itself, or one of those the selector matches: aim it, or the selector, at another', { to: toAim });
+      const held = await nodes(scope, from);
+      try {
+        const mine = [...held];
+        const [its] = await nodes(toScope, other);
+        held.push(its);
+        const apart = (await mine[0]?.ownerFrame()) !== (await its.ownerFrame()); // a node is comparable in its own frame only
+        if (!apart && await its.evaluate((el, all) => all.includes(el), mine)) throw new SfUiError('BAD_ARGS', 'expect.to is the element itself, or one of those the selector matches: aim it, or the selector, at another', { to: toAim });
+      } finally { await Promise.all(held.map((h) => h.dispose())); }
       break;
     }
     if (Date.now() >= end) throw new SfUiError('TARGET_MOVED', `one of the two elements still moved after ${STILL_MS / 1_000} s, so the two boxes were never read together: wait for it to stop, then measure again`, { boxes: out.elements.map((e) => e.rect), to: out.to.rect });
