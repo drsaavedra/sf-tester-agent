@@ -1004,6 +1004,7 @@ async function typeNumber(box, value, { label, timeout, ...evidence } = {}) {
 const WAIT_MS = 30_000;
 const GONE_MS = 3_000; // how long a gone looks for a text that was not there, which can still come late
 const STAYS_MS = 3_000; // how long a text with stays must show on once it showed
+const STAYS_MAX_MS = 2 * STAYS_MS; // the longest look for that, on a page slow to answer
 const TOAST_TYPES = ['success', 'error', 'warning', 'info']; // what a toast condition can name; a toast can have another, such as other
 const norm = (x) => (x || '').replace(/\s+/g, ' ').trim().toLowerCase();
 // A page text as a wait matches it: any case, any white space, and a word edge on each side where the text has a letter or
@@ -1206,7 +1207,7 @@ async function waitFor(scope, { text, gone = false, exact = false, stays = false
   // leaving, two in a row are; one that the page did not answer, or that a document swap crossed, says neither.
   const stay = async ({ c, index, seen }) => {
     const [from, over, was] = [Date.parse(seen), Date.parse(seen) + STAYS_MS, pageAt()];
-    [staying, blocked, end] = [true, false, over + STAYS_MS]; // the time past the look is for a page slow to answer
+    [staying, blocked, end] = [true, false, from + STAYS_MAX_MS];
     let left = null; // the first of the polls in a row without it
     let asked = from;
     while (!blocked && Date.now() < end) {
@@ -1284,4 +1285,4 @@ async function waitFor(scope, { text, gone = false, exact = false, stays = false
   throw new SfUiError('TIMEOUT', `none of ${what.join(', ')} within ${timeout} ms`, { conditions: conds, timeout, toasts: raised(page), snapshot: await shot() });
 }
 
-module.exports = { SECRET, lost, near, coverOver, click, hover, oneAim, knowCustomHome, press, refuseTabKey, fill, within, openRich, richGroup, replaceText, boxValue, readBack, NUMBER, hostNumber, plainNumber, typeNumber, WAIT_MS, GONE_MS, STAYS_MS, TOAST_TYPES, conditions, waitFor, toasts, armToasts, readPage, forgetTexts, recordToasts, raised, mainOf, ariaOf, snapshot, marked, cut, DIALOG_MAX, resolve, rowsOf, newContext };
+module.exports = { SECRET, lost, near, coverOver, click, hover, oneAim, knowCustomHome, press, refuseTabKey, fill, within, openRich, richGroup, replaceText, boxValue, readBack, NUMBER, hostNumber, plainNumber, typeNumber, WAIT_MS, GONE_MS, STAYS_MS, STAYS_MAX_MS, TOAST_TYPES, conditions, waitFor, toasts, armToasts, readPage, forgetTexts, recordToasts, raised, mainOf, ariaOf, snapshot, marked, cut, DIALOG_MAX, resolve, rowsOf, newContext };

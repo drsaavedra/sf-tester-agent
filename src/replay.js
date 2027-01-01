@@ -14,7 +14,7 @@ const validity = require('./validity');
 const { VALIDATE } = require('./cascade-log');
 const { explain } = require('./explain');
 const checks = require('./checks');
-const { WAIT_MS, STAYS_MS } = require('./act');
+const { WAIT_MS, STAYS_MAX_MS } = require('./act');
 
 const REF = /\{\{(\w+)\}\}/g;
 const BUILTIN = ['stamp', 'routeIndex'];
@@ -170,8 +170,8 @@ const verifyStepBudgetMs = (s) => {
   return (checks.some((c) => validates(c)) ? VALIDATE.minutes * 60_000 : 0) + waits;
 };
 // Every sf_wait can run out in turn, as one condition of any can pass late, so each adds its whole timeout. One with stays
-// then looks on: STAYS_MS, and as long again on a page slow to answer.
-const stepBudgetMs = (s) => (s.tool === 'sf_verify_checks' ? verifyStepBudgetMs(s) : s.tool === 'sf_wait' ? (s.args?.timeoutMs ?? WAIT_MS) + (s.args?.stays ? 2 * STAYS_MS : 0) : 0);
+// then looks on.
+const stepBudgetMs = (s) => (s.tool === 'sf_verify_checks' ? verifyStepBudgetMs(s) : s.tool === 'sf_wait' ? (s.args?.timeoutMs ?? WAIT_MS) + (s.args?.stays ? STAYS_MAX_MS : 0) : 0);
 const routeCeiling = (steps) => TIMEOUT_MS.sf_run_route + steps.reduce((n, s) => n + stepBudgetMs(s), 0);
 // The session's app or user is not the next route's (a failed restart, a red route's browser, a persona's login).
 const DOWN = Symbol('no session');

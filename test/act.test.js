@@ -3289,6 +3289,11 @@ test('waitFor gone passes at once for a text that a wait saw since the last acti
   await save(page);
   act.forgetTexts(page);
   assert.equal(await gone(), true, 'seen on the page before');
+  await page.setContent('<main><iframe id="a" srcdoc="<p>Saving</p>"></iframe><iframe id="b" srcdoc="<p>Idle</p>"></iframe></main>');
+  const [a, b] = ['#a', '#b'].map((x) => page.frameLocator(x).locator('body'));
+  await act.waitFor(a, { text: 'Saving', timeout: 5_000 });
+  await a.evaluate((e) => { e.textContent = ''; });
+  assert.deepEqual([await gone(a), await gone(b)], [undefined, true], 'seen in one frame, not in the other');
 });
 
 // No org, no browser: count gives the copies of a text at each poll; a promise that never answers is a page that is busy.
@@ -3960,6 +3965,25 @@ test('waitFor gone says neverSeen only for a text that the session has not read,
     await page.goto('http://org.test/a');
     await windows.visit({ page }, 'http://org.test/b');
     assert.deepEqual([await mark('Record a'), await mark('Recrod a')], [undefined, true]);
+  });
+  await t.test('each open window is read before the others close, not only the one in front', async () => {
+    const over = await page.context().newPage();
+    await page.setContent('<main>Draft 42</main>');
+    await over.setContent('<main>Popup 42</main>');
+    const s = { page: over, windows: [page, over], context: page.context(), arriving: [], left: [] };
+    await windows.home(s);
+    assert.deepEqual([s.page === page, over.isClosed()], [true, true], 'control');
+    await page.setContent('<main>Next</main>');
+    assert.deepEqual([await mark('Draft 42'), await mark('Popup 42'), await mark('Darft 42')], [undefined, undefined, true]);
+  });
+  await t.test('a page that does not answer holds that read for 500 ms at most', async () => {
+    const busy = await page.context().newPage();
+    const held = busy.evaluate(() => { for (const t0 = Date.now(); Date.now() - t0 < 2_000;); });
+    const from = Date.now();
+    await windows.home({ page: busy });
+    const ms = Date.now() - from;
+    assert.ok(ms >= 400 && ms < 1_200, `${ms} ms`);
+    await held;
   });
   await t.test('it waits for a page text that is still being read, in any window', async () => {
     const busy = await page.context().newPage();
