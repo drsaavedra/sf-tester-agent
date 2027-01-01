@@ -98,9 +98,10 @@ test('what a file draws: controls, headings and the texts that none of them hold
 test('a state behind a press, no org', { timeout: 90_000 }, async (t) => {
   const launched = [];
   const launch = chromium.launch;
-  chromium.launch = async (...args) => { const b = await launch.apply(chromium, args); launched.push(b); return b; };
+  let [quits, all] = [];
+  chromium.launch = async (...args) => { const b = await launch.apply(chromium, args); launched.push(b); if (all) quits(b); return b; };
   t.after(() => { chromium.launch = launch; });
-  const { browser, read } = await reader(t);
+  const { browser, write, read } = await reader(t);
 
   await t.test('press brings the state behind a click, and text one that comes later', async () => {
     const pressed = ids(await read(SCREEN, { root: '#screen', press: ['Empty list'] }));
@@ -123,7 +124,7 @@ test('a state behind a press, no org', { timeout: 90_000 }, async (t) => {
 
   await t.test('a file that never stops is a TIMEOUT, and its page closes', async () => {
     await assert.rejects(read('<p>Here</p><script>for (;;);</script>', { timeout: 2_000 }), { code: 'TIMEOUT' });
-    assert.deepEqual(launched.map((b) => b.contexts().length), [1, 0], "the tester's page alone is open");
+    assert.deepEqual(launched.map((b) => b.contexts().length), [1, 1], "the tester's page is open, and the one that keeps the other browser up");
   });
 
   await t.test('one browser draws every file, and ends with the one of the tester', async () => {
@@ -132,9 +133,24 @@ test('a state behind a press, no org', { timeout: 90_000 }, async (t) => {
     await launched[1].close();
     assert.deepEqual(ids(await read('<p>Here</p>')), ['text:Here'], 'one that went is started again');
     assert.equal(launched.length, 3);
+    // It quits as the read opens its page, and is seen closed only then.
+    quits = (b) => { b.newContext = async () => { await b.close(); throw new Error('browser.newContext: Target page, context or browser has been closed'); }; };
+    quits(launched[2]);
+    assert.deepEqual(ids(await read('<p>Here</p>')), ['text:Here']);
+    assert.equal(launched.length, 4);
     await browser.close();
-    for (const until = Date.now() + 10_000; launched[2].isConnected() && Date.now() < until;) await new Promise((ok) => { setTimeout(ok, 50); });
-    assert.equal(launched[2].isConnected(), false);
+    for (const until = Date.now() + 10_000; launched[3].isConnected() && Date.now() < until;) await new Promise((ok) => { setTimeout(ok, 50); });
+    assert.equal(launched[3].isConnected(), false);
+  });
+
+  await t.test('a browser that quits each time is started again once, and then it is the error', async () => {
+    const other = await chromium.launch({ channel: session.browserChannel() });
+    const before = launched.length;
+    all = true;
+    await assert.rejects(prototype.read(other, { path: write('quits.html', '<p>Here</p>') }), /has been closed/);
+    all = false;
+    assert.equal(launched.length - before, 2);
+    await other.close();
   });
 });
 

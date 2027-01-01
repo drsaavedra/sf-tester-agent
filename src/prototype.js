@@ -31,7 +31,8 @@ const NO_UDP = ['--webrtc-ip-handling-policy', '--force-webrtc-ip-handling-polic
 function drawerOf(browser, timeout) {
   const ready = drawers.get(browser);
   if (ready) return ready;
-  const own = browser.browserType().launch({ channel: browserChannel(), timeout, args: NO_UDP, handleSIGTERM: false, handleSIGINT: false, handleSIGHUP: false }).then(keepChrome);
+  const own = browser.browserType().launch({ channel: browserChannel(), timeout, args: NO_UDP, handleSIGTERM: false, handleSIGINT: false, handleSIGHUP: false })
+    .then(async (b) => { keepChrome(b); await b.newPage(); return b; }); // a page that stays: with none open between two reads, Chrome sometimes quits
   drawers.set(browser, own);
   const forget = () => { if (drawers.get(browser) === own) drawers.delete(browser); };
   own.then((b) => {
@@ -42,15 +43,16 @@ function drawerOf(browser, timeout) {
   return own;
 }
 
-// Opens the file in a context of its own and runs run(page, blocked), blocked being the addresses it asked for.
-async function inside(browser, file, viewport, timeout, run) {
+// Opens the file in a context of its own and runs run(page, blocked), blocked being the addresses it asked for. A browser that quit can still
+// look open, so one found closed is started again, once: a read changes nothing.
+async function inside(browser, file, viewport, timeout, run, again = true) {
   const body = fs.readFileSync(file);
-  const drawer = await drawerOf(browser, timeout);
   // A browser puts the charset of this header above the file's own, so it is given only for a file that names none where a browser looks for it.
   const contentType = /<meta\s[^>]*charset\s*=/i.test(body.subarray(0, 1024).toString('latin1')) ? 'text/html' : 'text/html; charset=utf-8';
   // The routes miss a WebSocket and a preconnect, which the dead proxy takes, and both miss WebRTC: NO_UDP, and no constructor for a browser that ignores it.
-  const context = await newContext(drawer, { viewport, proxy: { server: 'http://127.0.0.1:1' } });
+  let context;
   try {
+    context = await newContext(await drawerOf(browser, timeout), { viewport, proxy: { server: 'http://127.0.0.1:1' } });
     await context.addInitScript(() => { delete window.RTCPeerConnection; delete window.webkitRTCPeerConnection; });
     const blocked = new Set();
     let given = false; // once: a form or a link that loads the file again would bring back its first state
@@ -62,7 +64,11 @@ async function inside(browser, file, viewport, timeout, run) {
     });
     const page = await context.newPage();
     return await run(page, blocked);
-  } finally { await context.close(); }
+  } catch (e) {
+    if (!again || !/has been closed/.test(e.message)) throw e;
+  } finally { await context?.close(); }
+  drawers.delete(browser);
+  return inside(browser, file, viewport, timeout, run, false);
 }
 
 // Until nothing in the page has changed for a moment: each animation that ends is at its end. One that does not end is left, and so is one that
@@ -296,8 +302,7 @@ function neighbours(e, all) {
 }
 
 // What root (a handle) draws: elements, each { id, kind, role, label, state } with its PLACE, and for each the element whose look counts (els, null for
-// none) and whether that one holds more than the element (more). behind: what to do when root is under an open dialog. selectors: as list takes them.
-// keep gets each handle, for holding to let go of.
+// none) and whether that one holds more than the element (more). behind: what to do when root is under an open dialog. keep: as holding gives it. selectors: as list takes them.
 async function elementsOf(root, behind, keep, selectors) {
   const found = keep(await root.evaluateHandle(collect));
   if (await found.evaluate((f) => f.behind)) throw new SfUiError('NOT_FOUND', behind);
