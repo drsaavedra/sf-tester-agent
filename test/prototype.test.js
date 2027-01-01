@@ -279,6 +279,12 @@ test('a dialog that the page hides from assistive tech has controls that are unr
   assert.deepEqual([gone.code, gone.failed.map((x) => x.id)], ['PROTOTYPE_MISMATCH', ['text:And a role']], 'control: a text that is missing still fails');
   const none = await hold(at('save.html', '<button>Save</button>'), true);
   assert.deepEqual([none.code, /^NOT_FOUND: nothing was compared/.test(none.message), none.noCheck, Object.keys(none.unread), none.moreUnread], ['NOT_FOUND', true, ['button:Save'], ['button:Save'], undefined]);
+  // A component that holds its own dialog in a part that is hidden.
+  const own = at('own.html', '<p>Crew</p><button>Save</button>');
+  const inside = async (html, attrs = 'aria-hidden="true"') => { await page.setContent(`<x-crew><p>Crew</p><div ${attrs}>${html}</div></x-crew>`); const r_ = await prototype.hold(new Map(), page.context().browser(), page.locator('x-crew'), own).catch((e) => ({ code: e.code, ...e.evidence })); return [r_.code, r_.passed, r_.notCompared]; };
+  const dialog = '<section role="dialog" aria-modal="true"><button>Save</button></section>';
+  assert.deepEqual([await inside(dialog), await inside(dialog, '')], [[undefined, 1, 1], [undefined, 2, undefined]]);
+  assert.deepEqual(await inside('<button>Save</button></div></x-crew><div aria-hidden="true"><section role="dialog">Notes</section>'), ['PROTOTYPE_MISMATCH', 1, undefined], 'control: a dialog beside the component hides nothing of it');
   const many = await hold(at('many.html', Array.from({ length: 25 }, (_, k) => `<button>Go ${k}</button>`).join('')), true);
   assert.deepEqual([many.code, Object.keys(many.unread).length, many.moreUnread, Object.keys(many.unread['button:Go 0'])], ['NOT_FOUND', 10, 15, ['presence']]);
 });

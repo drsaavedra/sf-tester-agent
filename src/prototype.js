@@ -600,7 +600,8 @@ async function against(scope, elements, { ignore = [], only }, keep, left) {
 
   const root = keep(await scope.elementHandle(left && { timeout: 1_000 }).catch((e) => { throw left && e.name === 'TimeoutError' ? left : e; }));
   const behind = 'what is compared is behind a dialog that is open: compare the dialog (inModal), or close it first';
-  if (await modal.covers(scope.page(), root)) throw new SfUiError('NOT_FOUND', behind);
+  const dialog = await modal.standing(scope.page(), root);
+  if (dialog.covers) throw new SfUiError('NOT_FOUND', behind);
   const { elements: theirs, els, more, stays } = await elementsOf(root, behind, keep);
   const pairs = pairUp(elements, theirs, ignored, asked);
   const instead = inPlaceOf(elements, theirs, pairs, ignored);
@@ -608,8 +609,8 @@ async function against(scope, elements, { ignore = [], only }, keep, left) {
   const fail = (e, what, expected, page, extra) => { failures.set(e, { ...failures.get(e), [what]: { expected, page, ...extra } }); };
   const told = (e, what, said) => { (notes[e.id] ??= {})[what] = said; };
   const unread = (e, what, why) => { (gaps[e.id] ??= {})[what] = why; };
-  const hider = await root.evaluate(composed((n) => { const by = hiderOf(n); return by && tagOf(by); }));
-  const hides = hider && `${hider} hides this part of the page from assistive tech, so no control or heading of it can be read: check it with sf_wait`;
+  const hider = await root.evaluate(composed((n) => { const by = hiderOf(n); return by && tagOf(by); })) ?? dialog.hiddenBy;
+  const hides = hider && `${hider} hides this part of the page, or the dialog in it, from assistive tech, so no control or heading of it can be read: check it with sf_wait`;
   const [looks, open] = [[], new Set()]; // looks: each element with a style to compare. open: those not compared
   for (const e of asked) {
     const q = pairs.get(e);

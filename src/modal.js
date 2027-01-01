@@ -106,13 +106,14 @@ async function open(s, { timeout = 5_000, body = false } = {}) {
   return find(s, { timeout, body }).catch((e) => { if (e.code !== 'NO_DIALOG') throw e; return null; });
 }
 
-// Whether a true modal is open and el (a handle) is on the page itself and not in the dialog a user works in now. An element that holds the dialog, as
-// a component with its own in its template does, is not covered; body is, since it holds every dialog.
-async function covers(page, el) {
-  if (await el.ownerFrame() !== page.mainFrame()) return false;
+// The dialog a user works in now, as it stands to el (a handle). covers: it is a true modal and el is on the page itself, not in it; one that holds the dialog,
+// as a component with its own in its template does, is not covered, but body is, since it holds every dialog. hiddenBy: that of a dialog that el holds.
+async function standing(page, el) {
+  if (await el.ownerFrame() !== page.mainFrame()) return {};
   const dialog = await open({ page }, { timeout: 0 });
-  if (!dialog?.over) return false;
-  return Boolean(await dialog.evaluate(composed((d, el) => !chain(el).includes(d) && (el === document.body || !chain(d).includes(el))), el, { timeout: 1_000 }).catch((e) => { if (e.name !== 'TimeoutError' && !lost(e)) throw e; })); // it closed
+  const at = await dialog?.evaluate(composed((d, el) => { const holds = chain(d).includes(el); return { holds, covers: !chain(el).includes(d) && (el === document.body || !holds) }; }), el, { timeout: 1_000 })
+    .catch((e) => { if (e.name !== 'TimeoutError' && !lost(e)) throw e; }); // it closed
+  return { covers: !!at?.covers && dialog.over, hiddenBy: at?.holds ? dialog.hiddenBy : undefined };
 }
 
 // The dialog's name (composed.js labelOf), or NO_NAME, as for one that went.
@@ -152,4 +153,4 @@ async function close(dialog, { timeout = 30_000 } = {}) {
   return next ? { behind: await nameOf(next) } : undefined;
 }
 
-module.exports = { find, open, covers, close, read, nameOf, NO_NAME, CLOSE_ERROR };
+module.exports = { find, open, standing, close, read, nameOf, NO_NAME, CLOSE_ERROR };
