@@ -34,12 +34,22 @@ function affected(ref, file, git, warn) {
     if (!/does not exist in|exists on disk, but not in/.test(String(e.stderr))) throw e;
   }
   const dirs = packages(top, git, warn);
-  // A step's file is found from the folder of the catalogue as it was given, as a replay finds it, and only then are links followed.
-  const at = (p) => path.relative(root, real(path.resolve(path.dirname(path.resolve(file)), p)));
+  // A step's file is found from the folder of the catalogue as it was given, as a replay finds it. A link on the way that changed changes it too.
+  const at = (p) => trail(path.resolve(path.dirname(path.resolve(file)), p)).map((x) => path.relative(root, x));
   return { ref, base, files, ...select(files, JSON.parse(then), combinations.catalogue({ file }), tabLabels(files, base, git, top, dirs), dirs, at) };
 }
-// The real path of a file, one that is gone included: what is left of its folder is real.
-const real = (p) => (fs.existsSync(p) || path.dirname(p) === p ? fs.realpathSync(p) : path.join(real(path.dirname(p)), path.basename(p)));
+// The paths by which a file is reached: each link on the way to it, in its real folder, then the file, one that is gone included.
+function trail(file) {
+  const [root, met] = [path.parse(file).root, []];
+  let [at, rest] = [root, file.split(path.sep).filter(Boolean)];
+  while (rest.length && met.length < 40) { // links can go round
+    const next = path.join(at, rest.shift());
+    if (!fs.lstatSync(next, { throwIfNoEntry: false })?.isSymbolicLink()) { at = next; continue; }
+    met.push(next);
+    [at, rest] = [root, [...path.resolve(at, fs.readlinkSync(next)).split(path.sep).filter(Boolean), ...rest]];
+  }
+  return [...met, at];
+}
 
 // The package directories of every sfdx-project.json in the repo (tracked, or new and not ignored), each prefixed with
 // its file's folder, so a project in a subfolder or several projects select too.

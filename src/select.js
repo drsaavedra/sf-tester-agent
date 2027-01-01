@@ -95,7 +95,7 @@ const stepsOf = (e) => [...e.route, ...(e.cleanup || [])];
 const OPENS = { tabs: (e) => stepsOf(e).filter((s) => s.tool === 'sf_open_tab').map((s) => s.args?.tab), applications: (e) => [e.app] };
 
 // files: from verify.changedFiles, repo-relative. before, after: the catalogue at the merge base and now. labels: a tab or app
-// file's <label> then and now, as routes open them by it. packages: every sfdx-project.json's package directories. at: the repo-relative path of a file as a step names it.
+// file's <label> then and now, as routes open them by it. packages: every sfdx-project.json's package directories. at: the repo-relative path, or paths, of a file that a step names.
 function select(files, before, after, labels = {}, packages = [], at = (p) => p) {
   const now = tested(after);
   const was = new Map([...(before?.combinations || []), ...(before?.candidates || [])].map((e) => [e.id, steps(e)]));
@@ -103,7 +103,7 @@ function select(files, before, after, labels = {}, packages = [], at = (p) => p)
   const edited = now.filter((e) => was.get(e.id) !== steps(e)).map((e) => e.id);
   const needing = new Set(now.filter((e) => (e.needs || []).some((n) => reach.has(n))).map((e) => e.id));
   // A prototype or a check file is part of the route that names it: what it expects changed.
-  const named = new Map(files.map((f) => [f, now.filter((e) => filesOf(stepsOf(e)).some((p) => at(p).toLowerCase() === f.toLowerCase())).map((e) => e.id)]).filter(([, ids]) => ids.length));
+  const named = new Map(files.map((f) => [f, now.filter((e) => filesOf(stepsOf(e)).some((p) => [at(p)].flat().some((x) => x.toLowerCase() === f.toLowerCase()))).map((e) => e.id)]).filter(([, ids]) => ids.length));
   const holding = new Set([...named.values()].flat());
   const catalogue = { reason: 'catalogue', ids: now.filter((e) => edited.includes(e.id) || needing.has(e.id) || holding.has(e.id)).map((e) => e.id), from: [...edited, ...changed.map((k) => `placeholder ${k}`), ...named.keys()] };
   const fixture = { reason: 'fixture', ids: [], from: [] };
