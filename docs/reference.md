@@ -267,7 +267,8 @@ The tester uses `sf_prototype`, which has two actions:
   holds. An element has an `id`, its label and its state. It also has the nearest element on its left (`rightOf`) and above it (`below`). `style` has
   only the colours and the sizes that a CSS rule of the file sets on that element. An inherited value or a rule for `*` does not count.
 - `compare` draws the file again and holds each element to the component, the modal or the page. It compares the label, the state, the position and the
-  `style`. Sizes and positions have a tolerance of 1 px. It uses no page coordinates, thus the screen can be at a different position on the page.
+  `style`. Sizes and positions have a tolerance of 1 px, and a font size has 0.1 px. It uses no page coordinates, thus the screen can be at a different
+  position on the page.
 
 These parameters tell the tool what to compare:
 

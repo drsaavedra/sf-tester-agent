@@ -371,7 +371,8 @@ const lookAgainst = composed((el, { want, text, more, px }) => {
     }
     const sizes = corner ? (corner[1] ? [corner[1]] : CORNERS).map(radius) : [part === 'fontSize' ? parseFloat(own.fontSize) : box[part]];
     const meant = corner ? Math.min(half, expected) : expected;
-    if (sizes.some((v) => Math.abs(v - meant) > px)) differs[part] = [expected, sizes.length > 1 && new Set(sizes).size > 1 ? sizes.map((v) => Math.round(v * 10) / 10).join(' ') : Math.round(sizes[0] * 10) / 10];
+    const off = part === 'fontSize' ? 0.1 : px; // no pixel grid rounds a font size
+    if (sizes.some((v) => Math.abs(v - meant) > off)) differs[part] = [expected, sizes.length > 1 && new Set(sizes).size > 1 ? sizes.map((v) => Math.round(v * 10) / 10).join(' ') : Math.round(sizes[0] * 10) / 10];
   }
   const moving = [el, holder].some((n) => n.getAnimations().some((a) => a.playState === 'running' && a.effect.getComputedTiming().endTime !== Infinity));
   // The name is given because a page with no doctype takes :hover alone for links only.

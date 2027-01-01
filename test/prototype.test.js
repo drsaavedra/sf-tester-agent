@@ -262,6 +262,7 @@ test('compare: a page held to the prototype, no org', { timeout: 120_000 }, asyn
       [[look('#fff3d6', '#e3f3ff')], { id: 'text:Draft', style: { expected: { backgroundColor: 'rgb(255, 243, 214)' }, page: { backgroundColor: 'rgb(227, 243, 255)' } } }],
       [[look('#5c3b00', '#5c3b01')], { id: 'text:Draft', style: { expected: { color: 'rgb(92, 59, 0)' }, page: { color: 'rgb(92, 59, 1)' } } }],
       [[look('background: #fff3d6;', '')], { id: 'text:Draft', style: { expected: { backgroundColor: 'rgb(255, 243, 214)' }, page: { backgroundColor: 'none' } } }],
+      [[look('12px', '13px')], { id: 'text:Draft', style: { expected: { fontSize: 12 }, page: { fontSize: 13 } } }],
       [[look('12px', '14px')], { id: 'text:Draft', style: { expected: { fontSize: 12 }, page: { fontSize: 14 } } }],
       [[look('4px', '0')], { id: 'text:Draft', style: { expected: { borderRadius: 4 }, page: { borderRadius: 0 } } }],
       [[[EXPORT, ''], ['</main>', '<button>Other</button></main>']], { id: 'button:Export', presence: { expected: 'shown', page: 'not shown' } }],
@@ -393,6 +394,12 @@ test('compare: a page held to the prototype, no org', { timeout: 120_000 }, asyn
     assert.deepEqual(Object.keys(await unread(html.replace('Here', 'Here<button>Go</button>'))), ['borderColor', 'borderRadius', 'width', 'height']);
     const box = '<style>input{width:20px;height:20px}</style><label><input type="checkbox"> On</label>';
     assert.deepEqual((await local(box, '<label><input type="checkbox" style="opacity:0;position:absolute;width:0"><span style="display:inline-block;width:16px;height:16px;border:1px solid"></span> On</label>')).unread, { 'checkbox:On': { style: 'the page draws it with another element' } });
+  });
+
+  await t.test('a font size has no tolerance but its rounding, a width has 1 px', async () => {
+    const html = '<p style="font-size:13.33px;width:200px">Here</p>';
+    assert.deepEqual(await localFailed(html, html.replace('200px', '200.9px').replace('13.33px', '13.36px')), []);
+    assert.deepEqual((await localFailed(html, html.replace('13.33px', '13.6px')))[0].style, { expected: { fontSize: 13.3 }, page: { fontSize: 13.6 } });
   });
 
   await t.test('a colour read under the mouse, in focus or on its way says so', async () => {
