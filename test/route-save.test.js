@@ -2229,11 +2229,15 @@ test('end save: under auto, a route whose wait matched an error toast, or one of
 // The page takes the text away for a second, as a redraw after a save does: the saved route holds only the wait that passed after it.
 test('end save: under auto, a stays wait that passed only after its text left keeps the route a candidate and says why', { timeout: 60_000 }, async (t) => {
   const stays = ['sf_wait', { text: 'Done', stays: true, timeoutMs: 5_000 }];
+  const card = (lwcNth) => ['sf_wait', { ...stays[1], lwcApiName: 'card', ...(lwcNth && { lwcNth }) }];
   for (const [env, calls, step] of [
     [{ STUB_LEAVES: '500', STUB_BACK: '1500' }, [stays, stays], 1],
     // The same check, aimed or written in another way.
     [{ STUB_LEAVES: '500', STUB_BACK: '1500' }, [stays, ['sf_wait', { ...stays[1], exact: false }]], 1],
     [{ STUB_LEAVES: '500', STUB_BACK: '1500' }, [stays, ['sf_wait', { ...stays[1], inModal: false }]], 1],
+    [{ STUB_LEAVES: '500', STUB_BACK: '1500' }, [card(), card(2)], 1],
+    // Another copy is another check: only the retry of the copy whose text left is in doubt.
+    [{ STUB_LEAVES: '500', STUB_BACK: '1500' }, [card(1), card(2), card(1)], 2],
     [{ STUB_LEAVES: '500', STUB_BACK: '1500' }, [stays, ['sf_press', { key: 'Late' }], stays]],
     [{}, [stays, stays]],
   ]) {
