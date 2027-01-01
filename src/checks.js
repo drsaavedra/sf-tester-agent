@@ -248,6 +248,8 @@ function checkExpect({ expect, ...aim }) {
   for (const [who, x] of related ? [['the call', aim], ['expect.to', to]] : []) {
     if (x.name == null && x.text == null && !x.selector && ['role', 'row', 'column', 'nth'].some((k) => x[k] != null)) throw new SfUiError('BAD_ARGS', `${who} gives role, row, column or nth with no name, text or selector, which aims at the whole component: give one`, { expect });
   }
+  // A component is looked for on a record page, which to has no key for; inModal goes before it.
+  if (to?.lwcApiName && !to.inModal && !aim.recordId) throw new SfUiError('BAD_ARGS', `expect.to gives the component ${to.lwcApiName} and the call gives no recordId, the record page it is looked for on: give the call its recordId`, { expect });
 }
 
 // Every match held to all the relations, each to the one element at out.to. One with no box, or that CSS hides, holds none.

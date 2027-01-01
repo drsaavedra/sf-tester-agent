@@ -1548,7 +1548,7 @@ function stepLimits(name, { path, recordId, objectApiName, ...rest }) {
   if (name === 'sf_wait') lib.act.conditions(rest);
   if (name === 'sf_drag') lib.drag.check(rest);
   if (name === 'sf_hover') lib.act.oneAim(rest);
-  if (name === 'sf_measure') limitMeasure(rest);
+  if (name === 'sf_measure') limitMeasure({ ...rest, recordId });
   if (name === 'sf_press' && plain(rest.key)) lib.act.refuseTabKey(rest.key);
   if (name === 'sf_go') { lib.go.check({ ...rest, recordId }); lib.nav.segment(...[rest.name].filter(plain)); }
   else if (name !== 'sf_open_record' && !LOOKS.includes(name) && rest.via !== 'api' && !rest.inModal && plain(recordId)) lib.nav.recordOnly(recordId);

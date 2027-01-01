@@ -674,7 +674,9 @@ test('an sf_measure expect is a path with a value, or relations with to, each ai
     for (const aim of [{ inModal: true }, { lwcApiName: 'card' }, ...(expect?.relations ? [] : [{ frame: 'iframe' }])]) assert.doesNotThrow(() => checks.checkExpect({ expect, ...aim }), JSON.stringify([expect, aim]));
   }
   assert.throws(() => checks.checkExpect({ expect: { relations, to: { selector: '', lwcApiName: 'card' } }, name: 'Clear' }), { code: 'BAD_ARGS', message: /expect\.to names no element/ }, 'an empty selector beside a place');
-  for (const one of [{ name: '' }, { lwcApiName: 'card' }, { frame: 'iframe', name: 'In' }, { selector: 'iframe' }]) assert.equal(code({ relations, to: one }), undefined, JSON.stringify(one));
+  for (const one of [{ name: '' }, { lwcApiName: 'card', inModal: true }, { frame: 'iframe', name: 'In' }, { selector: 'iframe' }]) assert.equal(code({ relations, to: one }), undefined, JSON.stringify(one));
+  assert.throws(() => checks.checkExpect({ expect: { relations, to: { name: 'Add', lwcApiName: 'card' } }, name: 'Clear' }), { code: 'BAD_ARGS', message: /the component card and the call gives no recordId/ });
+  assert.equal(code({ relations, to: { lwcApiName: 'card' } }, { name: 'Clear', recordId: '{{step0.recordId}}' }), undefined, 'a record that an earlier step gives');
   assert.equal(code({ relations, to }, { lwcApiName: 'card', role: 'img' }), 'BAD_ARGS', 'a role alone is no aim');
   assert.equal(code({ relations, to }, { lwcApiName: 'card' }), undefined, 'the component itself');
 });

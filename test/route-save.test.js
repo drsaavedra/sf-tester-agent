@@ -229,12 +229,14 @@ test('a layout relation decides a scenario, is captured with its to, and is chec
   const from = { name: 'Clear', recordId: '001STUB0000000A', lwcApiName: 'deep' };
   for (const [tool, args] of [['sf_measure', { ...elsewhere, ...from }], ['sf_drag', { ...from, to: elsewhere.expect.to }]]) assert.deepEqual((await call(tool, args)).body.foundBy, { via: 'deep' }, tool);
   assert.equal((await call('sf_drag', { text: 'Card', to: { text: 'Done', frame: '#its' } })).body.dragged.frame, '#its', 'a drag goes inside the frame of its target');
-  for (const expect of [{ relations: ['leftOf'] }, { relations: ['leftOf'], to: {} }, { relations: ['leftOf'], to: { role: 'img' } }, { relations: ['leftOf'], to: { name: 'Add', lwcNth: 2 } }, { relations: ['nextTo'], to: { name: 'Add' } }, { relations: [], to: { name: 'Add' } }, { relations: ['leftOf'], to: { nmae: 'Add' } }, { path: 'count' }]) {
+  for (const expect of [{ relations: ['leftOf'] }, { relations: ['leftOf'], to: {} }, { relations: ['leftOf'], to: { role: 'img' } }, { relations: ['leftOf'], to: { name: 'Add', lwcNth: 2 } }, { relations: ['leftOf'], to: { lwcApiName: 'copy' } }, { relations: ['nextTo'], to: { name: 'Add' } }, { relations: [], to: { name: 'Add' } }, { relations: ['leftOf'], to: { nmae: 'Add' } }, { path: 'count' }]) {
     const { body } = await call('sf_run_route', { steps: [{ tool: 'sf_open_record', args: { recordId: '001STUB0000000A' } }, { tool: 'sf_measure', args: { name: 'Clear', expect } }] });
     assert.deepEqual([body.code, body.evidence?.step, body.ran], ['BAD_ARGS', 1, undefined], JSON.stringify(body));
   }
   assert.equal((await call('sf_measure', { name: 'Clear', expect: { relations: ['leftOf'] } })).body.code, 'BAD_ARGS', 'a direct call meets the same rules');
   assert.equal((await call('sf_measure', { selector: 'td', row: 'Ada Park' })).body.code, 'BAD_ARGS', 'a row beside a selector, with no expect');
+  const { body: later } = await call('sf_run_route', { steps: [{ tool: 'sf_open_record', args: { recordId: '001STUB0000000A' } }, { tool: 'sf_measure', args: { name: 'Clear', recordId: '{{step0.recordId}}', lwcApiName: 'deep', expect: { relations: ['leftOf'], to: { lwcApiName: 'copy' } } } }] });
+  assert.equal(later.steps?.length, 2, `a component as to, on the record of an earlier step, runs: ${JSON.stringify(later)}`);
   const { body: none } = await call('sf_run_route', { steps: [{ tool: 'sf_open_record', args: { recordId: '001STUB0000000A' } }, { tool: 'sf_measure', args: { expect: beside('Clear').expect } }] });
   assert.deepEqual([none.code, none.evidence?.step, none.ran], ['BAD_ARGS', 1, undefined], 'a call that names no element');
   assert.equal((await call('sf_measure', { lwcApiName: 'deep', recordId: '001STUB0000000A' })).isError, false, 'control: a component is measured itself');
