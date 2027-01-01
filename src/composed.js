@@ -30,10 +30,10 @@ const SHARED = `
   const shuts = (n, child) => n?.localName === 'details' && !n.open && child !== below(n).find((c) => c.localName === 'summary');
   const turned = (t, css) => !css.writingMode.startsWith('horizontal')
     || chain(t).some((n) => n.nodeType === 1 && (getComputedStyle(n).rotate !== 'none' || /^matrix\\([^,]+, (?!0,)/.test(getComputedStyle(n).transform)));
-  // locked: no user can edit the box now; a read-only combobox still takes a pick. typedIn: it can be edited, and holds what the
-  // session typed, as it does before a save and after one that failed.
+  // locked: no user can edit the box now; a read-only combobox still takes a pick. typedIn: the session typed in it, and it can
+  // still be edited, as before a save and after one that failed.
   const locked = (n) => n.matches(':disabled') || (n.readOnly && n.getAttribute('role') !== 'combobox');
-  const typedIn = (n) => n.sfUiTyped === n.value && !locked(n);
+  const typedIn = (n) => !!n.sfUiTyped && !locked(n);
   // A text in the letters that CSS draws (as: its text-transform). before: the character before it.
   const cased = (said, as, before = ' ') => (as === 'none' ? said : as === 'uppercase' ? said.toUpperCase() : as === 'lowercase' ? said.toLowerCase()
     : as === 'capitalize' ? said.replace(/[\\p{L}\\p{N}\\p{M}'’·_]+/gu, (w, k) => (!k && /[\\p{L}\\p{N}\\p{M}]/u.test(before) ? w : w.replace(/[\\p{L}\\p{N}]/u, (ch) => ch.toUpperCase()))) : said);

@@ -291,9 +291,9 @@ async function recordToasts(context) {
     const roots = (n) => [n, ...[...n.querySelectorAll('*')].flatMap((e) => (e.shadowRoot ? roots(e.shadowRoot) : []))];
     const mark = () => { for (const r of roots(document)) for (const e of r.querySelectorAll('input[type=password]')) e.setAttribute('data-sf-ui-password', ''); };
     for (const type of ['pointerdown', 'keydown', 'input']) window.addEventListener(type, mark, true);
-    // What was typed in a box, by fill or by keys, is kept on it: it proves no save (typedIn). A value that the page sets counts as
-    // typed only when the page fires input for it too. Never what a password box holds.
-    window.addEventListener('input', (e) => { const [box] = e.composedPath(); if (box?.matches?.('input:not([type=password], [data-sf-ui-password]), textarea')) box.sfUiTyped = box.value; }, true);
+    // A box that was typed in, by fill or by keys, proves no save while it is open (typedIn). A value that the page sets counts as
+    // typed only when the page fires input for it too.
+    window.addEventListener('input', (e) => { const [box] = e.composedPath(); if (box?.matches?.('input, textarea')) box.sfUiTyped = true; }, true);
     const pending = new Set(); // LWC toasts no force:showToast has answered yet
     window.addEventListener('force:showToast', (e) => {
       const d = (e.getParams && e.getParams()) || (e.detail && (e.detail.data || e.detail)) || {};
@@ -411,8 +411,9 @@ async function wentSince(page, c, scope) {
   const seenThere = (await Promise.all((showed.get(page) ?? []).filter((x) => words.test(x.text)).map((x) => x.at))).some((at) => !part || (at.part === part && at.frame === frame));
   const copies = (said, typed) => said.filter((x) => !frame || x.frame === frame).map((x) => (typed ? x.typed : x)?.[part || 'body'] ?? '').join('\n').split(words).length - 1;
   const [before, now] = await Promise.all([texts.get(page) ?? [], saidIn(page)]);
-  // A copy in a box typed in since is still there, though no longer read.
-  return Math.max(copies(before), Number(seenThere)) > copies(now) + Math.max(0, copies(now, true) - copies(before, true));
+  // A copy in a box typed in since is still there, though no longer read. What a wait saw can be that copy too, while the box was locked.
+  const [drawn, typed] = [copies(now), copies(now, true)];
+  return copies(before) > drawn + Math.max(0, typed - copies(before, true)) || (seenThere && !drawn && !typed);
 }
 const raised = (page) => [...(lists.get(page.context()) || [])];
 
@@ -1226,7 +1227,7 @@ async function waitFor(scope, { text, gone = false, exact = false, stays = false
   };
   let held = null; // the winner of the last poll, kept one poll while a lower-index gone on that poll confirms
   let late = false;
-  let looking = []; // the gones of the last poll that read them whose text never came, with the look for it not over
+  let looking = []; // what held on the last poll that read it, but waits for more until GONE_MS: a gone whose text never came, a box that may be unsaved
   for (let poll = 0; ; poll++) {
     if (stop()) return undefined;
     const before = looking;
@@ -1235,12 +1236,18 @@ async function waitFor(scope, { text, gone = false, exact = false, stays = false
     let pendingBelow = Infinity; // lowest index of a gone whose first zero is this poll
     for (const [index, c] of conds.entries()) {
       const asked = Date.now();
-      if (!(await holds(c, index))) { first.delete(index); if (blocked) looking.push(...before.filter((h) => h.index === index)); continue; }
+      if (!(await holds(c, index))) {
+        first.delete(index);
+        if (blocked) looking.push(...before.filter((h) => h.index === index));
+        else for (const m of [found, inBox]) m.delete(index); // of a box that no longer shows it
+        continue;
+      }
       const now = new Date().toISOString();
       if (c.gone && !first.has(index)) { first.set(index, { seen: now, poll }); pendingBelow = Math.min(pendingBelow, index); continue; }
       const hit = { index, c, ...(first.get(index) || { seen: now, poll }) };
-      // Gone at once only for a text that was there; any other can still come, so its absence holds from GONE_MS on.
-      if (c.gone && asked < t0 + GONE_MS && !seenOnce.has(index) && !(await went(c, index))) looking.push(hit);
+      // Gone at once only for a text that was there; any other can still come, so its absence holds from GONE_MS on. So does a
+      // box that may be unsaved: until then the page can draw the text, lock the box, or open a refused form again.
+      if (asked < t0 + GONE_MS && (c.gone ? !seenOnce.has(index) && !(await went(c, index)) : inBox.get(index))) looking.push(hit);
       else hits.push(hit);
     }
     const best = hits.sort((x, y) => x.poll - y.poll || x.index - y.index)[0];
@@ -1251,7 +1258,7 @@ async function waitFor(scope, { text, gone = false, exact = false, stays = false
     await new Promise((r) => setTimeout(r, 100));
   }
   if (held) return done(held); // a hold on the extra deadline poll still held in time
-  if (looking.length) return { ...await done(looking[0]), cutShort: true };
+  if (looking.length) return { ...(stays && await stay(looking[0])), ...await done(looking[0]), ...(looking[0].c.gone && { cutShort: true }) };
   // A busy page can lose every read of a text's cover: the text in the DOM is shown, as before the check, and says so.
   const blind = Math.min(...unread);
   if (unread.size) saw(conds[blind]);

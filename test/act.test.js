@@ -3128,15 +3128,35 @@ test('waitFor reads no box that the session typed in while it can be edited, no 
     const r = await look();
     assert.deepEqual([r.found, r.inBox, r.maybeUnsaved], ['Acme Corp Ltd', true, undefined], 'a locked box beside it proves more');
   });
-  await t.test('a typed box in which the page puts another value is read, one that gets the typed value back is not', async () => {
-    await open(INPUT, "box.value = 'Acme Corporation'");
-    await act.fill(page, { name: 'Name', value: 'Acme' });
+  await t.test('a typed box that the page words in another way, as a currency, is no more read than one it leaves', async () => {
+    await open(INPUT, "box.value = '1,000.00'");
+    await act.fill(page, { name: 'Name', value: '1000' });
     await act.click(page, { name: 'Save' });
-    const r = await look({ text: 'Acme Corporation' });
-    assert.deepEqual([r.found, r.inBox, r.maybeUnsaved], ['Acme Corporation', true, true]);
-    assert.equal(await look({ text: 'Acme Corporation', gone: true }), 'TIMEOUT', 'a user reads it');
-    await page.evaluate(() => { box.value = 'Acme'; });
-    assert.equal(await look({ text: 'Acme' }), 'TIMEOUT');
+    assert.deepEqual([await box().inputValue(), await look({ text: '1,000.00', timeout: 300 })], ['1,000.00', 'TIMEOUT']);
+  });
+  await t.test('a box that may be unsaved ends a wait only after 3 s without something better', async () => {
+    const timed = async (then, opts) => {
+      await filled('');
+      await page.evaluate((x) => { setTimeout(() => eval(x), 1_000); }, then);
+      const from = Date.now();
+      const r = await look({ timeout: 6_000, ...opts });
+      return [r.found ?? r, r.maybeUnsaved, Math.floor((Date.now() - from) / 1_000), r.cutShort].slice(0, r.cutShort ? 4 : 3);
+    };
+    assert.deepEqual(await timed(''), ['Acme Corp', true, 3], 'nothing better');
+    assert.deepEqual(await timed('', { timeout: 1_000 }), ['Acme Corp', true, 1], 'a shorter time limit');
+    assert.deepEqual(await timed("p.textContent = 'Acme Corp Ltd'"), ['Acme Corp Ltd', undefined, 1], 'the page draws it');
+    assert.deepEqual(await timed('box.disabled = true'), ['Acme Corp', undefined, 1], 'the box that the page filled is locked');
+    await filled('');
+    const from = Date.now();
+    await page.evaluate(() => { setTimeout(() => { p.textContent = 'Saved'; }, 1_000); });
+    const any = await look({ text: undefined, any: [{ text: 'Acme Corp' }, { text: 'Saved' }], timeout: 6_000 });
+    assert.deepEqual([any.matched?.index, any.inBox, Date.now() - from < 2_900], [1, undefined, true], JSON.stringify(any));
+  });
+  await t.test('a save that is refused opens its form again, so the box it locked for a moment proves nothing', async () => {
+    await open(INPUT, 'box.disabled = true; setTimeout(() => { box.disabled = false; }, 1000)');
+    await byFill();
+    await act.click(page, { name: 'Save' });
+    assert.equal(await look({ timeout: 4_000 }), 'TIMEOUT');
   });
   await t.test('a value that the page sets with an input event of its own is as one typed', async () => {
     await open(INPUT);
@@ -3147,7 +3167,7 @@ test('waitFor reads no box that the session typed in while it can be edited, no 
     await open('<label>Name <input type="password"></label>');
     await page.locator('input').fill('Acme Corp');
     await page.evaluate(() => { box.type = 'text'; });
-    assert.deepEqual([await look(), await box().evaluate((e) => [e.value, e.sfUiTyped])], ['TIMEOUT', ['Acme Corp', undefined]]);
+    assert.deepEqual([await look(), await box().evaluate((e) => [e.value, e.sfUiTyped])], ['TIMEOUT', ['Acme Corp', true]]);
   });
   await t.test('a box that is typed in between the count and the read is hidden, not shown', async () => {
     await open(INPUT);
@@ -3159,13 +3179,15 @@ test('waitFor reads no box that the session typed in while it can be edited, no 
 
 // No org, no browser: a page too busy for any cover read passes the text in its DOM; one that only boxes hold is possibly not saved.
 test('a text in boxes alone whose cover no read reached is possibly not saved, no org', { timeout: 30_000 }, async () => {
-  const wait = async (read) => {
-    const scope = { page: () => ({ context: () => ({}), evaluate: async () => 1 }), ariaSnapshot: async () => '', ...copiesOf({ count: async () => 1, nth: () => ({ evaluate: async () => null }) }), evaluate: async () => read };
-    const r = await act.waitFor(scope, { text: 'x', timeout: 0 });
-    return [r.coverUnchecked, r.inBox, r.maybeUnsaved];
+  const wait = async (read, first = null, timeout = 0) => { // first: what the first cover read says
+    const scope = { page: () => ({ context: () => ({}), evaluate: async () => 1 }), ariaSnapshot: async () => '', ...copiesOf({ count: async () => 1, nth: () => ({ evaluate: async () => { const r = first; first = null; return r; } }) }), evaluate: async () => read };
+    const r = await act.waitFor(scope, { text: 'x', timeout });
+    return [r.coverUnchecked, r.inBox, r.maybeUnsaved, r.found];
   };
-  assert.deepEqual(await wait({ copies: 1, held: 1 }), [true, true, true]);
-  assert.deepEqual(await wait({ copies: 2, held: 1 }), [true, undefined, undefined], 'control: the page draws it too');
+  assert.deepEqual(await wait({ copies: 1, held: 1 }), [true, true, true, undefined]);
+  assert.deepEqual(await wait({ copies: 2, held: 1 }), [true, undefined, undefined, undefined], 'control: the page draws it too');
+  const box = { covered: [], checked: 1, box: true, maybeUnsaved: true, said: 'x' };
+  assert.deepEqual(await wait({ copies: 1, held: 0 }, box, 300), [true, undefined, undefined, undefined], 'the box of an earlier poll is not what shows it now');
 });
 
 // No org: what a box held is read before an action as the page's text is, so a gone of it knows that it was there. Not a password's.
@@ -3223,6 +3245,14 @@ test('waitFor gone does not take a text for one that left when its box was only 
   await fill('Name', 'Acme Corp');
   await act.click(page, { name: 'Save' });
   assert.equal(await gone('Acme Corp'), true, 'a typed box that left showed no text of the page');
+  // The form locks its box while the save runs, so a wait sees the text there; the save is refused and the box shows it on.
+  await open('<label>Name <input></label>', "document.querySelector('input').disabled = true");
+  await fill('Name', 'Acme');
+  await act.armToasts(page);
+  await act.click(page, { name: 'Save' });
+  assert.equal((await act.waitFor(page, { text: 'Acme', timeout: 0 })).inBox, true, 'control: a wait saw it in the locked box');
+  await page.evaluate(() => { document.querySelector('input').disabled = false; });
+  assert.equal(await gone('Acme'), true, 'the box still shows it');
 });
 
 // No org: a spinner that comes after the action is in no text read before it, but the wait that saw it knows that it was there.

@@ -265,7 +265,7 @@ test('sf_wait and sf_save say which passes prove less than they seem to', { time
   assert.match(said('sf_wait'), /For one that was not there it looks until 3 s after it began, as a late card or message can still come; cutShort: true means that timeoutMs ended that look, so the check is weak/);
   assert.match(said('sf_wait'), /neverSeen: true on a gone pass means that this session never read it: .* and no part of this page shows it now\. .* neverSeenSince, in its place in a long session, means not since that time/);
   assert.match(said('sf_scenario'), /compared since start, each with its user and viewport, with the neverSeen, neverSeenSince, coverUnchecked, inBox or maybeUnsaved of an sf_wait\. .* or only by a box whose value is possibly not saved, or because timeoutMs cut the look of a gone sf_wait short/);
-  assert.match(said('sf_wait'), /What an input or a textarea holds is text too, never a password, nor what this session typed in it while it holds just that and can still be edited\. inBox: true means that only a box showed it\. With maybeUnsaved: true, .* the check is weak: read the saved value with sf_api or sf_assert_field\./);
+  assert.match(said('sf_wait'), /What an input or a textarea holds is text too, never a password, nor a box that this session typed in while it can still be edited, whatever it holds\. inBox: true means that only a box showed it\. With maybeUnsaved: true, .* and nothing better showed in 3 s: it proves no save and the check is weak, so read the saved value with sf_api or sf_assert_field\./);
   assert.match(said('sf_save'), /With no values in the result, nothing was compared with the record: read the field back/);
 });
 
