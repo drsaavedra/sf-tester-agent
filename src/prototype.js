@@ -13,10 +13,12 @@ const { CANNOT_TELL, RELATIONS, RELATION_PX } = require('./checks');
 const { READ_CHARS, size } = require('./fit');
 const modal = require('./modal');
 const { VIEWPORT, browserChannel, byDeadline, distance, end, keepChrome, left } = require('./session');
+const { within } = require('./wait');
 
 const HOME = 'https://prototype.invalid/'; // a web address, since Chrome lets no web page load a file: URL
 const READ_MS = 30_000;
 const PRESS_MS = 5_000;
+const CLOSE_MS = 2_000; // past the deadline too, which a file that never stops has used up
 const timedOut = (what, evidence) => (e) => { throw e.name === 'TimeoutError' ? new SfUiError('TIMEOUT', `${what}: ${e.message.split('\n')[0]}`, evidence) : e; };
 const [QUIET_MS, SETTLE_MS] = [300, 3_000];
 const PRESSED = ['tab', 'link', 'checkbox', 'switch', 'radio', 'menuitem']; // what a press takes when no button has the name
@@ -62,7 +64,7 @@ function namesCharset(html) {
 }
 
 // Opens the file in a context of its own and runs run(page, blocked), blocked being the addresses it asked for, all by the deadline. A browser that
-// quit can still look open, so one found closed is started again, once: a read changes nothing. One that gave no page is let go, and only that one.
+// quit can still look open, so one found closed is started again, once: a read changes nothing. One that gives no page, or does not close it, is let go.
 async function inside(browser, file, viewport, deadline, run, again = true) {
   const by = (p) => byDeadline(p, deadline, 'the file');
   const body = fs.readFileSync(file);
@@ -88,7 +90,9 @@ async function inside(browser, file, viewport, deadline, run, again = true) {
     const quit = /has been closed/.test(e.message);
     if (!page || quit) drop(browser, drawer);
     if (!again || !quit) throw e;
-  } finally { if (page) await context.close().catch((e) => { if (!lost(e)) throw e; }); } // one that went with its browser is closed
+  } finally { // one that went with its browser is closed
+    if (page && !await within(context.close().then(() => true, (e) => { if (!lost(e)) throw e; return true; }), CLOSE_MS, false)) drop(browser, drawer);
+  }
   return inside(browser, file, viewport, deadline, run, false);
 }
 

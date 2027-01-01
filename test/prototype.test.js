@@ -177,6 +177,22 @@ test('a state behind a press, no org', { timeout: 90_000 }, async (t) => {
     await other.close();
   });
 
+  await t.test('a browser that does not close the page of a read is let go, and the read still answers', async () => {
+    const other = await launch.call(chromium, { channel: session.browserChannel() });
+    const file = write('open.html', '<p>Here</p>');
+    await prototype.read(other, { path: file });
+    const old = launched.at(-1);
+    const make = old.newContext;
+    old.newContext = async (...args) => Object.assign(await make.apply(old, args), { close: () => new Promise(() => {}) });
+    const from = Date.now();
+    const outcome = await Promise.race([prototype.read(other, { path: file, timeout: 5_000 }).then(ids), new Promise((ok) => { setTimeout(ok, 8_000, 'hangs').unref(); })]);
+    assert.deepEqual([outcome, Date.now() - from < 6_000], [['text:Here'], true], `${Date.now() - from} ms`);
+    for (const until = Date.now() + 10_000; old.isConnected() && Date.now() < until;) await new Promise((ok) => { setTimeout(ok, 50); });
+    assert.equal(old.isConnected(), false, 'it is closed');
+    assert.deepEqual([ids(await prototype.read(other, { path: file })), launched.at(-1) !== old], [['text:Here'], true], 'the next read has another');
+    await other.close();
+  });
+
   await t.test('of the browsers that draw, only the one that failed is let go, and it is closed', async () => {
     const other = await launch.call(chromium, { channel: session.browserChannel() });
     const file = write('two.html', '<p>Here</p>');
