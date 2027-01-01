@@ -2658,6 +2658,21 @@ test('press Tab says that the control is off the page, and not so for one that s
   assert.deepEqual([lost.focusShows, lost.focusLost, await here()], [null, true, 'next'], 'one that gives the focus to another');
 });
 
+test('press Tab to a control that hides itself is a focus no user sees, and one that loses it a moment later says so, no org', { timeout: 60_000 }, async (t) => {
+  const { page, open, to } = await reachOn(t);
+  const told = async (html) => { await open(`${html}<button id="next">Next</button>`); const { focusShows, offPage, unknown, focusLost } = await to({ selector: '#save' }, 'Tab', true); return [focusShows, offPage ?? unknown, focusLost]; };
+  const save = (does) => `<button id="save" onfocus="${does}">Save <b></b></button>`;
+  const tick = '<script>setInterval(() => { document.querySelector("b").textContent = performance.now(); }, 20)</script>';
+  // labels is read once the control is reached: one that goes sooner can be no stop at all.
+  const once = (does) => save(`Object.defineProperty(this, 'labels', { get() { ${does}; return []; } })`);
+  for (const css of ['display: none', 'visibility: hidden']) assert.deepEqual(await told(once(`this.style = '${css}'`)), [false, true, undefined], css);
+  const changing = 'the page keeps changing around it';
+  assert.deepEqual(await told(save("setTimeout(() => document.querySelector('#next').focus(), 300)") + tick), [null, changing, true]);
+  assert.deepEqual(await told(save('') + tick), [null, changing, undefined], 'control: it keeps the focus');
+  assert.deepEqual(await told(once('this.remove()')), [null, 'it has no box of its own', true], 'one the page took away is not one it hides');
+  assert.equal(await page.locator('#save').count(), 0);
+});
+
 test('press Tab takes the text cursor for a sign of focus where one is drawn and a user types, and names it, no org', { timeout: 60_000 }, async (t) => {
   const { open, to } = await reachOn(t);
   const box = '[aria-label=Name]';

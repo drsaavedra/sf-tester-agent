@@ -1681,7 +1681,7 @@ Some codes have cases that their message in the table does not show:
   - A `text` in `to` is for the control that holds it, as in `sf_measure` with `control`. An element above it that only takes the focus from Tab (`tabindex="0"`), for example a card, is such a control here. That control must have the focus, not a different control in it.
   - With `focusShows: true` in the call, the tool also checks that the focus shows, and the answer has `focusShows: true`. The tool compares pictures of the control, and of 8 px around it,
     with the focus and without it. A focus that does not show gives `FOCUS_NOT_SHOWN`.
-    When the control with the focus is off the page, for example a skip link that stays above the top, the evidence has `offPage: true`. A control with no box of its own, for example an `<area>` of an image map, gives `CANNOT_TELL`.
+    When the control with the focus is off the page, for example a skip link that stays above the top, or hides itself when it gets the focus, the evidence has `offPage: true`. A control with no box of its own, for example an `<area>` of an image map, gives `CANNOT_TELL`.
   - A text box can show its focus only by its text cursor, and WCAG 2.4.7 accepts that. `focusShows` is then `true`, with `shownBy: "text cursor"`.
   - To make the pictures, the tool takes the focus away from the control and gives it back, by script. Thus the blur and focus handlers of the page run, and an inline edit can save or close.
     An error that shows after the call can come from the tool. Without `focusShows: true`, the tool makes no pictures and the focus stays on the control.
@@ -1690,7 +1690,7 @@ Some codes have cases that their message in the table does not show:
 - `CANNOT_TELL` from `sf_measure` or `sf_press`: the tool could not measure the contrast, or could not tell if the focus shows, for example because the page continues to change, a picture failed, or the control left the window. It is not a pass and not a fail: report it as not measured. Its check record has
   `pass: null` and `weak: true`. It does not remove an earlier FAIL. A saved route that gets it stops there and fails.
   After a `CANNOT_TELL` from `sf_press`, the focus is usually on the control. Thus the saved route of a PASS keeps that press, without `focusShows`, and the next key goes to the same control.
-  When the control did not take the focus back, the evidence has `focusLost: true`, and the next key goes to a different place. The saved route does not keep such a press, as for an action that failed.
+  When the control does not have the focus at the end, for example because the page moved it, the evidence has `focusLost: true`, and the next key goes to a different place. The saved route does not keep such a press, as for an action that failed.
 - `TARGET_MOVED` from `sf_measure` with `relations`: one of the two elements continued to move for 5 s, thus the tool did not read the two boxes together.
   Wait until it stops, then measure again.
 - `AMBIGUOUS` for a component (`lwcApiName`): more than one copy shows. `copies` gives the text of each copy and the components that it is in. When the page

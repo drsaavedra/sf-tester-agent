@@ -797,7 +797,9 @@ const hasCursor = (e) => {
   return typedIn && !clear && e.getBoundingClientRect().width > 1 && e.checkVisibility({ opacityProperty: true });
 };
 async function focusShows(page, { frame, at }) {
-  const cannot = (unknown) => ({ focusShows: null, unknown });
+  const has = async () => frame.evaluate(([a, b]) => a === b, [at, await active(frame)]);
+  // The focus can go at any moment, by a timer too: read last, since a route keeps the press only when the control still has it.
+  const cannot = async (unknown) => ({ focusShows: null, unknown, ...(!await has() && { focusLost: true }) });
   // SLDS hides a checkbox and draws its label; Aura draws a box beside it.
   const drawn = (await at.evaluateHandle((e) => [e, ...(e.labels || []), e.nextElementSibling].find((n) => n?.getBoundingClientRect().width > 1) || e)).asElement();
   const room = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
@@ -824,16 +826,19 @@ async function focusShows(page, { frame, at }) {
   };
   const turn = async (on) => {
     await at.evaluate((e, go) => (go ? e.focus({ preventScroll: true }) : e.blur()), on);
-    return frame.evaluate(([a, b]) => a === b, [at, await active(frame)]);
+    return has();
   };
   let on = await look();
   for (const end = Date.now() + STILL_MS; !on && Date.now() < end; on = await look()) await new Promise((r) => { setTimeout(r, 100); }); // a skip link can slide in
-  if (!on) return boxed ? { focusShows: false, offPage: true } : cannot('it has no box of its own');
+  // One that hides itself once it has the focus loses it, and no user sees it; one that the page took away can be there anew.
+  const hid = async () => !await has() && at.evaluate((e) => e.isConnected && !e.checkVisibility({ visibilityProperty: true }));
+  if ((!on && boxed) || await hid()) return { focusShows: false, offPage: true };
+  if (!on) return cannot('it has no box of its own');
   for (let tries = 0; tries < 3; tries += 1) {
     if (!on.png) return cannot(why);
     if (await turn(false)) return cannot('the page gives the focus back to it, so it was not seen without');
     const off = await picture(on.clip);
-    if (!await turn(true)) return { ...cannot('it did not take the focus back after it lost it, so the focus is elsewhere now'), focusLost: true };
+    if (!await turn(true)) return cannot('it did not take the focus back after it lost it, so the focus is elsewhere now');
     const again = await look();
     if (!again) return cannot('it left the window when it lost the focus, and did not come back with it');
     if (!off || !again.png) return cannot(why);
