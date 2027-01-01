@@ -1576,6 +1576,7 @@ test('a name that a press gave makes an equal expect weak for any aim, but not o
   assert.deepEqual(await marks('Copied', press({ selector: '#save' }), hold('Save'), hold('Save', 'y')), [copied, copied]);
   for (const key of ['name', 'text']) assert.deepEqual(await marks(`Stated as ${key}`, press({ [key]: 'Save' }), hold('Save')), [[true, undefined, undefined]], key);
   assert.deepEqual(await marks('Before', hold('Save'), press({ selector: '#save' })), [[true, undefined, undefined]], 'control: the last scenario\'s press is no reading of this one');
+  for (const move of [open, ['sf_go', { to: 'back' }]]) assert.deepEqual(await marks(`Moved by ${move[0]}`, open, press({ selector: '#save' }), move, hold('Save')), [[true, undefined, undefined]], 'nor one of the page before');
   assert.deepEqual(await marks('Missed', press({ selector: '#out' }), hold('Save')), [copied], 'an error gives the name too');
 });
 

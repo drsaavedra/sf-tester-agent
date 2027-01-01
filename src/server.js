@@ -222,10 +222,10 @@ const captured = (name, run) => async (args, extra = {}) => {
   const recorded = steps && led.steps === steps && !extra.signal?.aborted && (name !== 'sf_verify_checks' || green) && !byPlace(name, args)
     && !(readsRecords(name, args) && !args.expect); // step 8's list of the run's records, read before the last scenario ends, is no step of it
   // A new page: a look at the last one is not one an expect copies. One not recorded (cancelled, or past its scenario) is not a known page.
-  if (led && isEntry({ tool: name, args })) Object.assign(led, { readings: [] }, recorded ? { lost: false } : { lastEntry: undefined, lost: true });
+  if (led && isEntry({ tool: name, args })) Object.assign(led, { readings: [], names: new Set() }, recorded ? { lost: false } : { lastEntry: undefined, lost: true });
   // Back to a page no entry of this run may name, unless it closed a window: the page under it is as it was.
   const back = name === 'sf_go' && args.to === 'back';
-  if (led && name === 'sf_go' && MOVES.includes(args.to)) Object.assign(led, { readings: [] }, back && !out.closed && { lastEntry: undefined, lost: true });
+  if (led && name === 'sf_go' && MOVES.includes(args.to)) Object.assign(led, { readings: [], names: new Set() }, back && !out.closed && { lastEntry: undefined, lost: true });
   if (recorded) {
     const own = stored(name, args);
     if (untold) delete own.focusShows; // a replay could not tell it either

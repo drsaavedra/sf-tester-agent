@@ -589,6 +589,22 @@ test('a look the client cancelled is not kept as a reading', { timeout: 30_000 }
   assert.equal(led.readings.length, 1); // control: a look nobody cancelled is kept
 });
 
+test('the names that presses gave push no layout reading out', { timeout: 30_000 }, async () => {
+  const ledgers = new Map();
+  const led = checks.ledger(ledgers, 's1');
+  checks.begin(led, 'Many');
+  const measure = checks.recorded(ledgers, () => 's1', 'sf_measure', async () => ({ elements: [{ contrast: { ratio: 9.15 }, control: { name: 'B0' } }] }));
+  await measure({ selector: 'x' });
+  for (let i = 0; i < 25; i += 1) await checks.recorded(ledgers, () => 's1', 'sf_press', async () => ({ presses: 1, control: { role: 'button', name: `B${i}`, named: true } }))({ key: 'Tab', to: { selector: `#b${i}` } });
+  await measure({ selector: 'x', expect: { path: 'elements.0.contrast.ratio', value: 9.15 } });
+  await measure({ selector: 'y', expect: { path: 'elements.0.control.name', value: 'B0' } });
+  assert.deepEqual(led.checks.slice(-2).map((c) => c.weak), [true, true], 'the ratio, and the first name of 25');
+  checks.finish(led, 'Many', 'PASS');
+  checks.begin(led, 'Next');
+  await measure({ selector: 'y', expect: { path: 'elements.0.control.name', value: 'B0' } });
+  assert.equal(led.checks.at(-1).weak, undefined, 'control: a name of the last scenario is none of this one');
+});
+
 test('a look still running when its scenario ends is not a reading of the next scenario', { timeout: 30_000 }, async () => {
   const ledgers = new Map();
   const led = checks.ledger(ledgers, 's1');
