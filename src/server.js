@@ -669,12 +669,19 @@ const withoutBlocked = (steps) => steps.reduceRight((out, x) => {
 // A duplicate alert that the next step saves past, as a user does: no refusal, and a replay takes it (assertSaved).
 const DUPLICATE = 'met a duplicate alert';
 const savedPast = (steps, i) => steps[i].refused === DUPLICATE && steps[i + 1]?.tool === 'sf_save';
+// The first click on a density that a click on Refresh Now then saves; -1 with none. Its put-back is the same switch.
+const densitySwitch = (steps) => {
+  const clicks = (x, ...names) => x.tool === 'sf_click' && names.includes(x.args.name ?? x.args.text);
+  return steps.findIndex((x, i) => clicks(x, 'Comfy', 'Compact') && steps.slice(i + 1).some((y) => clicks(y, 'Refresh Now')));
+};
 // Why a replay of a passing route may fail or prove nothing, one reason a step: the end save keeps such a route for a person.
 // ponytail: only sf_create_record makes a record here; one a button or a flow made reads as not made, which keeps a draft.
 function doubtsOf(steps) {
   const made = new Set();
   let form;
+  const switched = densitySwitch(steps);
   return steps.flatMap(({ tool, recordId, doubt, edited, refused, curedBlock, secret }, i) => {
+    if (i === switched) return [`step ${i} ${tool} switches the display density, a setting saved on the user: a replay that stops before the route puts it back leaves it switched, and the next replay cannot click the density that is already on`];
     if (['sf_create_record', 'sf_edit_record', 'sf_edit_inline'].includes(tool)) form = tool;
     if (doubt) return [`step ${i} ${tool} ${doubt}`];
     if (secret) return [`step ${i} ${tool} typed a password, which is not kept: a replay needs a value for {{${secret}}}`];

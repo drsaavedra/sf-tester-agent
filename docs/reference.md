@@ -79,11 +79,13 @@ yet.
 
 `end` leaves out a blocked `sf_save` when a later save of the same form is correct. An `sf_set_fields` or an `sf_fill` must come
 between the two saves, and no other step than these and a read. `end` keeps a route a candidate when a replay of it can fail or
-can prove nothing. There are five reasons:
+can prove nothing. There are six reasons:
 
 - The route saves an edit to a record that no `sf_create_record` step of the route made. The edits are an `sf_save`, and
   the `edit`, `massEdit`, `changeOwner` and `move` actions of `sf_list`. On a replay, the record can
   already hold the new value. Then the save fails (`SAVE_UNCHANGED`, `VALUE_ALREADY_SET` or `OWNER_ALREADY_SET`) or proves nothing.
+- The route switches the display density (an `sf_click` on `Comfy` or `Compact`, then one on `Refresh Now`). The org saves the density on the
+  user. Thus a replay that stops before the route puts it back leaves the user at the other density. The next replay then clicks a disabled option.
 - An error toast met a condition of an `sf_wait`, or the `sf_wait` had two or more conditions in `any` and no success toast met
   one of them. The run does not show which result is correct. A success toast is not a reason: the saved step keeps the type
   of the toast, so a replay that shows an error toast in its place fails.

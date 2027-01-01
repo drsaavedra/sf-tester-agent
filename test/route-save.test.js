@@ -2319,6 +2319,27 @@ test('end save: under auto, a stays wait that passed only after its text left ke
   }
 });
 
+// The switch is saved on the user, and its put-back is a later step that a replay which fails never reaches.
+test('end save: a route that switches the display density stays a candidate and says why; a click on one of its words alone does not', { timeout: 30_000 }, async (t) => {
+  const { call } = await serve(t, { env: { SF_TESTER_PROMOTE: 'auto', STUB_DENSITY: 'Compact' } });
+  const click = (by, label) => ['sf_click', { [by]: label }];
+  const held = ['sf_measure', { selector: 'x', expect: { path: 'density', value: 'Compact' } }];
+  const refresh = click('text', 'Refresh Now');
+  const there = [click('name', 'View profile'), click('text', 'Compact'), refresh, held];
+  for (const [title, calls, step] of [
+    ['Switches and puts back', [open, ...there, click('name', 'View profile'), click('text', 'Comfy'), refresh], 3], // the viewport step that a layout check adds counts
+    ['Switches by name', [open, click('name', 'Comfy'), click('name', 'Refresh Now'), ['sf_api', check]], 1],
+    ['Holds the user\'s own', [open, held]],
+    ['Clicks a Compact of the page', [open, click('name', 'Compact'), held]],
+    ['Refreshes only', [open, refresh, held]],
+    ['Refreshes, then clicks a Compact', [open, refresh, click('name', 'Compact'), held]],
+  ]) {
+    const out = (await run(call, title, 'PASS', calls)).body.route;
+    assert.deepEqual([out.saved, out.promoted], [true, step === undefined], `${title}: ${JSON.stringify(out)}`);
+    assert.equal(out.note, step && `kept a candidate, as a replay may fail or prove nothing: step ${step} sf_click switches the display density, a setting saved on the user: a replay that stops before the route puts it back leaves it switched, and the next replay cannot click the density that is already on`, title);
+  }
+});
+
 // Why a success toast that met one of several conditions is no doubt: the step is saved with that toast's type.
 test('end save: a promoted wait for either of two toasts fails a replay that shows the error toast', { timeout: 30_000 }, async (t) => {
   const wait = (...any) => [open, ['sf_press', { key: 'Late' }], ['sf_wait', { any, timeoutMs: 1_500 }], ['sf_api', check]];
