@@ -84,7 +84,7 @@ can prove nothing. There are six reasons:
 - The route saves an edit to a record that no `sf_create_record` step of the route made. The edits are an `sf_save`, and
   the `edit`, `massEdit`, `changeOwner` and `move` actions of `sf_list`. On a replay, the record can
   already hold the new value. Then the save fails (`SAVE_UNCHANGED`, `VALUE_ALREADY_SET` or `OWNER_ALREADY_SET`) or proves nothing.
-- The route switches the display density (an `sf_click` on `Comfy` or `Compact`, then one on `Refresh Now`). The org saves the density on the
+- The route switches the display density (an `sf_click` on `Comfy`, on `Compact` or on a label with a `{{placeholder}}`, then one on `Refresh Now`). The org saves the density on the
   user. Thus a replay that stops before the route puts it back leaves the user at the other density. The next replay then clicks a disabled option.
   `sf_save_route` with `promote` also keeps such a route a candidate.
 - An error toast met a condition of an `sf_wait`, or the `sf_wait` had two or more conditions in `any` and no success toast met
@@ -1703,7 +1703,8 @@ Some codes have cases that their message in the table does not show:
 - `NO_CHECK`: no check ran in the scenario, none ran after its page opened, or each one is weak. A check is weak when its `expect` copies
   a reading of the same run. An `sf_wait` with `any` is weak when only an error toast met it and the condition names no `type`. The
   types are `success`, `error`, `warning` and `info`. An `sf_wait` with `gone` is weak when it has `cutShort: true`: `timeoutMs` ended before the 3 s.
-  An `sf_wait` with `maybeUnsaved: true` is weak too. A check of only `density` does not count: it can fail a scenario, but it does not prove the layout.
+  An `sf_wait` with `maybeUnsaved: true` is weak too. A check of only `density` does not count: it can fail a scenario, but it does not prove the layout. An `sf_wait` with `gone: true` on `Refresh Now`
+  does not count either: it only shows that the density was saved.
 - `NO_ENTRY`: the route does not open its own page, so it cannot replay alone. With a `message`, `sf_go` with `to: "back"` went to a page, or closed a window, that no step of the scenario opened.
 - Any code from the table, when saving threw it, such as `NO_CATALOGUE` or `DUPLICATE_ID`.
 
