@@ -96,7 +96,7 @@ const SHARED = `
       const holds = heldIn(n, own);
       if (holds) boxes.push([n, holds, typedIn(n)]);
       const slotted = n.localName === 'slot' ? n.assignedNodes() : [];
-      const stale = n.localName === 'textarea' && (typedIn(n) || n.value !== n.defaultValue); // its text node is what it held first, or what a page copies there
+      const stale = n.localName === 'textarea' && (holds || typedIn(n) || n.value !== n.defaultValue); // its text node: in boxes already, or what it held first
       for (const c of stale ? [] : slotted.length ? slotted : below(n)) if (!shuts(n, c)) walk(c, own);
       apart ||= line;
       edges.push([n, own, 'end']);

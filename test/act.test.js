@@ -3190,6 +3190,15 @@ test('a text in boxes alone whose cover no read reached is possibly not saved, n
   assert.deepEqual(await wait({ copies: 1, held: 0 }, box, 300), [true, undefined, undefined, undefined], 'the box of an earlier poll is not what shows it now');
 });
 
+// No org: a page too busy for a cover read, whose textarea holds the text as its value and as the text node in it.
+test('a textarea whose cover no read reached is one copy in a box, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.setContent('<main><textarea>Acme Corp</textarea></main>');
+  await page.evaluate(() => { document.querySelector('textarea').getClientRects = () => { for (const end = Date.now() + 800; Date.now() < end;); return []; }; }); // the cover read is late
+  const r = await act.waitFor(page, { text: 'Acme Corp', timeout: 0 });
+  assert.deepEqual([r.coverUnchecked, r.inBox, r.maybeUnsaved], [true, true, true], JSON.stringify(r));
+});
+
 // No org: what a box held is read before an action as the page's text is, so a gone of it knows that it was there. Not a password's.
 test('waitFor gone knows a text that a box held before the action, never a password, no org', { timeout: 60_000 }, async (t) => {
   const page = await localPage(t);
@@ -3232,6 +3241,9 @@ test('waitFor gone does not take a text for one that left when its box was only 
       assert.equal(await gone('Acme Corp', {}, scope), cut, `the box holds ${value}`);
     }
   }
+  await open('<label>Name <textarea>Acme Corp</textarea></label>');
+  await fill('Name', 'Acme Corp Ltd');
+  assert.equal(await gone('Acme Corp'), true, 'a textarea that the page drew with its text is one copy, not two');
   await open(NAME);
   await fill('Name', 'Acme Corp Ltd');
   const from = Date.now();
