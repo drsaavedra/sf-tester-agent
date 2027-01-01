@@ -34,13 +34,16 @@ const SHARED = `
   // session typed, as it does before a save and after one that failed.
   const locked = (n) => n.matches(':disabled') || (n.readOnly && n.getAttribute('role') !== 'combobox');
   const typedIn = (n) => n.sfUiTyped === n.value && !locked(n);
+  // A text in the letters that CSS draws (as: its text-transform). before: the character before it.
+  const cased = (said, as, before = ' ') => (as === 'none' ? said : as === 'uppercase' ? said.toUpperCase() : as === 'lowercase' ? said.toLowerCase()
+    : as === 'capitalize' ? said.replace(/[\\p{L}\\p{N}\\p{M}'’·_]+/gu, (w, k) => (!k && /[\\p{L}\\p{N}\\p{M}]/u.test(before) ? w : w.replace(/[\\p{L}\\p{N}]/u, (ch) => ch.toUpperCase()))) : said);
   // The text a user reads in a box (an input or a textarea), null for any other element or text drawn as dots. Never a password's:
   // marked here too, as act.js does at a press, so one that the page then switches to show is still one. boxText: not a typed one.
   const heldIn = (n, css = getComputedStyle(n)) => {
     if (!n.matches('textarea, input')) return null;
     if (n.type === 'password') n.setAttribute('data-sf-ui-password', '');
     return /^(textarea|text|search|tel|url|email|number)$/.test(n.type) && !n.hasAttribute('data-sf-ui-password')
-      && /^(none)?$/.test(css.webkitTextSecurity ?? '') && css.visibility === 'visible' ? n.value : null;
+      && /^(none)?$/.test(css.webkitTextSecurity ?? '') && css.visibility === 'visible' ? cased(n.value, css.textTransform) : null;
   };
   const boxText = (n) => { const held = heldIn(n); return held !== null && typedIn(n) ? null : held; };
   // The text under root as the page draws it, on a new line after a box of its own, a line end or a gap (parted).
@@ -78,9 +81,7 @@ const SHARED = `
       if (apart && text) [text, tail] = [text + '\\n', ' '];
       apart = false;
       nodes.push([t, text.length]);
-      const [as, before] = [css.textTransform, tail];
-      text += as === 'none' ? said : as === 'uppercase' ? said.toUpperCase() : as === 'lowercase' ? said.toLowerCase()
-        : as === 'capitalize' ? said.replace(/[\\p{L}\\p{N}\\p{M}'’·_]+/gu, (w, k) => (!k && /[\\p{L}\\p{N}\\p{M}]/u.test(before) ? w : w.replace(/[\\p{L}\\p{N}]/u, (ch) => ch.toUpperCase()))) : said;
+      text += cased(said, css.textTransform, tail);
       [last, tail] = [t, said.at(-1)];
     };
     const walk = (n, css) => {

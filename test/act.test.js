@@ -2983,6 +2983,13 @@ test('waitFor reads what an input or a textarea holds, never a password, no org'
     assert.deepEqual([await found('active'), await found('Act'), await found('Active', true), await found('not active', true), await found('Not Active', true)], ['Not Active', 'TIMEOUT', 'TIMEOUT', 'TIMEOUT', 'Not Active']);
     assert.deepEqual([await found('12.5'), await found('12'), await found('two lines', true), await found('two', true)], ['12.5', 'TIMEOUT', 'two lines', 'TIMEOUT']);
   });
+  await t.test('exact is in the letters that CSS draws in the box', async () => {
+    const found = async (text) => { const r = await look({ text, exact: true }); return r.found ?? r; };
+    for (const [as, value, drawn] of [['uppercase', 'abc-1', 'ABC-1'], ['lowercase', 'ABC-1', 'abc-1'], ['capitalize', 'not active', 'Not Active']]) {
+      await open(`<input disabled style="text-transform:${as}" value="${value}">`);
+      assert.deepEqual([await found(drawn), await found(value)], [drawn, 'TIMEOUT'], as);
+    }
+  });
   await t.test('a box joins no text beside it, nor parts one', async () => {
     await open('<label>Name <input value="Acme"></label><p>Pay <input value="5" size="2"> EUR</p>');
     assert.deepEqual([await look({ text: 'Name Acme' }), (await look({ text: 'Acme' })).inBox], ['TIMEOUT', true]);
