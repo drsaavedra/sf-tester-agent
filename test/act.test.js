@@ -2501,6 +2501,16 @@ test('press Tab to a control that has the focus already reaches it only when the
   await open('<button id="only">Save</button>');
   await focus('#only');
   assert.ok((await to({ name: 'Save' })).presses > 1, 'the one control of a page: the focus left it and came back');
+  // A dialog that keeps the focus on its one control: by guards round it, and by its key handler.
+  const guard = '<i tabindex="0" onfocus="document.querySelector(\'#close\').focus()"></i>';
+  await open(`${guard}<button id="close">Close</button>${guard}<button id="other">Other</button>`);
+  await focus('#close');
+  assert.deepEqual([(await to({ name: 'Close' })).presses, await page.evaluate(() => document.activeElement.id)], [1, 'close'], 'it left, and was sent back');
+  await focus('#close');
+  assert.match((await missed({ name: 'Other' })).message, /the focus stays on button "Close"$/, 'which is no reach of another control');
+  await open('<button id="close" onkeydown="event.preventDefault(); this.blur(); this.focus()">Close</button>');
+  await focus('#close');
+  assert.match((await missed({ name: 'Close' })).message, /the focus stays on button "Close", which had it already: a dialog that keeps/);
   await open('<button id="a">First</button><button>Second</button><p>Words</p>');
   await focus('#a');
   assert.match((await missed({ selector: 'p' })).message, /the focus came round to button "First"/, 'a lap ends where it started');

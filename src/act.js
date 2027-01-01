@@ -731,7 +731,10 @@ async function tabTo(page, scope, { key, to: { selector, nth, ...by }, shows, ti
   let [last, stays, presses] = [-1, 0, 0]; // last: the stop that has the focus, by the press that made it
   await armToasts(page);
   let here = await focused(top);
-  if (await stopOf(here) !== null) await visit(here, last); // only a focus that moves is a reach
+  if (await stopOf(here) !== null) { // only a focus that moves is a reach, and one that a trap sends back at once has moved
+    await visit(here, last);
+    await here.at.evaluate((e, w) => e.addEventListener('blur', (b) => { if (b.relatedTarget) e.__sfUiLeft = w; }), walk);
+  }
   const fail = async (why) => {
     const read = (el) => semantics.read([el]).then(([c]) => c, () => null);
     const names = [];
@@ -753,11 +756,12 @@ async function tabTo(page, scope, { key, to: { selector, nth, ...by }, shows, ti
     // Drawn anew on the way, it is another element: found again.
     if (!await control.evaluate((e) => e.isConnected).catch(() => false)) control = await find();
     const mine = (await control.asElement().ownerFrame()) === here.frame;
-    if (n !== null && n !== last && mine && await control.evaluate(composed((el, [at, whole]) => el === at || (!whole && chain(at).includes(el))), [here.at, by.text != null])) break; // a text's own holder, not what else it holds
+    const on = mine && await control.evaluate(composed((el, [at, whole]) => el === at || (!whole && chain(at).includes(el))), [here.at, by.text != null]); // a text's own holder, not what else it holds
+    if (on && n !== null && (n !== last || (n === -1 && await here.at.evaluate((e, w) => e.__sfUiLeft === w, walk)))) break;
     if (n === null || n === last) {
       if (n === null) last = null; // it left that stop, so the same one again is a move
       stays += 1;
-      if (stays >= STUCK_TABS) await fail((at) => (n === null ? `nothing took the focus in the last ${STUCK_TABS}` : `the focus stays on ${at}`));
+      if (stays >= STUCK_TABS) await fail((at) => (n === null ? `nothing took the focus in the last ${STUCK_TABS}` : `the focus stays on ${at}${on && n === -1 ? ', which had it already: a dialog that keeps the focus on its one control does that too' : ''}`));
     } else {
       stays = 0;
       stops.push(here.at);

@@ -1674,7 +1674,8 @@ Some codes have cases that their message in the table does not show:
   - When a text is not in view, or is below a fixed bar, the tool scrolls the page to read it, and then scrolls the page back. Thus the scroll handlers of the page run:
     a menu that closes on scroll can close, and a list can load more rows.
 - `sf_press` with `to` is a check that Tab reaches a control. `key` is `Tab` or `Shift+Tab`. The tool starts where the focus is, and presses the key one time or more until the control
-  has the focus. A control that has the focus at the start counts only when Tab moves the focus away and then back to it. The answer has `presses` and `control`. Then press `Enter` or `Space` without `to`, and check what that did.
+  has the focus. A control that has the focus at the start counts only when Tab moves the focus away and then back to it. A dialog can keep the focus on its one control with no move.
+  The tool cannot tell that from a key that does nothing: it gives `NOT_REACHED`, and the message says that the control had the focus already. The answer has `presses` and `control`. Then press `Enter` or `Space` without `to`, and check what that did.
   - `to` has no component key (`lwcApiName`, `lwcNth`, `flexiPageApiName`) and no `recordId`, because the tool opens a page to find a component, and that moves the focus. Open the page first.
     If the name is there more than one time, give `nth`, `row` or a `selector`.
   - A `text` in `to` is for the control that holds it, as in `sf_measure` with `control`. That control must have the focus, not a different control in it.
