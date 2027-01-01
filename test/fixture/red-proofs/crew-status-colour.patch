@@ -1,0 +1,13 @@
+diff --git a/test/fixture/force-app/main/default/lwc/sfUiCrew/sfUiCrew.css b/test/fixture/force-app/main/default/lwc/sfUiCrew/sfUiCrew.css
+index 90407ec..9170a04 100644
+--- a/test/fixture/force-app/main/default/lwc/sfUiCrew/sfUiCrew.css
++++ b/test/fixture/force-app/main/default/lwc/sfUiCrew/sfUiCrew.css
+@@ -25,7 +25,7 @@
+ .crew-status {
+     padding: 0.125rem 0.5rem;
+     border-radius: 4px;
+-    background: #fff3d6;
++    background: #e3f3ff;
+     color: #5c3b00;
+     font-size: 12px;
+ }

@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crew for flight 418: prototype</title>
+<style>
+  /* Around the screen: for the reader of this file, not part of the design. */
+  body { font-family: system-ui, sans-serif; }
+  .about { max-width: 70ch; }
+
+  /* Where things stand. Buttons, boxes, checkboxes and the table are SLDS controls: their colours and sizes come from
+     SLDS in the component, so none is set here. */
+  .crew-title { display: inline; }
+  .crew-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+  .crew-message { text-align: center; }
+  .crew-table { width: 100%; table-layout: fixed; text-align: left; }
+  .crew-cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* The status is the component's own look: match these values exactly. */
+  .crew-status { background: #fff3d6; color: #5c3b00; font-size: 12px; border-radius: 4px; }
+</style>
+</head>
+<body>
+
+<!-- Note for the developer -->
+<div class="about">
+  <h1>Crew list, for build</h1>
+  <p>Build the screen under this note. "Add crew" is the brand button of the toolbar. The member list keeps one
+  height and scrolls inside it. A person who may not change the crew sees "Ask the crew lead to change this list."
+  in place of the second line, and no "Clear", "Add crew" or "Load sample crew".</p>
+</div>
+
+<main id="screen">
+  <!-- Title and status -->
+  <header>
+    <h2 class="crew-title">Crew for flight 418</h2>
+    <span class="crew-status" id="status">Draft</span>
+  </header>
+
+  <!-- Toolbar -->
+  <div class="crew-toolbar">
+    <div><label for="find">Find crew</label> <input id="find" type="text" autocomplete="off"></div>
+    <div>
+      <button type="button" id="export">Export</button>
+      <button type="button" id="clear">Clear</button>
+      <button type="button" id="add">Add crew</button>
+    </div>
+  </div>
+
+  <!-- Show inactive and Notify by email -->
+  <div>
+    <label><input type="checkbox" id="inactive"> Show inactive</label>
+    <label><input type="checkbox" role="switch" id="email"> Notify by email</label>
+  </div>
+
+  <!-- New crew member form -->
+  <div id="form" role="group" aria-label="New crew member" hidden>
+    <label for="name">Name</label> <input id="name" type="text" required>
+    <label for="role">Role</label> <input id="role" type="text">
+    <p id="error" role="alert" hidden></p>
+    <div>
+      <button type="button" id="cancel">Cancel</button>
+      <button type="button" id="save">Save</button>
+    </div>
+  </div>
+
+  <!-- Member list -->
+  <div id="empty" class="crew-message">
+    <p>No crew yet</p>
+    <p>Add a person or load the sample crew.</p>
+  </div>
+  <p id="loading" class="crew-message" hidden>Loading crew</p>
+  <p id="nobody" class="crew-message" hidden>No crew match that name</p>
+  <table id="table" class="crew-table" hidden>
+    <thead><tr><th scope="col">Name</th><th scope="col">Role</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+
+  <!-- Count, Load sample crew and Send plan -->
+  <div class="crew-toolbar">
+    <p id="count"></p>
+    <div>
+      <button type="button" id="load">Load sample crew</button>
+      <button type="button" id="send" disabled>Send plan</button>
+    </div>
+  </div>
+
+  <!-- Status line -->
+  <p id="said" role="status"></p>
+</main>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const FIRST = ['Ada', 'Ben', 'Chloe', 'Dev', 'Elena', 'Femi', 'Grace', 'Hugo', 'Iris', 'Jonas', 'Kira', 'Liam'];
+  const LAST = ['Park', 'Mori', 'Silva', 'Novak', 'Haddad'];
+  const ROLES = ['Captain', 'First officer', 'Purser', 'Flight attendant'];
+  const SAMPLE = LAST.flatMap((last, l) => FIRST.map((first, f) => ({ name: `${first} ${last}`, role: ROLES[(l + f) % ROLES.length] })));
+  const fold = (text) => text.trim().toLowerCase();
+  let members = [];
+  let timer;
+
+  function draw(loading = false) {
+    const shown = members.filter((m) => fold(m.name).includes(fold($('find').value)));
+    $('rows').replaceChildren(...shown.map((m) => {
+      const row = document.createElement('tr');
+      for (const text of [m.name, m.role]) {
+        const cell = row.insertCell();
+        cell.className = 'crew-cut';
+        cell.title = cell.textContent = text;
+      }
+      return row;
+    }));
+    $('status').textContent = members.length ? 'Ready to send' : 'Draft';
+    $('count').textContent = members.length ? `${shown.length} crew` : '';
+    $('send').disabled = !members.length;
+    $('loading').hidden = !loading;
+    $('empty').hidden = loading || members.length > 0;
+    $('nobody').hidden = loading || !members.length || shown.length > 0;
+    $('table').hidden = loading || !shown.length;
+  }
+  const say = (text) => { $('said').textContent = text; };
+  const fail = (text) => { $('error').textContent = text; $('error').hidden = !text; };
+  const close = () => { $('form').hidden = true; $('name').value = $('role').value = ''; fail(''); $('add').focus(); };
+
+  $('find').oninput = () => draw(!$('loading').hidden);
+  $('export').onclick = () => say(members.length ? 'Crew exported' : 'Nothing to export');
+  $('clear').onclick = () => { clearTimeout(timer); members = []; $('find').value = ''; draw(); say('List cleared'); };
+  $('inactive').onchange = (e) => say(e.target.checked ? 'Inactive shown' : 'Inactive hidden');
+  $('email').onchange = (e) => say(e.target.checked ? 'Email on' : 'Email off');
+  $('load').onclick = () => {
+    clearTimeout(timer);
+    draw(true);
+    say('');
+    timer = setTimeout(() => { members = SAMPLE; draw(); say('Sample crew loaded'); }, 1500);
+  };
+  $('send').onclick = () => say('Plan sent');
+  $('add').onclick = () => { $('form').hidden = false; $('name').focus(); };
+  $('cancel').onclick = close;
+  $('name').oninput = () => fail('');
+  $('save').onclick = () => {
+    const name = $('name').value.trim();
+    const problem = !name ? 'Complete this field.' : members.some((m) => fold(m.name) === fold(name)) ? 'That person is already on the crew.' : '';
+    fail(problem);
+    if (problem) { $('name').focus(); return; }
+    members = [...members, { name, role: $('role').value.trim() }];
+    draw();
+    say('Member added');
+    close();
+  };
+</script>
+</body>
+</html>
