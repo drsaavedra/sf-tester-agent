@@ -474,9 +474,8 @@ function moved(pairs, asked, told, unread) {
   return out;
 }
 
-// Holds what read returned (elements, the objects themselves) to what scope (a locator) draws: presence, label, state, position, style. ignore: [{ ids, reason }],
-// what is not the design. only: the ids to hold now. Returns { passed, ignored, told, unread }: told is a difference that is no failure, unread what could
-// not be compared, each by id. Throws PROTOTYPE_MISMATCH with these and failed: [{ id, <what>: { expected, page } }].
+// Holds what read returned (elements) to what scope (a locator) draws. ignore: [{ ids, reason }], what is not the design. only: the ids to hold now. Returns
+// { passed, ignored, told, unread }, or throws PROTOTYPE_MISMATCH with these and failed: [{ id, <what>: { expected, page } }]. told is no failure.
 async function compare(scope, elements, { ignore = [], only } = {}) {
   const ids = new Set(elements.map((e) => e.id));
   const ignored = new Map(ignore.flatMap((x) => x.ids.map((id) => [id, x.reason])));
