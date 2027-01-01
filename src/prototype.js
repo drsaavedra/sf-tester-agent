@@ -92,11 +92,19 @@ async function inside(browser, file, viewport, deadline, run, again = true) {
   return inside(browser, file, viewport, deadline, run, false);
 }
 
-// Until nothing in the page has changed for a moment: each animation that ends is at its end. One that does not end is left, and so is one that
-// waits for its start on an element that shows now: a message that fades out later is still there, and one that fades in later is in.
+// Until nothing in the page has changed for a moment: each animation that ends is at its end. One that does not end is left, and so is one that waits for its
+// start, unless its end is what shows a hidden element: a message that fades out later is still there, and one that fades in later is in.
 const settle = (page) => page.evaluate(([quiet, limit]) => new Promise((ok) => {
-  const waits = ({ localTime, delay, fill }, el) => localTime < delay && !/^(backwards|both)$/.test(fill) && el?.checkVisibility({ opacityProperty: true, visibilityProperty: true });
-  const rest = () => { for (const a of document.getAnimations()) { const time = a.effect?.getComputedTiming(); if (time && time.endTime !== Infinity && !waits(time, a.effect.target)) a.finish(); } };
+  const shows = (el) => el?.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+  const rest = () => {
+    for (const a of document.getAnimations()) {
+      const [time, el, was] = [a.effect?.getComputedTiming(), a.effect?.target, a.currentTime];
+      const waits = time && time.localTime < time.delay && !/^(backwards|both)$/.test(time.fill);
+      if (!time || time.endTime === Infinity || (waits && shows(el))) continue;
+      a.finish();
+      if (waits && !shows(el)) a.currentTime = was; // the page can still show it
+    }
+  };
   let timer;
   const end = Date.now() + limit;
   const again = () => { clearTimeout(timer); timer = setTimeout(() => { rest(); watch.disconnect(); ok(); }, Math.min(quiet, Math.max(0, end - Date.now()))); };

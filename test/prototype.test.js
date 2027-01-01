@@ -377,6 +377,13 @@ test('a file as it stands after a press, its animations at their end, no org', {
   const late = `<style>@keyframes in { to { opacity: 1; visibility: visible } } @keyframes out { to { opacity: 0 } } .in { opacity: 0; animation: in .2s 9s forwards } .out { animation: out .2s 9s forwards }</style>
     <p class="in">Card</p><p class="in" style="opacity:1;visibility:hidden">Hint</p><div class="in"><p class="out">Saved</p></div><p style="opacity:0">Never</p><p>Crew</p>`;
   assert.deepEqual(ids(await read(late)), ['text:Card', 'text:Hint', 'text:Saved', 'text:Crew'], 'hidden until its late start is in, also round one that fades out later');
+  // One that fades out later and is hidden when the page is first looked at: a script shows it a moment after, or a press does.
+  const out = '<style>@keyframes out { to { opacity: 0 } } .t { opacity: 0; animation: out .3s 9s forwards } .show { opacity: 1 } #p { visibility: hidden } #p .t { opacity: 1 }</style><p>Crew</p>';
+  assert.deepEqual(ids(await read(`${out}<p class="t">Saved</p><script>setTimeout(() => document.querySelector('.t').classList.add('show'), 50);</script>`)), ['text:Crew', 'text:Saved']);
+  assert.deepEqual(ids(await read(`${out}<button onclick="p.style.visibility = 'visible'">Open</button><div id="p"><p class="t">Saved</p></div>`, { press: ['Open'] })), ['text:Crew', 'button:Open', 'text:Saved']);
+  assert.deepEqual(ids(await read(`${out}<p class="t">Saved</p>`)), ['text:Crew'], 'control: one that nothing shows');
+  const turns = '<style>@keyframes blue { to { color: blue } } p { color: red; animation: blue .3s 9s forwards }</style><p>Crew</p>';
+  assert.deepEqual([(await read(turns)).elements[0].style.color, (await read(turns.replace(' 9s', ''))).elements[0].style.color], ['rgb(255, 0, 0)', 'rgb(0, 0, 255)'], 'one that shows and turns blue later is as it is now');
 });
 
 test('the look that the file\'s own CSS sets on the element itself, no org', { timeout: 90_000 }, async (t) => {
