@@ -48,10 +48,11 @@ defect is not in the SUT. The table gives the results of the tester agent and of
 
 | Result | Given by | When | ISTQB status | Fails the run |
 |---|---|---|---|---|
-| `PASS` | Both | The requirement holds as the user. | Passed | No |
-| `FAIL` | Both | The requirement does not hold. A missing permission, field or component placement is a FAIL, because the repo must ship it. | Failed | Yes |
+| `PASS` | Both | The requirement holds as the user. The extra run in [Which user](#which-user) is a PASS when missing access blocks the user, and also when nothing does. | Passed | No |
+| `FAIL` | Both | The requirement does not hold. A missing permission, field or component placement is a FAIL, because the repo must ship it. The one exception is missing access in the extra run. That run is a FAIL on a wrong value or an error with a different cause. It is also a FAIL when nothing blocks the user and the requirement says that only its users may do the action. | Failed | Yes |
 | `BLOCKED` | Tester agent | The brief does not give an entry criterion, for example the app or the users. The tester asks a question and does not start. | Entry criteria not met (CTFL 5.1.3) | Not a run |
-| `SETUP NEEDED` | Tester agent | `sf_preflight` finds a user who is not ready, for example a missing permission. There is no question: the developer does the setup and runs the tester again. | Entry criteria not met (CTFL 5.1.3) | Not a run |
+| `SETUP NEEDED` | Tester agent | `sf_preflight` finds that a user of a requirement is not ready, for example a missing permission. There is no question: the developer does the setup and runs the tester again. | Entry criteria not met (CTFL 5.1.3) | Not a run |
+| Not tested | Tester agent | The tester can log in as no user for the extra run. The report gives the setup line. | Not run | No |
 | `STALE` | Both | A saved route fails on a page that changed since it was saved. | Failed | Yes |
 | `ERROR` | `replay` | The test setup fails before the route starts, for example no user has the persona (`NO_PERSONA_USER`) or the check of sf-tester throws. | TAS failure | Yes |
 | `SKIP` | `replay` | The route is not for this org, for example a persona route on production. | Not run | No |
@@ -85,6 +86,25 @@ tester agent the requirements word for word. Do not give it the tests, design no
 A test runs as each user that the change is for. sf-tester reads the access of each user before a page opens. CTAL-TTA
 4.3 puts the rights and the access of users in security testing. sf-tester applies it to every test, because on
 Salesforce the same page is different for each profile and permission set.
+
+Some requirements are checked in the browser and let only some of the users in the brief see or do something. The
+tester also runs such a requirement as one of the other users. It selects the user with the least access to the
+objects, fields and app of the requirement, but never the alias owner or an admin. Equal access does not stop this run,
+because the run can then show that a change gives access to too many users. The report tells what blocks that user, or
+that nothing does.
+
+Missing access is not a FAIL here, because the requirement does not promise access to that user. One of these must show
+the block:
+
+- The app is not open to the user.
+- The error text or the access of the user shows that the access is missing.
+- The page does not show a control, tab or component that it showed to a user of the requirement in the same run.
+
+When nothing blocks the user, the run is a PASS. It is a FAIL if the requirement says that only its users may do the
+action. A wrong value, or an error with a different cause, stays a FAIL.
+
+Each extra run is one more scenario, frequently with one more login. On a production org, the tester does not do this
+extra run.
 
 ### Test data
 

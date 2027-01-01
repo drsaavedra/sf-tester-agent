@@ -238,9 +238,35 @@ No Chrome? Set `SF_TESTER_BROWSER=chromium` and run `npx playwright-core install
 Ask Claude Code to spawn an sf-tester with the org alias, the Lightning app, the users to test as, and the
 requirements. Name the app because record pages, layouts and which components show can differ by app, and name the users
 because an admin never hits a missing permission; without either the tester stops and asks for it, listing for a
-missing app the ones each user can open. It asks nothing else: a missing permission, a wrong named credential or a component not on the page comes
-back as a FAIL with its cause, for you to fix and run it again. Past the stated requirements it tries to break the change
-with checks it picks from the org's own rules. A requirement that names no user runs as every user the brief names.
+missing app the ones each user a requirement covers can open. It asks nothing else: a missing permission, a wrong named credential or a component not on the page comes
+back as a FAIL with its cause, for you to fix and run it again (the one exception is the extra scenario below). Past the stated requirements it tries to break the change
+with checks it picks from the org's own rules.
+
+Which users a requirement runs as:
+
+- A requirement that names no user runs as every user the brief names, and a requirement that names users runs as those. A
+  user who is blocked is a FAIL, unless the brief says to expect the block.
+- A requirement checked in the browser that lets the users it names see or do something gets one extra scenario when the
+  brief also names another user. It runs as the one of those others with the least access to the objects, fields and app
+  it touches, also when that is as much as the named users have, but never as the alias owner or an admin. Its title
+  starts with `Extra:`.
+- The result of an extra scenario is one of these:
+  - PASS when something blocks that user, and the report says what. The app is not open to the user, an error or the
+    user's access shows that access is missing, or the page does not show a control, tab or component that it showed to
+    a user of the requirement in the same run.
+  - PASS when nothing blocks that user, on a line of its own in the report. It is a FAIL when the requirement says that
+    only its users may do it.
+  - FAIL on a wrong value, or on an error or a page that fails for another cause.
+  - Not tested, with the setup line, when the tester can log in as none of those other users.
+- Nothing about a user no requirement covers ends the run. The report lists what that user lacks, with the setup line,
+  also when no extra scenario runs as that user. When the brief names no app, the tester looks for the one app that all
+  the other users can open.
+- A requirement about the user's own API call has no page and gets no extra scenario. Its row gives the access of each
+  user it leaves out.
+- Each extra scenario costs one more scenario, often with one more login. The extra scenarios run last, so a spent
+  `budget` cuts them first. A step that writes uses a record that the run made, and the row names its owner when sharing
+  is the block. When the brief says not to create records, such a scenario is left out, and the report says so. A user
+  the brief does not name is never added, and a production run has no extra scenario.
 
 The report is what you read. Every step the tester took, each tool call with its input and its result, stays in the
 tester's Claude Code transcript (`<session>/subagents/agent-*.jsonl` under the project's folder in `~/.claude/projects/`,
