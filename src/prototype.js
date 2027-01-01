@@ -45,6 +45,8 @@ function drawerOf(browser, timeout) {
 async function inside(browser, file, viewport, timeout, run) {
   const body = fs.readFileSync(file);
   const drawer = await drawerOf(browser, timeout);
+  // A browser puts the charset of this header above the file's own, so it is given only for a file that names none where a browser looks for it.
+  const contentType = /<meta\s[^>]*charset\s*=/i.test(body.subarray(0, 1024).toString('latin1')) ? 'text/html' : 'text/html; charset=utf-8';
   // The routes miss a WebSocket and a preconnect, which the dead proxy takes, and both miss WebRTC: NO_UDP, and no constructor for a browser that ignores it.
   const context = await newContext(drawer, { viewport, proxy: { server: 'http://127.0.0.1:1' } });
   try {
@@ -52,7 +54,7 @@ async function inside(browser, file, viewport, timeout, run) {
     const blocked = new Set();
     await context.route(() => true, (route) => {
       const request = route.request();
-      if (request.url() === HOME) return route.fulfill({ body, contentType: 'text/html; charset=utf-8' });
+      if (request.url() === HOME) return route.fulfill({ body, contentType });
       blocked.add(request.url().replace(HOME, '').slice(0, 200));
       return request.isNavigationRequest() ? route.fulfill({ status: 204 }) : route.abort(); // 204: the page stays as it is
     });

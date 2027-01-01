@@ -136,6 +136,12 @@ test('a state behind a press, no org', { timeout: 90_000 }, async (t) => {
   });
 });
 
+test('a file is read in the charset it names, else as UTF-8, no org', { timeout: 30_000 }, async (t) => {
+  const { read } = await reader(t);
+  const label = async (meta, as) => (await read(Buffer.from(`${meta}<button>Équipage</button>`, as))).elements[0].label;
+  assert.deepEqual([await label('<meta charset="windows-1252">', 'latin1'), await label('<meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">', 'latin1'), await label('<meta charset="utf-8">', 'utf8'), await label('', 'utf8'), await label('<meta name="description" content="No charset here">', 'utf8')], Array(5).fill('Équipage'));
+});
+
 test('a file as it stands after a press, its animations at their end, no org', { timeout: 30_000 }, async (t) => {
   const { read } = await reader(t);
   const html = `<style>@keyframes out { to { opacity: 0 } } @keyframes in { from { opacity: 0 } }</style>
