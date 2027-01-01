@@ -4,11 +4,13 @@
 // and that list held to a page (compare). The file is someone else's page, so it is drawn with no way out: no cookies, no network, no local file.
 const fs = require('node:fs');
 const path = require('node:path');
+const { createHash } = require('node:crypto');
 const { SfUiError } = require('./errors');
 const { composed } = require('./composed');
 const { held, read: controlsOf } = require('./semantics');
 const { newContext, resolve } = require('./act');
 const { RELATIONS, RELATION_PX } = require('./checks');
+const { READ_CHARS, size } = require('./fit');
 const { VIEWPORT, byDeadline } = require('./session');
 
 const HOME = 'https://prototype.invalid/'; // a web address, since Chrome lets no web page load a file: URL
@@ -69,7 +71,8 @@ const collect = composed((root) => {
 
 // The elements, from what collect found and the kind of each maybe (control, heading or null): { kind, i, label, box, el }, where i is its place in maybe
 // and el the element whose look counts: none for a control drawn by another element. pictures: what is drawn and is none of them.
-const list = composed((found, kinds) => {
+// selectors, given for a prototype: each element then has within, those that hold it, and row, the row of a list it is in, if any.
+const list = composed((found, { kinds, selectors }) => {
   const order = new Map(found.all.map((n, k) => [n, k]));
   const clips = (css) => [css.overflowX, css.overflowY].some((o) => /hidden|clip/.test(o));
   // What a user can see of a box: null when its ancestors cut it off. A box that scrolls cuts nothing, since a user scrolls it.
@@ -145,6 +148,16 @@ const list = composed((found, kinds) => {
     const more = nodes.some(([t]) => !its.includes(t) && /\S/.test(t.data ?? t.value) && chain(t).includes(el)) || [...own.keys()].some((n) => chain(n).includes(el));
     out.push({ kind: 'text', label, box: { x, y, right, bottom, width: right - x, height: bottom - y }, el, more, ports: ports(its[0]), labels: chain(its[0]).map((a) => labels.get(a)).find((i) => i !== undefined), at: order.get(its[0]) });
   }
+  const pathOf = (n) => {
+    if (n.id && document.querySelectorAll(`#${CSS.escape(n.id)}`).length === 1) return `#${CSS.escape(n.id)}`;
+    return n.parentElement ? `${pathOf(n.parentElement)} > ${n.localName}:nth-child(${[...n.parentElement.children].indexOf(n) + 1})` : n.localName;
+  };
+  for (const e of selectors ? out : []) {
+    const above = chain(found.all[e.at]).filter((a) => a.nodeType === 1);
+    e.within = selectors.filter((s) => above.some((a) => a.matches(s)));
+    const row = above.findLast((a) => order.has(a) && order.has(a.parentElement) && a.matches('tr, li, [role=row], [role=listitem], [role=treeitem]'));
+    if (row) e.row = { at: order.get(row), list: order.get(row.parentElement), ...(row.getRootNode() === document && { selector: pathOf(row.parentElement) }) };
+  }
   const pictures = {};
   for (const n of found.all) {
     if (n.nodeType !== 1 || !n.matches('img, svg, canvas, video, iframe, object, embed') || holder(n) || !boxOf(n)) continue;
@@ -215,7 +228,7 @@ const look = (el, { rules, more }) => {
   return out;
 };
 
-const PLACE = Symbol('place'); // where an element stands, hidden from every answer: { box, ports, unit, of }
+const PLACE = Symbol('place'); // where an element stands, hidden from every answer: { box, ports, unit, of }, and within and row of list
 
 // The boxes of two places, each cut to what scrolls it and not the other: a row far down a list stands in the list. One scrolled out has no height.
 // part: box, or unit: a control and its label as one box.
@@ -248,14 +261,14 @@ function neighbours(e, all) {
 }
 
 // What root (a handle) draws: elements, each { id, kind, role, label, state } with its PLACE, and for each the element whose look counts (els, null for
-// none) and whether that one holds more than the element (more). behind: what to do when root is under an open dialog.
-async function elementsOf(root, behind) {
+// none) and whether that one holds more than the element (more). behind: what to do when root is under an open dialog. selectors: as list takes them.
+async function elementsOf(root, behind, selectors) {
   const found = await root.evaluateHandle(collect);
   if (await found.evaluate((f) => f.behind)) throw new SfUiError('NOT_FOUND', behind);
   const array = async (handle) => [...(await handle.getProperties()).values()].map((h) => h.asElement());
   const controls = await controlsOf(await array(await found.getProperty('maybe')));
   const kinds = controls.map(({ role }) => (CONTROLS.includes(role) ? 'control' : role === 'heading' ? 'heading' : null));
-  const listed = await found.evaluateHandle(list, kinds);
+  const listed = await found.evaluateHandle(list, { kinds, selectors });
   const { raw, pictures } = await listed.evaluate((l) => ({ pictures: l.pictures, raw: l.elements.map(({ el, at, ...e }) => e) }));
   const els = await array(await listed.evaluateHandle((l) => l.elements.map((e) => e.el)));
   const ids = new Set();
@@ -269,14 +282,14 @@ async function elementsOf(root, behind) {
     const of = e.labels ?? e.i; // one number for a control and its label
     const parts = raw.filter((o) => o === e || (of !== undefined && (o.labels ?? o.i) === of)).map((o) => o.box);
     const [x, y, right, bottom] = [Math.min(...parts.map((b) => b.x)), Math.min(...parts.map((b) => b.y)), Math.max(...parts.map((b) => b.right)), Math.max(...parts.map((b) => b.bottom))];
-    return Object.defineProperty({ id, kind: e.kind, ...(e.kind === 'control' && { role }), label, ...(e.kind === 'control' && { state }) }, PLACE, { value: { box: e.box, ports: e.ports, unit: { x, y, right, bottom, width: right - x, height: bottom - y }, of } });
+    return Object.defineProperty({ id, kind: e.kind, ...(e.kind === 'control' && { role }), label, ...(e.kind === 'control' && { state }) }, PLACE, { value: { box: e.box, ports: e.ports, unit: { x, y, right, bottom, width: right - x, height: bottom - y }, of, within: e.within, row: e.row } });
   });
   return { elements, els, more: raw.map((e) => !!e.more), pictures };
 }
 
 // The elements of a prototype under root, each with its neighbours (rightOf, below: their ids) and its style.
-async function drawnBy(root) {
-  const { elements, els, more, pictures } = await elementsOf(root, 'root is behind a dialog that is open: leave root out to read the dialog');
+async function drawnBy(root, selectors) {
+  const { elements, els, more, pictures } = await elementsOf(root, 'root is behind a dialog that is open: leave root out to read the dialog', selectors);
   const rules = await rulesOf(els.filter(Boolean));
   for (const [k, e] of elements.entries()) {
     const style = els[k] ? await els[k].evaluate(look, { rules: rules.shift(), more: more[k] }) : {};
@@ -286,11 +299,15 @@ async function drawnBy(root) {
   return { elements, pictures };
 }
 
-// Draws the file and reads it: { elements, blocked, pictures }. root: the part that is the screen. press: names of buttons to press first, in their order.
-// text: one that must show before the read, for a state that comes some time after a press.
-async function read(browser, { path: file, root = 'body', press = [], text, viewport = VIEWPORT, timeout = READ_MS }) {
+function checkFile(file) {
   const at = path.isAbsolute(file ?? '') && /\.html?$/i.test(file) && fs.statSync(file, { throwIfNoEntry: false });
   if (!at || !at.isFile()) throw new SfUiError('BAD_ARGS', `path must be the absolute path of an .html file that exists, not ${file}`, { path: file });
+}
+
+// Draws the file and reads it: { elements, blocked, pictures }. root: the part that is the screen. press: names of buttons to press first, in their order.
+// text: one that must show before the read, for a state that comes some time after a press. selectors: ones that an ignore of hold names elements by.
+async function read(browser, { path: file, root = 'body', press = [], text, selectors = [], viewport = VIEWPORT, timeout = READ_MS }) {
+  checkFile(file);
   const wait = { timeout: Math.min(PRESS_MS, timeout / 4) };
   const late = (e) => { throw e.name === 'TimeoutError' ? new SfUiError('TIMEOUT', `the prototype was not read: ${e.message.split('\n')[0]}`, { path: file }) : e; };
   return inside(browser, file, viewport, (page, blocked) => byDeadline((async () => {
@@ -302,10 +319,12 @@ async function read(browser, { path: file, root = 'body', press = [], text, view
     }
     if (text) { await page.getByText(text).locator('visible=true').first().waitFor(wait); await settle(page); }
     await page.mouse.move(-10, -10); // off the page, so the button pressed last is not read as hovered
+    const bad = await page.evaluate((all) => all.find((s) => { try { document.body.matches(s); return false; } catch { return true; } }), selectors);
+    if (bad !== undefined) throw new SfUiError('BAD_ARGS', `${bad} is no CSS selector`, { selector: bad });
     const scope = page.locator(`css=${root}`);
     const count = await scope.count();
     if (count !== 1) throw new SfUiError(count ? 'AMBIGUOUS' : 'NOT_FOUND', `${count} elements of the prototype match root ${root}: give a selector that matches one`, { root, count });
-    const { elements, pictures } = await drawnBy(await scope.elementHandle());
+    const { elements, pictures } = await drawnBy(await scope.elementHandle(), selectors);
     const asked = blocked.size ? { blocked: [...blocked] } : {};
     if (!elements.length) throw new SfUiError('NOT_FOUND', `the prototype draws no control, heading or text in ${root}${blocked.size ? `; it asked for ${blocked.size} files that it does not hold (blocked), and it gets none: save it as one file` : ''}`, { root, ...asked });
     return { elements, ...asked, ...(Object.keys(pictures).length && { pictures }) };
@@ -485,4 +504,105 @@ async function compare(scope, elements, { ignore = [], only } = {}) {
   throw new SfUiError('PROTOTYPE_MISMATCH', `${failed.length} of ${asked.size} elements differ from the prototype: ${said.join(', ')}${failed.length > 5 ? ` and ${failed.length - 5} more` : ''}`, { failed, ...answer });
 }
 
-module.exports = { read, compare };
+// sf_prototype over read and compare. run: the prototypes of one test run, a Map of each file in one state at one page size to
+// { of, hash, selectors, elements, blocked, pictures, compared, ignored }, the last two as the keys of elements.
+const keyOf = (e) => JSON.stringify(e); // all that is drawn of it, so one that another state draws in another way is another to check
+const ROWS = 8; // a longer list is data, and its first row stands for it
+const [IDS, FAILS, NOTES] = [200, 20, 10]; // the most of each that an answer lists
+
+// The rules of a call, which a route meets before its first step.
+function check({ action, path: file, root, press, text, ignore, only, ...at }) {
+  if (!file?.includes('{{')) checkFile(file);
+  const late = Object.entries({ ignore, only, ...at }).filter(([, v]) => v !== undefined).map(([k]) => k);
+  if (action === 'read' && late.length) throw new SfUiError('BAD_ARGS', `${late.join(', ')} goes with compare: read draws the prototype only`, { given: late });
+  const none = (ignore ?? []).find((x) => (!x.ids?.length && !x.selector) || !/\S/.test(x.reason));
+  if (none) throw new SfUiError('BAD_ARGS', 'give each ignore ids or a selector, and the reason why it is not the design', { ignore: none });
+}
+
+// The prototype of a call, from the run while its file is the same, else read now.
+async function drawn(run, browser, { path: file, root, press, text, viewport, selectors = [] }) {
+  checkFile(file);
+  const of = { path: file, ...(root && { root }), ...(press?.length && { press }), ...(text && { text }), viewport: `${viewport.width}x${viewport.height}` };
+  const key = JSON.stringify(of);
+  const hash = createHash('sha1').update(fs.readFileSync(file)).digest('hex');
+  const was = run.get(key)?.hash === hash ? run.get(key) : undefined;
+  if (was && selectors.every((s) => was.selectors.includes(s))) return was;
+  const all = [...new Set([...(was?.selectors ?? []), ...selectors])];
+  const now = { of, hash, selectors: all, compared: was?.compared ?? new Set(), ignored: was?.ignored ?? new Set(), ...await read(browser, { path: file, root, press, text, viewport, selectors: all }) };
+  // A look that no compare used gives way to one of the same state with a root of its own, or at the size the page has now.
+  const state = (o) => JSON.stringify([o.path, o.press, o.text]);
+  for (const [k, e] of run) if (k !== key && !e.compared.size && state(e.of) === state(of) && (!e.of.root || e.of.root === root)) run.delete(k);
+  run.set(key, now);
+  return now;
+}
+
+// The elements to print, and each long list of rows, of which only the first row is among them, as { selector, rows, elements }.
+function briefly(elements) {
+  const rowOf = (e) => e[PLACE].row ?? {};
+  const counted = [...Map.groupBy(elements.filter((e) => e[PLACE].row), (e) => rowOf(e).list).values()].map((all) => ({ all, rows: new Set(all.map((e) => rowOf(e).at)).size })).filter((x) => x.rows > ROWS);
+  const left = new Set(counted.flatMap(({ all }) => all.filter((e) => rowOf(e).at !== rowOf(all[0]).at)));
+  return { shown: elements.filter((e) => !left.has(e)), rows: counted.map(({ all, rows }) => ({ ...(rowOf(all[0]).selector && { selector: rowOf(all[0]).selector }), rows, elements: all.length })) };
+}
+const idsOf = (elements) => { const { shown, rows } = briefly(elements); return { ids: shown.slice(0, IDS).map((e) => e.id), ...(shown.length > IDS && { more: shown.length - IDS }), ...(rows.length && { rows }) }; };
+
+// What the prototype draws, short: the id holds the kind and the label, and a state that is off is left out.
+async function show(run, browser, args) {
+  const { elements, blocked, pictures, of } = await drawn(run, browser, args);
+  const { shown, rows } = briefly(elements);
+  const full = shown.map(({ id, label, kind, role, state, ...e }) => {
+    const on = Object.entries(state ?? {}).filter(([, v]) => v !== false);
+    return { id, ...(!id.includes(label) && { label }), ...(on.length && { state: Object.fromEntries(on) }), ...e };
+  });
+  const more = { ...(rows.length && { rows }), ...(pictures && { pictures }), ...(blocked && { blocked }) };
+  if (size(full) <= READ_CHARS) return { viewport: of.viewport, count: elements.length, elements: full, ...more };
+  return { viewport: of.viewport, count: elements.length, ...idsOf(elements), cut: 'ids only: too much to print whole, so give root one part of the screen for the rest', ...more };
+}
+
+// The first n of a list, or of an object's entries, under key, and how many more there are.
+const first = (key, all, n) => {
+  const list = Array.isArray(all) ? all : Object.entries(all ?? {});
+  if (!list.length) return {};
+  return { [key]: Array.isArray(all) ? list.slice(0, n) : Object.fromEntries(list.slice(0, n)), ...(list.length > n && { [`more${key[0].toUpperCase()}${key.slice(1)}`]: list.length - n }) };
+};
+
+// Holds scope to the prototype, as compare does, with a short answer, and keeps what was compared on the run.
+async function hold(run, browser, scope, { ignore = [], only, ...args }) {
+  const now = await drawn(run, browser, { ...args, selectors: ignore.flatMap((x) => x.selector ?? []) });
+  const ignored = ignore.map(({ ids = [], selector, reason }) => {
+    const held = selector ? now.elements.filter((e) => e[PLACE].within.includes(selector)).map((e) => e.id) : [];
+    if (selector && !held.length) throw new SfUiError('NOT_FOUND', `ignore: ${selector} holds no element that the prototype draws`, { selector });
+    return { ids: [...new Set([...ids, ...held])], reason };
+  });
+  const brief = ({ passed, failed = [], told, unread }) => ({
+    compared: passed.length + failed.length, passed: passed.length, ...first('failed', failed, FAILS), ...first('told', told, NOTES), ...first('unread', unread, NOTES),
+    ...(ignored.length && { ignored: ignored.map(({ ids, reason }) => ({ reason, count: ids.length, ...first('ids', ids, 5) })) }), ...(now.pictures && { pictures: now.pictures }),
+  });
+  const keep = ({ passed, failed = [] }) => {
+    const [asked, out] = [new Set([...passed, ...failed.map((x) => x.id)]), new Set(ignored.flatMap((x) => x.ids))];
+    for (const e of now.elements) if (asked.has(e.id)) now.compared.add(keyOf(e)); else if (out.has(e.id)) now.ignored.add(keyOf(e));
+  };
+  try {
+    const out = await compare(scope, now.elements, { ignore: ignored, only });
+    keep(out);
+    return brief(out);
+  } catch (e) {
+    if (e.code !== 'PROTOTYPE_MISMATCH') throw e;
+    keep(e.evidence);
+    e.evidence = brief(e.evidence);
+    throw e;
+  }
+}
+
+// What the run held to each prototype, with the elements no compare reached and no ignore named (noCheck). One that two states of a file draw
+// alike needs one check at a page size.
+function report(run) {
+  return [...run.values()].map(({ of, elements, pictures }) => {
+    const beside = [...run.values()].filter((e) => e.of.path === of.path && e.of.viewport === of.viewport);
+    const inAny = (set) => (e) => beside.some((b) => b[set].has(keyOf(e)));
+    const rest = elements.filter((e) => !inAny('compared')(e));
+    const left = rest.filter((e) => !inAny('ignored')(e));
+    return { ...of, elements: elements.length, compared: elements.length - rest.length, ignored: rest.length - left.length, ...(left.length && { noCheck: idsOf(left) }), ...(pictures && { pictures }) };
+  });
+}
+
+module.exports = { read, compare, check, show, hold, report };

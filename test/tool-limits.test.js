@@ -477,3 +477,15 @@ test('sf_start says which aliases start without the Login As policy', { timeout:
   assert.match(said, /loginAsEnabled, whether sf_login_as can work \(null: an alias not known to hold View All Data, such as a persona's own, could not read the policy, as loginAsUnread says: go on, sf_login_as reads it again\)/);
   assert.match(fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' '), /If a requirement needs another persona and `loginAsEnabled` is false, stop and report/);
 });
+
+test('sf_prototype draws only a local .html file, and a call or a route step that cannot work is refused before it starts', { timeout: 30_000 }, async () => {
+  const file = path.join(__dirname, 'prototype', 'crew.html');
+  for (const [args, said] of [[{ path: 'crew.html' }, /absolute path/], [{ path: __filename }, /\.html file/], [{ path: '/none/crew.html' }, /that exists/], [{ path: 'https://x.invalid/a.html' }, /absolute path/],
+    [{ path: file, action: 'read', only: ['text:A'], lwcApiName: 'crew' }, /only, lwcApiName goes with compare/], [{ path: file, ignore: [{ reason: 'a note' }] }, /ids or a selector/], [{ path: file, ignore: [{ ids: ['text:A'], reason: ' ' }] }, /the reason/]]) {
+    const given = { action: 'compare', ...args };
+    for (const r of [await answer('sf_prototype', given), await answer('sf_run_route', { steps: [{ tool: 'sf_page_snapshot' }, { tool: 'sf_prototype', args: given }] })]) {
+      assert.deepEqual([r.code, said.test(r.message)], ['BAD_ARGS', true], JSON.stringify(r));
+    }
+  }
+  assert.equal((await answer('sf_prototype', { action: 'read', path: file })).code, 'NO_SESSION', 'control: one that can work reaches the session');
+});

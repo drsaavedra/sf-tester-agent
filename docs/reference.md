@@ -1334,6 +1334,7 @@ The safety class says what a tool can do to the org and the disk. The classes ar
 | `sf_hover` | `readSideEffect` | Put the mouse over an element aimed as sf_click aims (role and name, or exact text, narrowed by row and column, in a component, the newest modal or the page) or by selector, so a tooltip opens or a hover style applies ... |
 | `sf_viewport` | `read` | Resize the page viewport in CSS px so the layout reflows (a breakpoint, a narrower window), and return viewport as the page reads it. |
 | `sf_measure` | `readSideEffect` | Layout readings in CSS px of the viewport ... |
+| `sf_prototype` | `readSideEffect` | Hold the built page to its prototype, an .html file, element by element. |
 | `sf_toasts` | `read` | The toasts raised since the last action ... |
 | `sf_wait` | `readSideEffect` | Wait until text shows (or, with gone, leaves) in a component, the newest modal or the page: a result, a status line, a spinner. |
 | `sf_modal` | `read` | Read the newest open modal (snapshot) or close it. |
@@ -1495,6 +1496,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `PAGE_NOT_OPENED` | 1 | `window.js` | the browser dropped this page load three times: another page load was on its way, or the address gives no page, as a download does. See what the page shows with sf_page_snapshot, then open it again |
 | `PATH_REFUSED` | 1 | `api.js` | a read reaches only {...}, not {path} |
 | `PLACE_UNAVAILABLE` | 3 | `go.js` | {what} did not open: {...} |
+| `PROTOTYPE_MISMATCH` | 1 | `prototype.js` | {n} of {asked} elements differ from the prototype: {id} ({what} {...}, not {...}) |
 | `QUERY_TOO_LARGE` | 1 | `validity.js` | more rows than one page: {...} |
 | `RECORD_NOT_SHOWN` | 3 | `list.js` | the list searched for "{text}" shows no row (noRow: true is for a search that must find none) |
 | `RECORD_TYPE_REQUIRED` | 1 | `form.js` | {objectApiName} asks for a record type first; pass recordType |

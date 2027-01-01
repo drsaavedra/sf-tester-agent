@@ -1,6 +1,7 @@
 'use strict';
 
 // prototype.read on local HTML files: what a file draws, as a list, and that the file reaches nothing outside it. prototype.compare: that list held to a page.
+// sf_prototype: both on a session, with what has no check at its end.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -10,8 +11,10 @@ const net = require('node:net');
 const dgram = require('node:dgram');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
+const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio.js');
 const { prototype } = require('..');
-const { localPage } = require('./helpers');
+const { localPage, connectClient } = require('./helpers');
 
 const folder = (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-ui-prototype-'));
@@ -388,5 +391,157 @@ test('compare: a page held to the prototype, no org', { timeout: 120_000 }, asyn
   await t.test('a part behind an open dialog is refused', async () => {
     await page.setContent('<main><button>Go</button></main><dialog><button>Save</button></dialog><script>document.querySelector("dialog").showModal()</script>');
     await assert.rejects(prototype.compare(page.locator('main'), crew.elements), (e) => e.code === 'NOT_FOUND' && /compare the dialog/.test(e.message));
+  });
+});
+
+test('on a run: a short answer, and what no compare reached, no org', { timeout: 90_000 }, async (t) => {
+  const page = await localPage(t);
+  const browser = page.context().browser();
+  const write = folder(t);
+  const viewport = { width: 1470, height: 956 };
+  const rows = (n, row = (k) => `<li>Row ${k}</li>`) => Array.from({ length: n }, (_, k) => row(k + 1)).join('');
+  const open = (html) => page.goto(pathToFileURL(write('built.html', html)).href);
+  const held = async (run, args, options = {}) => { try { return await prototype.hold(run, browser, page.locator('body'), { viewport, ...args, ...options }); } catch (e) { return { code: e.code, message: e.message, ...e.evidence }; } };
+  const showing = (run, args) => prototype.show(run, browser, { viewport, ...args });
+
+  await t.test('a long list shows its first row and is counted, a short one is listed', async () => {
+    const at = write('rows.html', `<h1>Crew</h1><table><tr><th>Name</th></tr><tbody id="rows">${rows(9, (k) => `<tr><td>Name ${k}</td><td>Role ${k} <ul><li>In ${k}</li></ul></td></tr>`)}</tbody></table><ul>${rows(8)}</ul><section><ul>${rows(9, (k) => `<li>Step ${k}</li>`)}</ul></section><button disabled>Send</button><img width=9 height=9 alt="">`);
+    const r = await showing(new Map(), { path: at });
+    assert.deepEqual(r.elements.map((e) => e.id), ['heading:Crew', 'text:Name', 'text:Name 1', 'text:Role 1', 'text:In 1', ...Array.from({ length: 8 }, (_, k) => `text:Row ${k + 1}`), 'text:Step 1', 'button:Send']);
+    assert.deepEqual([r.count, r.viewport, r.pictures, r.rows.map((x) => [x.rows, x.elements])], [1 + 1 + 27 + 8 + 9 + 1, '1470x956', { img: 1 }, [[9, 27], [9, 9]]]);
+    assert.equal(r.rows[0].selector, '#rows');
+    assert.deepEqual(r.elements.at(-1), { id: 'button:Send', state: { disabled: true }, below: 'text:Step 9' });
+    assert.equal('state' in (await showing(new Map(), { path: write('on.html', '<button>Send</button>') })).elements[0], false, 'a state that is off is left out');
+    // A selector it gives is one that ignore takes, for a list with no id too.
+    await open(`<h1>Crew</h1><button disabled>Send</button><p>Name</p><ul>${rows(8)}</ul>`);
+    const c = await held(new Map(), { path: at }, { ignore: r.rows.map(({ selector }) => ({ selector, reason: 'sample data' })) });
+    assert.deepEqual(c.ignored.map((x) => [x.reason, x.count, x.ids.length, x.moreIds]), [['sample data', 27, 5, 22], ['sample data', 9, 5, 4]]);
+    assert.deepEqual([c.compared, c.pictures], [11, { img: 1 }], JSON.stringify(c));
+  });
+
+  await t.test('a screen too big to print is ids only, and says how many are left out', async () => {
+    const r = await showing(new Map(), { path: write('big.html', rows(230, (k) => `<p>Some line number ${k}</p>`)) });
+    assert.deepEqual([r.count, r.elements, r.ids.length, r.ids[0], r.more, /root/.test(r.cut)], [230, undefined, 200, 'text:Some line number 1', 30, true]);
+  });
+
+  await t.test('a long list of differences or of parts not compared is cut and counted', async () => {
+    const at = write('many.html', `<style>p { background: #fff3d6 }</style>${rows(25, (k) => `<p>Line ${k}</p>`)}`);
+    await open('<h1>None</h1>');
+    const r = await held(new Map(), { path: at });
+    assert.deepEqual([r.code, r.compared, r.passed, r.failed.length, r.moreFailed], ['PROTOTYPE_MISMATCH', 25, 0, 20, 5]);
+    await open(`<style>p { background: linear-gradient(red, blue) }</style>${rows(25, (k) => `<p>Line ${k}</p>`)}`);
+    const u = await held(new Map(), { path: at });
+    assert.deepEqual([u.compared, u.passed, Object.keys(u.unread).length, u.moreUnread], [25, 25, 10, 15]);
+  });
+
+  await t.test('an ignore that names nothing is refused', async () => {
+    const at = write('ignore.html', '<h1>Crew</h1><p id="blank"></p>');
+    await open('<h1>Crew</h1>');
+    const run = new Map();
+    assert.equal((await held(run, { path: at })).passed, 1);
+    for (const [selector, code, said] of [['#blank', 'NOT_FOUND', /#blank holds no element/], ['#no', 'NOT_FOUND', /holds no element/], ['p[', 'BAD_ARGS', /p\[ is no CSS selector/]]) {
+      const r = await held(run, { path: at }, { ignore: [{ selector, reason: 'a note' }] });
+      assert.deepEqual([r.code, said.test(r.message)], [code, true], JSON.stringify(r));
+    }
+  });
+
+  await t.test('the end names each element with neither a check nor a reason, a failed one being checked', async () => {
+    const at = write('two.html', `<div id="note"><p>Note</p></div><main><h1>Crew</h1><button onclick="document.querySelector('h1').insertAdjacentHTML('afterend', '<p>Saved</p>')">Save</button><button>Send</button></main>`);
+    const run = new Map();
+    await open('<main><h1>Crew</h1><button>Save</button></main>');
+    await showing(run, { path: at, root: 'main' });
+    const of = { path: at, root: 'main', viewport: '1470x956' };
+    assert.deepEqual(prototype.report(run), [{ ...of, elements: 3, compared: 0, ignored: 0, noCheck: { ids: ['heading:Crew', 'button:Save', 'button:Send'] } }]);
+    assert.equal((await held(run, { path: at, root: 'main' }, { only: ['button:Send'] })).code, 'PROTOTYPE_MISMATCH');
+    assert.deepEqual(prototype.report(run), [{ ...of, elements: 3, compared: 1, ignored: 0, noCheck: { ids: ['heading:Crew', 'button:Save'] } }]);
+    assert.equal((await held(run, { path: at, root: 'main' }, { only: ['heading:Crew'], ignore: [{ ids: ['button:Save', 'button:Send'], reason: 'later' }] })).passed, 1);
+    assert.deepEqual(prototype.report(run), [{ ...of, elements: 3, compared: 2, ignored: 1 }], 'one that was compared stays so');
+    // Another state draws the heading alike and the buttons elsewhere, and another page size is another check.
+    await showing(run, { path: at, root: 'main', press: ['Save'] });
+    assert.deepEqual(prototype.report(run)[1], { path: at, root: 'main', press: ['Save'], viewport: '1470x956', elements: 4, compared: 1, ignored: 0, noCheck: { ids: ['text:Saved', 'button:Save', 'button:Send'] } });
+    await showing(run, { path: at, root: 'main', viewport: { width: 500, height: 956 } });
+    assert.deepEqual(prototype.report(run).map((x) => x.noCheck?.ids.length), [undefined, 3, 3]);
+  });
+
+  await t.test('a look that nothing was compared with gives way to a closer one, and a file that changed is read again', async () => {
+    const html = '<p>Note</p><main><h1>Crew</h1></main><section><h2>Plan</h2></section>';
+    const at = write('looks.html', html);
+    const roots = async (...looks) => { const run = new Map(); for (const x of looks) await (x.held ? held : showing)(run, { path: at, ...x }); return [...run.values()].map((e) => [e.of.root, e.of.viewport]); };
+    await open(html);
+    const narrow = { width: 500, height: 956 };
+    assert.deepEqual(await roots({}, { root: 'main' }), [['main', '1470x956']]);
+    assert.deepEqual(await roots({ root: 'main' }, { root: 'main', viewport: narrow }), [['main', '500x956']]);
+    assert.deepEqual(await roots({ root: 'main' }, { root: 'section' }), [['main', '1470x956'], ['section', '1470x956']], 'two screens of one file');
+    assert.deepEqual(await roots({ held: true }, { root: 'main' }), [[undefined, '1470x956'], ['main', '1470x956']], 'one that was compared stays');
+    assert.deepEqual(await roots({}, { press: ['Crew'] }).catch((e) => e.code), 'NOT_FOUND');
+    const run = new Map();
+    assert.equal((await held(run, { path: at })).passed, 3);
+    write('looks.html', `${html}<h3>New</h3>`);
+    assert.equal((await held(run, { path: at })).failed?.[0].id, 'heading:New');
+    assert.equal(prototype.report(run).length, 1);
+    write('looks.html', `${html}<h3>Newer</h3>`);
+    await showing(run, { path: at });
+    assert.equal(prototype.report(run)[0].noCheck.ids.length, 4, 'what was compared was the file before');
+  });
+});
+
+test('sf_prototype on a session: its record, its route and the end of the run, no org', { timeout: 120_000 }, async (t) => {
+  const client = new Client({ name: 'prototype-test', version: '0' });
+  const write = folder(t);
+  const routes = path.join(path.dirname(write('crew.html', CREW)), 'routes.json');
+  await connectClient(t, client, new StdioClientTransport({ command: process.execPath, args: ['-r', path.join(__dirname, 'window-stub.js'), path.join(__dirname, '..', 'src', 'server.js')],
+    env: { ...process.env, SF_TESTER_IMPROVEMENTS: write('improvements.jsonl', ''), SF_TESTER_COMBINATIONS: routes, SF_TESTER_PROMOTE: 'manual' } }));
+  const call = async (name, args = {}) => { const { at, ...out } = JSON.parse((await client.callTool({ name, arguments: args })).content[0].text); return out; };
+  const crew = { path: write('crew.html', CREW), root: '#screen' };
+  await call('sf_start', { org: 'stub' });
+
+  await t.test('a compare that passes is the check of a route, which draws the file by itself at the same size', async () => {
+    await call('sf_scenario', { plan: [{ title: 'As drawn', kind: 'positive' }], start: 'As drawn' });
+    assert.equal((await call('sf_prototype', { session: 'default', action: 'read', ...crew })).count, 15);
+    await call('sf_open_tab', { tab: 'Crew' });
+    assert.deepEqual(await call('sf_prototype', { action: 'compare', ...crew }), { compared: 15, passed: 15 });
+    const end = await call('sf_scenario', { end: 'As drawn', result: 'PASS' });
+    assert.deepEqual([end.verdict, end.weak, end.route?.saved, end.checks.length, end.checks[0].oracle, end.checks[0].pass], ['PASS', undefined, true, 1, 'prototype', true], JSON.stringify(end));
+    const { route } = JSON.parse(fs.readFileSync(routes, 'utf8')).candidates[0];
+    assert.deepEqual(route.slice(1), [{ tool: 'sf_viewport', args: { width: 1000, height: 700 } }, { tool: 'sf_prototype', args: { action: 'compare', path: 'crew.html', root: '#screen' } }]);
+    const [found] = (await call('sf_combinations', { component: 'As drawn' })).combinations;
+    const ran = await call('sf_run_route', { steps: found.route });
+    assert.deepEqual(ran.last, { compared: 15, passed: 15 }, JSON.stringify(ran));
+  });
+
+  await t.test('one seeded difference fails on its element, and the scenario with it', async () => {
+    const seeded = { ...crew, path: write('seeded.html', swap(CREW, ['background: #fff3d6', 'background: #e3f3ff'])) };
+    await call('sf_scenario', { start: 'Seeded' });
+    await call('sf_open_tab', { tab: 'Crew' });
+    await call('sf_viewport', { width: 1200 });
+    const r = await call('sf_prototype', { action: 'compare', ...seeded });
+    assert.deepEqual([r.code, r.evidence.failed.map((x) => x.id), r.evidence.passed], ['PROTOTYPE_MISMATCH', ['text:Draft'], 14]);
+    const end = await call('sf_scenario', { end: 'Seeded', result: 'PASS' });
+    assert.deepEqual([end.verdict, end.checks[0].actual.failed[0].id, end.checks[0].viewport.width], ['FAIL', 'text:Draft', 1200]);
+  });
+
+  await t.test('it looks in a frame, in the dialog, or on the page', async () => {
+    await call('sf_open_tab', { tab: 'First' });
+    const button = (name) => ({ action: 'compare', path: write(`${name}.html`, `<button>${name}</button>`) });
+    await call('sf_click', { name: 'Late dialog' });
+    for (const [name, where, other] of [['Inner', { frame: 'iframe[title=inner]' }, {}], ['Go late', { inModal: true }, { frame: 'iframe[title=inner]' }], ['Ask late', {}, { inModal: true }]]) {
+      assert.equal((await call('sf_prototype', { ...button(name), ...where })).passed, 1, name);
+      assert.equal((await call('sf_prototype', { ...button(name), ...other })).code, 'PROTOTYPE_MISMATCH', `control: ${name} elsewhere`);
+    }
+  });
+
+  await t.test('the end of the run lists each element with no check, and a start on another org begins again', async () => {
+    await call('sf_prototype', { action: 'read', ...crew, press: ['Add crew'] });
+    const { prototypes } = await call('sf_end');
+    assert.deepEqual(prototypes.map((x) => [path.basename(x.path), x.viewport, x.elements, x.compared]), [['crew.html', '1000x700', 15, 15], ['seeded.html', '1200x700', 15, 15], ['Inner.html', '1200x700', 1, 1], ['Go late.html', '1200x700', 1, 1], ['Ask late.html', '1200x700', 1, 1], ['crew.html', '1200x700', 21, 0]]);
+    assert.equal(prototypes.at(-1).noCheck.ids.length, 21);
+    const after = async (again) => {
+      await call('sf_start', { org: 'stub' });
+      await call('sf_prototype', { action: 'read', ...crew });
+      await call('sf_start', again);
+      return (await call('sf_end')).prototypes?.length;
+    };
+    assert.equal(await after({ org: 'stub' }), 1, 'control: a restart on the same org keeps it');
+    assert.equal(await after({ org: 'other', session: 'default' }), undefined);
   });
 });

@@ -495,3 +495,20 @@ test('a catalogue sf_start, sf_combinations, sf_save_route or sf_promote_route n
     allowed(tool, { org: 'x' });
   }
 });
+
+test('a prototype that sf_prototype draws is judged like a Read, in a route and a saved one too', () => {
+  const key = path.join(bench, 'run1', 'page.html');
+  const fine = path.join(tmp, 'ticket', 'page.html');
+  const calls = {
+    sf_prototype: (p) => ({ action: 'read', path: p }),
+    sf_run_route: (p) => ({ steps: [{ tool: 'sf_wait', args: { text: 'x' } }, { tool: 'sf_prototype', args: { action: 'compare', path: p } }] }),
+    sf_save_route: (p) => ({ id: 'a@b', route: [{ tool: 'sf_prototype', args: { action: 'compare', path: p } }] }),
+  };
+  for (const [name, args] of Object.entries(calls)) {
+    const tool = `mcp__sf-tester__${name}`;
+    for (const [p, why] of [[key, 'the key'], ['page.html', 'relative'], [path.join(tmp, '{{page}}.html'), 'a value no hook sees'], [undefined, 'none']]) assert.ok(denied(tool, args(p)), `${name}: ${why}`);
+    allowed(tool, args(fine));
+  }
+  const unguarded = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace('|mcp__sf-tester__sf_prototype|', '|');
+  assert.equal(require('../bench/bench').wiresGuard(unguarded), false, 'a tester whose prototypes skip the guard');
+});
