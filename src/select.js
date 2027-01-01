@@ -61,6 +61,7 @@ const TOOLS = {
   'src/api.js': ['sf_api'],
   'src/apex.js': ['sf_apex'],
   'src/assert.js': ['sf_assert_field'],
+  'src/contrast.js': ['sf_measure'],
   'src/discover.js': ['sf_open_record', 'sf_actions', 'sf_form_model', 'sf_object_context'],
   'src/files.js': ['sf_upload_file'],
   'src/form.js': ['sf_edit_record', 'sf_create_record', 'sf_edit_inline', 'sf_set_fields', 'sf_save', 'sf_cancel'],

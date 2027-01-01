@@ -28,35 +28,43 @@ function controlOf({ ignored, ignoredReasons = [], role, name, properties = [] }
   return { role: role.value, name: said, named: says(said), disabled: false, ...Object.fromEntries(STATES.filter((k) => has.has(k)).map((k) => [k, state(has.get(k))])) };
 }
 
-// The role, name and states of each element (handles of one frame), in their order.
-async function read(els) {
-  if (!els.length) return [];
+// Runs run(cdp, ids, context) on elements of one frame: ids are theirs over CDP, in the same order, and context is the page's world that holds them.
+async function held(els, run) {
   const frame = await els[0].ownerFrame();
   const key = `__sfUiSemantics${reads++}`;
   const cdp = await sessionOf(frame);
   try {
     const worlds = [];
-    cdp.on('Runtime.executionContextCreated', ({ context }) => { worlds.push(context.id); });
+    cdp.on('Runtime.executionContextCreated', ({ context }) => { worlds.push(context); });
     await cdp.send('Runtime.enable'); // tells every world there is before it answers
     await frame.evaluate(([k, list]) => { Object.defineProperty(globalThis, k, { value: list, configurable: true }); }, [key, els]);
     try {
       // One session holds the worlds of several frames: the elements are in one of them, and another can go at any time.
-      let held;
-      for (const contextId of worlds) {
-        const { result } = await cdp.send('Runtime.evaluate', { expression: `globalThis.${key}`, contextId }).catch(() => ({ result: {} }));
-        if (result.objectId) { held = result.objectId; break; }
+      let [list, world] = [];
+      for (world of worlds) {
+        const { result } = await cdp.send('Runtime.evaluate', { expression: `globalThis.${key}`, contextId: world.id }).catch(() => ({ result: {} }));
+        if (result.objectId) { list = result.objectId; break; }
       }
-      if (!held) throw gone();
-      const out = await Promise.all(els.map(async (_, i) => {
-        const { result } = await cdp.send('Runtime.callFunctionOn', { objectId: held, functionDeclaration: 'function (i) { return this[i]; }', arguments: [{ value: i }] });
-        const { nodes } = await cdp.send('Accessibility.getPartialAXTree', { objectId: result.objectId, fetchRelatives: false });
-        return controlOf(nodes[0]);
+      if (!list) throw gone();
+      const ids = await Promise.all(els.map(async (_, i) => {
+        const { result } = await cdp.send('Runtime.callFunctionOn', { objectId: list, functionDeclaration: 'function (i) { return this[i]; }', arguments: [{ value: i }] });
+        return result.objectId;
       }));
+      const out = await run(cdp, ids, world);
       // Read last: one that left before its turn reads as not rendered, which is no reading of it.
-      if (!await frame.evaluate((list) => list.every((e) => e.isConnected), els)) throw gone();
+      if (!await frame.evaluate((all) => all.every((e) => e.isConnected), els)) throw gone();
       return out;
     } finally { await frame.evaluate((k) => { delete globalThis[k]; }, key).catch(() => {}); } // the page went, and the key with it
   } finally { await cdp.detach().catch(() => {}); } // the page closed
 }
 
-module.exports = { read };
+// The role, name and states of each element (handles of one frame), in their order.
+async function read(els) {
+  if (!els.length) return [];
+  return held(els, (cdp, ids) => Promise.all(ids.map(async (objectId) => {
+    const { nodes } = await cdp.send('Accessibility.getPartialAXTree', { objectId, fetchRelatives: false });
+    return controlOf(nodes[0]);
+  })));
+}
+
+module.exports = { read, held };
