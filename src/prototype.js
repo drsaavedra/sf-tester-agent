@@ -11,7 +11,7 @@ const { held, read: controlsOf } = require('./semantics');
 const { newContext, resolve } = require('./act');
 const { RELATIONS, RELATION_PX } = require('./checks');
 const { READ_CHARS, size } = require('./fit');
-const { VIEWPORT, byDeadline } = require('./session');
+const { VIEWPORT, byDeadline, distance } = require('./session');
 
 const HOME = 'https://prototype.invalid/'; // a web address, since Chrome lets no web page load a file: URL
 const READ_MS = 30_000;
@@ -409,12 +409,34 @@ function pairUp(mine, theirs, ignored) {
   return pairs;
 }
 
-// What the page has in the place of an element it does not show: one of the same role, in no pair, that follows or precedes the same element.
-function inPlaceOf(p, mine, theirs, pairs) {
-  const taken = new Map([...pairs].map(([a, b]) => [b, a]));
-  const next = (all, from, step, known) => { for (let k = all.indexOf(from) + step; all[k]; k += step) if (known.has(all[k])) return all[k]; return null; };
-  return theirs.find((q) => !taken.has(q) && (q.role ?? q.kind) === (p.role ?? p.kind)
-    && [1, -1].some((step) => { const [a, b] = [next(mine, p, step, pairs), next(theirs, q, step, taken)]; return a ? pairs.get(a) === b : !b; }));
+// What the page has in the place of each element it does not show, as a Map: one of the same role, in no pair, beside, above or below the same
+// elements, then with the label most alike. One with none of its neighbours has none. Nothing is placed by what is ignored.
+function inPlaceOf(mine, theirs, pairs, ignored) {
+  const roleOf = (e) => e.role ?? e.kind;
+  const sides = (all, known) => { // what stands next to each, of those that are known: a Map of each to its id in the prototype
+    const out = new Map(all.map((e) => [e, new Set()]));
+    for (const e of all) {
+      for (const [r, other] of neighbours(e, all)) {
+        if (known.has(other)) out.get(e).add(`${r} ${known.get(other)}`);
+        if (known.has(e)) out.get(other).add(`${known.get(e)} ${r}`);
+      }
+    }
+    return out;
+  };
+  const counted = mine.filter((p) => !ignored.has(p.id));
+  const missing = counted.filter((p) => !pairs.has(p));
+  if (!missing.length) return new Map();
+  const taken = new Set(pairs.values());
+  const known = counted.filter((p) => pairs.has(p));
+  const left = new Set(mine.filter((p) => ignored.has(p.id)).map((p) => pairs.get(p)));
+  const [meant, built] = [sides(counted, new Map(known.map((p) => [p, p.id]))), sides(theirs.filter((q) => !left.has(q)), new Map(known.map((p) => [pairs.get(p), p.id])))];
+  const near = missing.flatMap((p) => theirs.filter((q) => !taken.has(q) && roleOf(q) === roleOf(p)).flatMap((q) => {
+    const shared = [...meant.get(p)].filter((side) => built.get(q).has(side)).length;
+    return shared ? [{ p, q, shared, far: distance(p.label, q.label) }] : [];
+  })).sort((a, b) => b.shared - a.shared || a.far - b.far);
+  const out = new Map();
+  for (const { p, q } of near) if (!out.has(p) && !taken.has(q)) { out.set(p, q); taken.add(q); }
+  return out;
 }
 
 // The elements that stand elsewhere on the page, as a Map of each to what the prototype says and the page does not. pairs: the elements that count, each
@@ -464,6 +486,7 @@ async function compare(scope, elements, { ignore = [], only } = {}) {
 
   const { elements: theirs, els, more } = await elementsOf(await scope.elementHandle(), 'what is compared is behind a dialog that is open: compare the dialog, or close it first');
   const pairs = pairUp(elements, theirs, ignored);
+  const instead = inPlaceOf(elements, theirs, pairs, ignored);
   const [failures, notes, gaps] = [new Map(), {}, {}];
   const fail = (e, what, expected, page, extra) => { failures.set(e, { ...failures.get(e), [what]: { expected, page, ...extra } }); };
   const told = (e, what, said) => { (notes[e.id] ??= {})[what] = said; };
@@ -471,7 +494,7 @@ async function compare(scope, elements, { ignore = [], only } = {}) {
   for (const e of asked) {
     const q = pairs.get(e);
     if (!q) {
-      const other = inPlaceOf(e, elements, theirs, pairs);
+      const other = instead.get(e);
       if (other) fail(e, 'label', e.label, other.label); else fail(e, 'presence', 'shown', 'not shown');
       continue;
     }

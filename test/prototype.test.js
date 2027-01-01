@@ -268,6 +268,23 @@ test('compare: a page held to the prototype, no org', { timeout: 120_000 }, asyn
     ]) assert.deepEqual(await failed(swap(CREW, ...pairs)), [expected], JSON.stringify(pairs));
   });
 
+  await t.test('a renamed element is held against the one in its place, and one that is gone against none', async () => {
+    const TITLE = '<h2 class="crew-title">Crew for flight 418</h2>';
+    const around = ['<main id="screen">', '<h1>Sales</h1><nav><a href="#">Home</a> <a href="#">Accounts</a></nav><main id="screen">'];
+    const named = async (html, built, options) => (await localFailed(html, built, options)).map((e) => [e.id, e.label?.page ?? e.presence?.page]);
+    assert.deepEqual(await failed(swap(CREW, around, [TITLE, TITLE.replace('418', '419')]), crew.elements, {}, 'body'), [{ id: 'heading:Crew for flight 418', label: { expected: 'Crew for flight 418', page: 'Crew for flight 419' } }]);
+    assert.deepEqual(await failed(swap(CREW, around, [TITLE, '']), crew.elements, {}, 'body'), [{ id: 'heading:Crew for flight 418', presence: { expected: 'shown', page: 'not shown' } }]);
+
+    const row = '<p>Top</p>One <button>Export</button> Two';
+    assert.deepEqual(await named(row, '<p>Top</p>One <button>Download</button> Two <button>Export all</button>'), [['button:Export', 'Download']], 'more neighbours count before the label');
+    assert.deepEqual(await named('<p>Top</p><button>Export</button>', '<p>Top</p><button>Print</button> <button>Export all</button>'), [['button:Export', 'Export all']], 'then the label most alike');
+    assert.deepEqual(await named('<p>Top</p><button>Export</button> <button>Clear</button> <button>Add</button>', '<p>Top</p><button>Clear all</button> <button>Add</button>'), [['button:Export', 'not shown'], ['button:Clear', 'Clear all']], 'one of the page stands for one');
+
+    const ignore = [{ ids: ['text:Ada'], reason: 'a name' }];
+    assert.deepEqual(await named('<p>Top</p><p>Ada</p><button>Save</button>', '<p>Top</p><p>Ada</p><button>Store</button>', { ignore }), [['button:Save', 'Store']], 'what is ignored stands between nothing');
+    assert.deepEqual(await named('<p>Top</p><button>Save</button><p>Ada</p>', '<button>Store</button><p>Ada</p><p>Top</p>', { ignore }), [['button:Save', 'not shown']], 'and is no neighbour');
+  });
+
   await t.test('one that moved to another row is the one that fails, not its neighbours', async () => {
     const CLEAR = '      <button type="button" id="clear">Clear</button>\n';
     const r = await failed(swap(CREW, [CLEAR, ''], ['<p id="count"></p>', `<p id="count"></p>${CLEAR}`]));
