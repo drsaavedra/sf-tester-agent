@@ -97,6 +97,8 @@
   const ROLES = ['Captain', 'First officer', 'Purser', 'Flight attendant'];
   const SAMPLE = LAST.flatMap((last, l) => FIRST.map((first, f) => ({ name: `${first} ${last}`, role: ROLES[(l + f) % ROLES.length] })));
   const fold = (text) => text.trim().toLowerCase();
+  // The sample joins the members that are there, one saved while it loads included, each name once.
+  const withSample = (members) => [...members, ...SAMPLE.filter((s) => !members.some((m) => fold(m.name) === fold(s.name)))];
   let members = [];
   let timer;
 
@@ -132,7 +134,7 @@
     clearTimeout(timer);
     draw(true);
     say('');
-    timer = setTimeout(() => { members = SAMPLE; draw(); say('Sample crew loaded'); }, 1500);
+    timer = setTimeout(() => { members = withSample(members); draw(); say('Sample crew loaded'); }, 1500);
   };
   $('send').onclick = () => say('Plan sent');
   $('add').onclick = () => { $('form').hidden = false; $('name').focus(); };
@@ -144,7 +146,7 @@
     fail(problem);
     if (problem) { $('name').focus(); return; }
     members = [...members, { name, role: $('role').value.trim() }];
-    draw();
+    draw(!$('loading').hidden);
     say('Member added');
     close();
   };

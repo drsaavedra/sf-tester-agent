@@ -8,6 +8,8 @@ const LAST = ['Park', 'Mori', 'Silva', 'Novak', 'Haddad'];
 const ROLES = ['Captain', 'First officer', 'Purser', 'Flight attendant'];
 const SAMPLE = LAST.flatMap((last, l) => FIRST.map((first, f) => ({ name: `${first} ${last}`, role: ROLES[(l + f) % ROLES.length] })));
 const fold = (text) => text.trim().toLowerCase();
+// The sample joins the members that are there, one saved while it loads included, each name once.
+const withSample = (members) => [...members, ...SAMPLE.filter((s) => !members.some((m) => fold(m.name) === fold(s.name)))];
 
 export default class SfUiCrew extends LightningElement {
     canChange = maySeeMore;
@@ -72,7 +74,7 @@ export default class SfUiCrew extends LightningElement {
         // eslint-disable-next-line @lwc/lwc/no-async-operation
         this.timer = setTimeout(() => {
             this.loading = false;
-            this.members = SAMPLE;
+            this.members = withSample(this.members);
             this.said = 'Sample crew loaded';
         }, 1500);
     }
