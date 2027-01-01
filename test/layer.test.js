@@ -281,6 +281,8 @@ test('layer measure adds control and contrast only when asked, no org', { timeou
     const said = async (text) => { const { elements: [{ tag, control }] } = await layer.measure(body, { text, control: true }); return [tag, control.role, control.name]; };
     assert.deepEqual([await said('Show inactive'), await said('Save'), await said('Accounts')], [['span', 'checkbox', 'Show inactive'], ['b', 'button', 'Save'], ['span', 'treeitem', 'Accounts']]);
     assert.deepEqual(await said('Words'), ['p', 'paragraph', ''], 'not the dialog round it');
+    await open('<div role="region" aria-label="Details" tabindex="0"><h2>Billing</h2></div><div tabindex="0"><h3>Card</h3></div>');
+    assert.deepEqual([await said('Billing'), await said('Card')], [['h2', 'heading', 'Billing'], ['h3', 'heading', 'Card']], 'nor what only takes the focus: a region that scrolls, or a card');
   });
 
   await t.test('beside a relation, for each match and not for the one it is held to', async () => {

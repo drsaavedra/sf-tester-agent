@@ -719,7 +719,7 @@ const said = (c) => (c ? `${c.role}${c.named ? ` "${c.name}"` : ' with no name'}
 async function tabTo(page, scope, { key, to: { selector, nth, ...by }, shows, timeout = 10_000 }) {
   const find = async () => {
     const el = selector ? await bySelector(scope, { selector, nth, timeout }) : await resolve(scope, { ...by, role: by.role ?? 'button', nth, timeout });
-    return el.evaluateHandle(composed((n, climb) => standsFor(n, climb)), by.text != null, { timeout });
+    return el.evaluateHandle(composed((n, climb) => standsFor(n, climb)), by.text != null && 'focus', { timeout });
   };
   const top = page.mainFrame();
   const walk = `w${(marks += 1)}`;

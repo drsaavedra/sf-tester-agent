@@ -553,7 +553,7 @@ const handlesOf = (els, timeout = 10_000) => Promise.all(els.map((el) => (el.ele
 // A label stands for the control it is for: an aim at a checkbox SLDS hides ends on its label, which has no name or state of its own.
 // byText: so does a text for the control that holds it.
 async function controls(els, byText) {
-  const own = await Promise.all(els.map((el) => el.evaluateHandle(composed((e, climb) => standsFor(e, climb)), byText)));
+  const own = await Promise.all(els.map((el) => el.evaluateHandle(composed((e, climb) => standsFor(e, climb)), byText && 'control')));
   try { return await semantics.read(own); } finally { await Promise.all(own.map((el) => el.dispose())); }
 }
 

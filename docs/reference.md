@@ -1661,8 +1661,8 @@ Some codes have cases that their message in the table does not show:
   - An element that Chrome keeps out of the tree has the role `none`, and `ignored` gives the reason.
   - For a label, `control` is that of the control that the label is for. SLDS hides a checkbox or a toggle and draws its label. `rect`, `styles` and
     `contrast` stay those of the label.
-  - For a `text`, `control` is that of the control that holds the text: the nearest element above it that takes the focus, is a label, or has the role of a control. A text that no control
-    holds gives its own reading. An element that takes the focus only by script (`tabindex="-1"`), for example a dialog, is not such a control.
+  - For a `text`, `control` is that of the control that holds the text: the nearest element above it that is a label, or has the tag or the role of a control. A text that no control
+    holds gives its own reading. An element that only takes the focus (`tabindex`), for example a dialog, a card or a region that scrolls, is not such a control.
 - `contrast` in the result of `sf_measure` is the contrast of the text in the element, as WCAG 2 AA (1.4.3) measures it. It is there with `contrast: true`, or when `expect.path`
   is in it. To check it, use `expect: { "path": "elements.0.contrast.ok", "value": true }`. With a `selector`, this path checks only the first match.
   - `needs` is 4.5, or 3 for large text (24 px, or 18.66 px and bold). `ratio` is the measured value, and `ok` tells if it is sufficient. When the element has more
@@ -1678,7 +1678,7 @@ Some codes have cases that their message in the table does not show:
   The tool cannot tell that from a key that does nothing: it gives `NOT_REACHED`, and the message says that the control had the focus already. The answer has `presses` and `control`. Then press `Enter` or `Space` without `to`, and check what that did.
   - `to` has no component key (`lwcApiName`, `lwcNth`, `flexiPageApiName`) and no `recordId`, because the tool opens a page to find a component, and that moves the focus. Open the page first.
     If the name is there more than one time, give `nth`, `row` or a `selector`.
-  - A `text` in `to` is for the control that holds it, as in `sf_measure` with `control`. That control must have the focus, not a different control in it.
+  - A `text` in `to` is for the control that holds it, as in `sf_measure` with `control`. An element above it that only takes the focus from Tab (`tabindex="0"`), for example a card, is such a control here. That control must have the focus, not a different control in it.
   - With `focusShows: true` in the call, the tool also checks that the focus shows, and the answer has `focusShows: true`. The tool compares pictures of the control, and of 8 px around it,
     with the focus and without it. A focus that does not show gives `FOCUS_NOT_SHOWN`.
     When the control with the focus is off the page, for example a skip link that stays above the top, the evidence has `offPage: true`.
