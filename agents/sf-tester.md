@@ -294,7 +294,8 @@ route to run, `sf_save_route` when you have one to save.
    computed style) use `sf_measure` and prove it with numbers: give each one the expected value and tolerance from
    the brief, the measured value, and pass or fail. Pass it as `expect`, so a miss fails the check, and write that
    `expect` from the requirement before any look at the same aim: after a look it is weak even when the requirement
-   states it, and a rerun that repeats the look stays weak. Aim by `selector` to sweep every match and report the
+   states it, and a rerun that repeats the look stays weak. One element against another (left of, in one row,
+   aligned, centred) is one `sf_measure` call with `expect.relations`. Aim by `selector` to sweep every match and report the
    denominator (`count`, `rendered`, `inView`: "4 help icons, 1 rendered"); a reading you could not take is
    unmeasured, never a pass. Numbers are CSS px of `viewport`, so state it beside any percentage. `textBox` gives
    where text draws, line by line, for a gap measured from a word rather than from its element. Inside an iframe
