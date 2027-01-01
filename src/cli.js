@@ -1,30 +1,31 @@
 #!/usr/bin/env node
 'use strict';
 
-// node src/cli.js replay: the catalogue's tested routes with no model, for CI, or with --since those a diff reaches.
-// Exit 0 all green or none to run, 1 any red (a route, a record left, or a route stale to remap), 2 bad usage, a route
-// it cannot fill, or an org that cannot be read at connect.
+// Replays the catalogue's tested routes with no model, for CI, or with --since those a diff reaches. Exit 0 green, none to run or
+// --help, 1 any red (a record left, a route stale to remap), 2 bad usage, a route it cannot fill, or an org not read at connect.
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { parseArgs } = require('node:util');
 const { replay, junit, isRed, unxml, tried } = require('./replay');
+const { uncomment } = require('../automation-scan/read');
 const combinations = require('./combinations');
 const { select, rootOf } = require('./select');
 const verify = require('./verify');
 
 const USAGE = 'usage: sf-tester replay --org <alias> [--app <app>] [--catalogue <file>] [--only <regex>] [--since <git-ref>] [--plan] [--values <file>] [--junit <out.xml>] [--side-effects] [--baseline]';
-const OPTIONS = { org: { type: 'string' }, app: { type: 'string' }, catalogue: { type: 'string' }, only: { type: 'string' }, since: { type: 'string' }, plan: { type: 'boolean' }, matrix: { type: 'boolean' }, values: { type: 'string' }, junit: { type: 'string' }, 'side-effects': { type: 'boolean' }, baseline: { type: 'boolean' }, checks: { type: 'string' }, cascade: { type: 'boolean' }, items: { type: 'string' } };
+const usage = (command) => ({ replay: USAGE, verify: verify.USAGE }[command] ?? `${USAGE}\n${verify.USAGE}`);
+const COMMANDS = ['replay', 'verify'];
+const known = (command) => { if (!COMMANDS.includes(command)) throw new Error(command === undefined ? 'no command' : `unknown command ${JSON.stringify(command)}`); };
+const OPTIONS = { help: { type: 'boolean', short: 'h' }, org: { type: 'string' }, app: { type: 'string' }, catalogue: { type: 'string' }, only: { type: 'string' }, since: { type: 'string' }, plan: { type: 'boolean' }, matrix: { type: 'boolean' }, values: { type: 'string' }, junit: { type: 'string' }, 'side-effects': { type: 'boolean' }, baseline: { type: 'boolean' }, checks: { type: 'string' }, cascade: { type: 'boolean' }, items: { type: 'string' } };
 // Past the 1 MiB default: git show prints the whole base catalogue.
 const gitRun = (args) => execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
 
-// The selection for --since: the diff from the merge base of ref and HEAD, and the catalogue at that merge base.
+// The selection for --since: what verify's --since counts as changed, and the catalogue at the merge base of ref and HEAD.
 function affected(ref, file, git, warn) {
-  const base = git(['merge-base', ref, 'HEAD']).trim();
-  // --no-renames: a rename lists the old path too, so routes naming the old component are selected.
-  // -z: a path git would quote (non-ASCII) comes through as it is on disk.
-  const files = git(['diff', '-z', '--name-only', '--no-renames', `${ref}...HEAD`]).split('\0').filter(Boolean);
   const top = git(['rev-parse', '--show-toplevel']).trim();
+  const files = verify.changedFiles(ref, top, git); // first: it refuses a ref git would read as an option
+  const base = git(['merge-base', ref, 'HEAD']).trim();
   const rel = path.relative(fs.realpathSync(top), fs.realpathSync(file));
   let then = '{}';
   try { then = git(['show', `${base}:${rel}`]); } catch (e) {
@@ -59,7 +60,7 @@ function tabLabels(files, base, git, top, dirs = []) {
   if (!labelled.length) return {};
   top ??= git(['rev-parse', '--show-toplevel']).trim();
   const label = (read) => {
-    try { return unxml(read().match(/<label>([^<]*)<\/label>/)?.[1] || '').trim(); } catch (e) {
+    try { return unxml(uncomment(read()).match(/<label>([^<]*)<\/label>/)?.[1] || '').trim(); } catch (e) {
       // Added on this branch (none at the base) or deleted (none now); any other git failure is reported.
       if (e.code === 'ENOENT' || /does not exist in|exists on disk, but not in/.test(String(e.stderr))) return '';
       throw e;
@@ -96,7 +97,10 @@ async function main(argv, { log = console.log, warn = console.error, git = gitRu
   let plan;
   let check;
   try {
+    if (argv.length && !argv[0].startsWith('-')) known(argv[0]); // before the parse, which would name its option instead
     const { values: a, positionals } = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true });
+    if (positionals.length || !a.help) known(positionals[0]);
+    if (a.help) { log(usage(positionals[0])); return 0; }
     plan = !!a.plan;
     if (positionals.join(' ') === 'verify') check = a;
     else {
@@ -114,7 +118,7 @@ async function main(argv, { log = console.log, warn = console.error, git = gitRu
     }
   } catch (e) {
     // A parse error names the subcommand's own usage.
-    warn(`${e.message}\n${argv.find((x) => x === 'verify' || x === 'replay') === 'verify' ? verify.USAGE : USAGE}`);
+    warn(`${e.message}\n${usage(argv.find((x) => COMMANDS.includes(x)))}`);
     return 2;
   }
   if (check) return verify.main(check, { log, warn, git, ...inject });

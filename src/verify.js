@@ -21,9 +21,11 @@ const { under, within } = require('./select');
 const SUITE = 'sf-tester verify';
 const USAGE = 'usage: sf-tester verify --org <alias> --checks <file> [--since <git-ref> | --items <file>] [--only <regex>] [--plan | --matrix] [--cascade] [--junit <out.xml>]';
 // The item types a check can cover: rules and fields are tried by saving records, layouts and pages are read.
-const SUPPORTED = new Set(['validationRules', 'fields', 'layouts', 'flexipages', 'classes', 'permissionsets', 'lwc', 'customPermissions', 'flows', 'sharingRules', 'objects']);
+const SUPPORTED = new Set(['validationRules', 'fields', 'layouts', 'flexipages', 'classes', 'permissionsets', 'lwc', 'customPermissions', 'flows', 'sharingRules', 'objects', 'permissionsetgroups', 'mutingpermissionsets', 'profiles', 'restrictionRules', 'recordTypes']);
+// What a persona is made of: each kind that reads a persona's grants can cover these.
+const PERSONA = ['permissionsets', 'permissionsetgroups', 'mutingpermissionsets', 'profiles'];
 // The types each kind can test: a check covering a type it cannot test would make that change's gap look covered.
-const COVERS = { record: ['fields', 'validationRules'], pageRequired: ['layouts', 'flexipages', 'fields', 'permissionsets'], classAccess: ['classes', 'permissionsets', 'lwc'], apex: ['classes'], flow: ['flows', 'classes'], componentVisible: ['flexipages', 'permissionsets'], grants: ['permissionsets', 'fields', 'customPermissions'], recordAccess: ['sharingRules', 'objects'], flowAccess: ['flows', 'permissionsets', 'fields'] };
+const COVERS = { record: ['fields', 'validationRules'], pageRequired: ['layouts', 'flexipages', 'fields', 'recordTypes', ...PERSONA], classAccess: ['classes', ...PERSONA, 'lwc'], apex: ['classes'], flow: ['flows', 'classes'], componentVisible: ['flexipages', 'recordTypes', ...PERSONA], grants: [...PERSONA, 'fields', 'customPermissions'], recordAccess: ['sharingRules', 'objects', 'restrictionRules'], flowAccess: ['flows', ...PERSONA, 'fields'] };
 const KINDS_OF = Object.keys(COVERS);
 // An act asserts nothing and starts no test: the code writes the asserts from expect.
 // Judged on the act with its comments and string literals gone, so a string 'test.key' or a field wrapper.test is fine.
@@ -50,9 +52,10 @@ function readProject(file) {
 }
 
 // The entry of folder at named seg in any case, an exact name first (macOS and Linux CI differ); none when at is no folder.
-const entryCI = (at, seg) => {
+// nameOf reads an entry's name before it is compared.
+const entryCI = (at, seg, nameOf = (n) => n) => {
   const names = fs.existsSync(at) && fs.statSync(at).isDirectory() ? fs.readdirSync(at) : [];
-  return names.find((n) => n === seg) ?? names.find((n) => n.toLowerCase() === seg.toLowerCase());
+  return names.find((n) => nameOf(n) === seg) ?? names.find((n) => nameOf(n).toLowerCase() === seg.toLowerCase());
 };
 // A package directory as the folder on disk spells it, so every lookup joined to it finds the folder on Linux CI too;
 // a folder not on disk keeps the json's spelling.
@@ -87,10 +90,10 @@ function itemOf(file, proj) {
   if (key.startsWith('lwc/') && rel.split('/').length < 3) return { key, file, type: 'lwcFile', rel };
   return { key, file, type: keyType(key), rel };
 }
-// An item key's type: its first folder, or a rule or field under objects/.
+// An item key's type: its first folder, or a rule, field or record type under objects/.
 // Two names are one with the project namespace stripped and the case ignored; a missing name matches nothing.
 const sameName = (ns, a, b, o) => (a == null || b == null ? false : ownName(ns, a, o).toLowerCase() === ownName(ns, b, o).toLowerCase());
-const keyType = (key) => { const [type, , sub] = key.split('/'); return type === 'objects' ? (sub === 'validationRules' || sub === 'fields' ? sub : 'objects') : type; };
+const keyType = (key) => { const [type, , sub] = key.split('/'); return type === 'objects' ? (['validationRules', 'fields', 'recordTypes'].includes(sub) ? sub : 'objects') : type; };
 
 // A whole number past 2^53 is rounded by JSON.parse before Apex sees it.
 const unsafeInt = (v) => (typeof v === 'number' ? Number.isInteger(v) && !Number.isSafeInteger(v) : v && typeof v === 'object' && Object.values(v).some(unsafeInt));
@@ -287,7 +290,9 @@ function badChecks(file, proj = null, mapped = true) {
       if (typeof c.field !== 'string' || !FIELD.test(c.field)) return fail('field must be a plain API name');
       // The app decides which record page the persona gets, which must be the named flexiPage.
       if (c.flexiPage != null && (typeof c.app !== 'string' || !FIELD.test(c.app))) return fail('a check that names a flexiPage needs app, a plain API name: the app decides the persona\'s page');
+      if (c.app != null && (typeof c.app !== 'string' || !FIELD.test(c.app))) return fail('app must be a plain API name');
       if (typeof c.expect?.required !== 'boolean') return fail('expect.required must be true or false');
+      if ('form' in c) return fail('form is no key of a check');
       return;
     }
     const cases = c.cases;
@@ -303,6 +308,12 @@ function badChecks(file, proj = null, mapped = true) {
   });
   return bad;
 }
+
+// What a persona holds that only the org can say, by cover type.
+const UNKNOWN_IN_PLAN = { permissionsets: 'a member of a permission set group the persona names', mutingpermissionsets: 'a muting set of a group the persona names', profiles: 'the file name of a standard profile' };
+// The changed items a check covers but answers from the org's copy of, as no run reads or carries their branch file.
+// A muting set is one only under runAs, where its group and member sets are carried and it is not.
+const fromOrg = (c, items) => (c.keys ?? []).filter((k) => items.has(k) && (['sharingRules', 'objects', 'profiles', 'restrictionRules'].includes(keyType(k)) || (keyType(k) === 'mutingpermissionsets' && runnerFor(c) === RUNNERS.record)));
 
 // What the diff changed: item keys of the supported types, the rest by type, and the files behind each key.
 function changes(files, proj, covers = new Set()) {
@@ -322,7 +333,7 @@ function changes(files, proj, covers = new Set()) {
   for (const [key, v] of items) {
     // A custom permission is an item only where a check's gate scan reaches it.
     if (key.startsWith('customPermissions/') && !covers.has(key)) { items.delete(key); other.add(key); continue; }
-    // A sharing rule or object file (a list view, a record type too) is an item only where a recordAccess check reads it.
+    // A sharing rule or object file (a list view too) is an item only where a recordAccess check reads it.
     if (['sharingRules', 'objects'].includes(keyType(key)) && !covers.has(key)) { items.delete(key); other.add(key); continue; }
     if (!key.startsWith('lwc/') && !key.startsWith('classes/')) continue;
     // Gone: a bundle no package directory holds with a .js, .ts or .html file, a class with no .cls of its name anywhere (a move into a subfolder is not a deletion).
@@ -343,6 +354,8 @@ const reads = (c, k, proj) => {
   const same = (a, b, o) => sameName(proj.namespace, a, b, o);
   const [, obj, , fld] = k.split('/');
   const type = keyType(k);
+  // A restriction rule is read by its object, which only its file names: one the branch deletes stays covered and fails as deleted.
+  if (type === 'restrictionRules') { const on = targetOf(branchFile(proj, ruleFile(obj))); return on == null || same(on, c.object, { object: true }); }
   // A recordAccess check reads its own object's sharing rules and object file only.
   if (c.kind === 'recordAccess') return same(obj, c.object, { object: true });
   // A grants check reads its own field (an object check none) and its own custom permission: the grant only, not what the field does.
@@ -357,6 +370,11 @@ const reads = (c, k, proj) => {
     if (firstOf(xml, 'status') !== 'Active') return false; // a non-Active flow reads no data (no status deploys as Draft)
     return dataElements(xml).some(([, b]) => same(firstOf(b, 'object') ?? '', obj, { object: true }) && Object.values(elementFields(b)).flat().some((x) => same(x, fld, { object: true })));
   }
+  if (type === 'recordTypes') return same(obj, c.object, { object: true }) && same(fld, c.recordType);
+  // The persona's own profile by its file name, which is its label or (c.profileName) the org's name for a standard one.
+  if (type === 'profiles') return [c.persona.profile, c.profileName].some((n) => n != null && fileNamed(obj, n));
+  if (type === 'permissionsetgroups') return c.persona.permissionSets.some((n) => same(obj, n));
+  if (type === 'mutingpermissionsets') return (c.mutes ?? []).some((n) => same(obj, n));
   // A member of a group the persona names counts too: personaGrants reads its branch file.
   if (type === 'permissionsets') return [...c.persona.permissionSets, ...(c.members ?? [])].some((n) => same(obj, n));
   // A page check reads its own FlexiPage only, and a pageRequired check with one reads no layout.
@@ -400,10 +418,15 @@ function readImports(proj, bundle) {
   return [...new Set(found)];
 }
 
-// ponytail: the diff is the committed range plus uncommitted edits to tracked files; an untracked new file is not in it.
+// Why a ref is refused, else null: git reads a leading - as an option, and --output writes a file.
+const refRefused = (ref) => (ref.startsWith('-') ? `since must be a git ref, not an option: ${ref}` : null);
+// What --since counts as changed, for verify and replay: commits from the merge base, uncommitted edits, and untracked
+// files git does not ignore, relative to root. A rename gives both paths, and -z keeps a path git would quote as it is.
 function changedFiles(ref, root, git) {
-  const diff = (...rest) => git(['-C', root, 'diff', '--name-only', '--no-renames', '--relative', ...rest]).split('\n').filter(Boolean);
-  return [...new Set([...diff(`${ref}...HEAD`), ...diff('HEAD')])];
+  if (refRefused(ref)) throw new Usage(`--${refRefused(ref)}`);
+  const paths = (...args) => git(['-C', root, ...args]).split('\0').filter(Boolean);
+  const diff = (range) => paths('diff', '-z', '--name-only', '--no-renames', '--relative', range);
+  return [...new Set([...diff(`${ref}...HEAD`), ...diff('HEAD'), ...paths('ls-files', '-z', '--others', '--exclude-standard')])];
 }
 
 // Passed, failed, errored: one word per result, the line a reader scans; a PASS or FAIL ends its detail with its evidence tag.
@@ -809,7 +832,7 @@ async function runRecords(checks, { s, api, proj, sf, org, since, items, live = 
     }
     const classes = [...carry.live, ...carry.tests].flatMap((n) => ['.cls', '.cls-meta.xml']
       .map((ext) => [classFile(proj, n, ext), ext]).filter(([f]) => f).map(([f, ext]) => ({ file: path.relative(proj.root, f), rel: `classes/${n}${ext}` })));
-    // Under since, every changed file's key: a group file is not a SUPPORTED item, so items alone would drop it.
+    // Under since, only a changed set or group file goes in.
     const sets = await personaSets(run, proj, { since, changed: new Set(files.map((x) => itemOf(x, proj)?.key)) }, queryOf(s, api, signal));
     for (const c of checks) {
       const lost = c.kind === 'grants' ? c.persona.permissionSets.filter((n) => sets.missed.has(n)) : [];
@@ -905,11 +928,8 @@ async function sessionHandoffs(rows, checks, { s, api, proj }) {
 
 // Fields and how each is held, from the XML a branch holds. Small regexes over the blocks, no XML dependency.
 const layoutXml = (xml) => Object.fromEntries(block(xml, 'layoutItems').flatMap((b) => { const f = b.match(/<field>([^<]*)<\/field>/); return f ? [[unxml(f[1]), b.match(/<behavior>(\w+)<\/behavior>/)?.[1] ?? 'Edit']] : []; }));
-const pageXml = (xml) => Object.fromEntries(block(xml, 'itemInstances').flatMap((b) => { const f = b.match(/<fieldItem>Record\.([^<]+)<\/fieldItem>/); return f ? [[unxml(f[1]), b.match(/<name>uiBehavior<\/name>\s*<value>(\w+)<\/value>/)?.[1] ?? 'none']] : []; }));
-// The same two maps from the org's Tooling JSON.
+// The same map from the org's Tooling JSON.
 const layoutJson = (md) => Object.fromEntries(md.layoutSections.flatMap((x) => x.layoutColumns.flatMap((c) => c.layoutItems || [])).filter((i) => i.field).map((i) => [i.field, i.behavior ?? 'Edit']));
-const pageJson = (md) => Object.fromEntries(md.flexiPageRegions.flatMap((r) => r.itemInstances || []).filter((i) => i.fieldInstance)
-  .map((i) => [i.fieldInstance.fieldItem.replace(/^Record\./, ''), (i.fieldInstance.fieldInstanceProperties || []).find((p) => p.name === 'uiBehavior')?.value ?? 'none']));
 
 // The one path resolver for the branch: a path inside a package directory, under main/default or not, matched in any case
 // at every segment (macOS and Linux CI differ). An exact name wins over a differently cased one. With all, every layout
@@ -995,8 +1015,11 @@ const ownPath = (proj, rel, full, opt) => {
 const ownFile = (proj, rel, full, opt) => { const f = ownPath(proj, rel, full, opt); return f ? readIn(f, 'utf8') : null; };
 // The PermissionSetAssignment rows of a user's active session-based sets, as a WHERE clause.
 const assignedSession = (user) => `AssigneeId = '${sq(user)}' AND IsActive = true AND PermissionSet.HasActivationRequired = true`;
+// The profile, the app and each page a check reads, once a run.
+const pageReads = new WeakMap();
+const flexiPageOf = (c, proj, q) => perRun(pageReads, proj, `page ${c.flexiPage.toLowerCase()}`, () => readFlexiPage(c, proj, q));
 // The check's FlexiPage: the branch file (its own prefix dropped), else the org's Metadata by DeveloperName and prefix.
-async function flexiPageOf(c, proj, q) {
+async function readFlexiPage(c, proj, q) {
   const xml = ownFile(proj, (n) => `flexipages/${n}.flexipage-meta.xml`, c.flexiPage);
   if (xml) return { xml, md: null };
   const [ns, name] = splitNs(c.flexiPage);
@@ -1007,6 +1030,21 @@ const objectFile = (n) => `objects/${n}/${n}.object-meta.xml`;
 const setFile = (n) => `permissionsets/${n}.permissionset-meta.xml`;
 const muteFile = (n) => `mutingpermissionsets/${n}.mutingpermissionset-meta.xml`;
 const groupFile = (n) => `permissionsetgroups/${n}.permissionsetgroup-meta.xml`;
+const ruleFile = (n) => `restrictionRules/${n}.rule-meta.xml`;
+const profileFile = (n) => `profiles/${n}.profile-meta.xml`;
+const targetOf = (xml) => (xml == null ? null : unxml(xml.match(/<targetEntity>([^<]*)<\/targetEntity>/)?.[1] ?? '').trim());
+// A file name with the characters Salesforce escapes in it (%28) read back; one that does not decode stays as it is.
+const plainName = (n) => { try { return decodeURIComponent(n); } catch { return n; } };
+// A file name and a metadata name are one in any case, escaped or not.
+const fileNamed = (a, b) => plainName(a).toLowerCase() === plainName(b).toLowerCase();
+// A layout's XML by the name the org gives it, which can hold a character the file name escapes, a slash included.
+const layoutFile = (proj, name) => {
+  for (const dir of resolveCI(proj, 'layouts', true)) {
+    const hit = entryCI(dir, `${name}.layout-meta.xml`, plainName);
+    if (hit) return readIn(path.join(dir, hit), 'utf8');
+  }
+  return null;
+};
 // A set or group file that needs session activation; a session group's own org set says so too (Type Session, measured).
 const sessionFile = (xml) => /<hasActivationRequired>true<\/hasActivationRequired>/.test(xml);
 // A group component's PermissionSet as ns__Name, or Name.
@@ -1030,13 +1068,24 @@ async function didYouMean(rest, name) {
 const queryOf = (s, api, signal) => require('./validity').queryPaged(s, undefined, s.apiVersion, '/query', signal, api);
 const toolingOf = (s, api, signal) => require('./validity').queryPaged(s, undefined, s.apiVersion, '/tooling/query', signal, api);
 
-// c.members: the sets in the groups c's persona names, asked only for a set key no persona name matches.
-// A name with a branch set file is a set; a group's members are groupOf's, the org's in one component query first.
-async function groupMembers(checks, proj, rest) {
-  const want = checks.filter((c) => c.covers.some((k) => keyType(k) === 'permissionsets' && !c.persona.permissionSets.some((n) => sameName(proj.namespace, k.split('/')[1], n))));
+// What only the org can say a persona holds, asked for a changed cover key no persona name matches: c.members and c.mutes of
+// its groups (a name with a branch set file is no group), and c.profileName, the org's name for its profile (Admin).
+async function personaParts(checks, proj, changed, rest, tooling) {
+  const covers = (c, type) => c.covers.some((k) => keyType(k) === type && changed.has(k) && !reads(c, k, proj));
+  const [inGroups, muted, profiled] = ['permissionsets', 'mutingpermissionsets', 'profiles'].map((type) => checks.filter((c) => covers(c, type)));
   const names = (c) => c.persona.permissionSets.filter((n) => !ownFile(proj, setFile, n));
-  await componentRows([...new Set(want.flatMap(names).filter((n) => ownFile(proj, groupFile, n) == null))], proj, rest);
-  for (const c of want) c.members = (await Promise.all(names(c).map(async (n) => ((await groupNames(n, proj, rest))?.members ?? []).map((m) => m.name)))).flat();
+  const grouped = [...new Set([...inGroups, ...muted])];
+  await componentRows([...new Set(grouped.flatMap(names).filter((n) => ownFile(proj, groupFile, n) == null))], proj, rest);
+  const inAll = async (c, of) => (await Promise.all(names(c).map(async (n) => { const g = await groupNames(n, proj, rest); return g ? of(g) : []; }))).flat().map((m) => m.name);
+  for (const c of inGroups) c.members = await inAll(c, (g) => g.members);
+  for (const c of muted) c.mutes = await inAll(c, (g) => g.mutes ?? orgMutes(g.muteIds, rest));
+  const asked = new Map();
+  for (const c of profiled) {
+    const label = c.persona.profile;
+    if (!asked.has(label)) asked.set(label, (await tooling(`SELECT FullName FROM Profile WHERE Name = '${sq(label)}' LIMIT 1`))[0]?.FullName);
+    c.profileName = asked.get(label);
+  }
+  return [...new Set([...grouped, ...profiled])];
 }
 
 // Each group name's PermissionSetGroupComponent rows, under nsRule's name rule with the unprefixed group first: one query for
@@ -1083,6 +1132,8 @@ async function groupNames(full, proj, rest) {
   const muteIds = rows.map((r) => r.PermissionSetId).filter((x) => x.startsWith('0QM'));
   return { file: false, muteIds, members: rows.filter((r) => !muteIds.includes(r.PermissionSetId)).map((r) => ({ name: memberName(r.PermissionSet), id: r.PermissionSetId })) };
 }
+// The org's muting sets by id, with their names.
+const orgMutes = async (ids, rest) => (ids.length ? (await rest(`SELECT Id, DeveloperName FROM MutingPermissionSet WHERE Id IN (${inList(ids)})`)).map((m) => ({ name: m.DeveloperName, id: m.Id })) : []);
 async function readGroup(full, proj, rest) {
   const g = await groupNames(full, proj, rest);
   if (!g) return null;
@@ -1096,7 +1147,7 @@ async function readGroup(full, proj, rest) {
       members: await Promise.all(g.members.map((m) => one(m, setFile, (x) => setQuery(x, proj)))),
       mutes: await Promise.all(g.mutes.map((m) => one(m, muteFile, (x) => `SELECT Id FROM MutingPermissionSet WHERE DeveloperName = '${sq(x)}' LIMIT 1`))) };
   }
-  const mutes = g.muteIds.length ? (await rest(`SELECT Id, DeveloperName FROM MutingPermissionSet WHERE Id IN (${inList(g.muteIds)})`)).map((m) => ({ name: m.DeveloperName, id: m.Id, xml: ownFile(proj, muteFile, m.DeveloperName) })) : [];
+  const mutes = (await orgMutes(g.muteIds, rest)).map((m) => ({ ...m, xml: ownFile(proj, muteFile, m.name) }));
   return { file: false, mutes, members: g.members.map((m) => ({ ...m, xml: ownFile(proj, setFile, m.name) })) };
 }
 
@@ -1287,12 +1338,35 @@ async function grantedBy(ctx, granted, from, p = '', none) {
   return org.length ? `granted by: ${org.join(', ')} (org)` : 'no set in the branch or the org grants it';
 }
 
+// The project's record pages of an object that place fields (Dynamic Forms), by name; the files are read once a run.
+function fieldPages(object, ctx) {
+  const { proj } = ctx;
+  const key = ctx.fieldPages ? undefined : keyList();
+  ctx.fieldPages ??= folders(proj, 'flexipages').flatMap(filesUnder).filter((f) => f.endsWith('.flexipage-meta.xml')).map((f) => [path.basename(f, '.flexipage-meta.xml'), readIn(f, 'utf8', key)])
+    .filter(([, xml]) => /<fieldInstance>/.test(xml) && /<type>\s*RecordPage\s*</.test(xml));
+  return [...new Set(ctx.fieldPages.filter(([, xml]) => sameName(proj.namespace, xml.match(/<sobjectType>([^<]*)</)?.[1].trim(), object, { object: true })).map(([n]) => n))];
+}
+// Each page the persona gets in a layout check's app, and whether it places fields: with no recordType, one for each type.
+async function appPages(c, ctx, objectName) {
+  const types = c.recordType ? [] : (await recordTypes(ctx, objectName)).filter((r) => r.IsActive).map((r) => memberName({ ...r, Name: r.DeveloperName }));
+  const out = [];
+  for (const recordType of types.length ? ['Master', ...types] : [c.recordType]) {
+    const { page } = await personaPage({ ...c, recordType }, ctx);
+    const { xml, md } = page ? await flexiPageOf({ flexiPage: page }, ctx.proj, toolingOf(ctx.s, ctx.api)) : {};
+    if (page && !xml && !md) throw new Error(`no FlexiPage ${page} on the branch or in the org`);
+    out.push({ page, type: types.length ? recordType : null, places: !!page && components(xml ?? md).some((x) => x.field) });
+  }
+  return out;
+}
+const DIFFERS = 'which can hold the field differently from the layout';
 // A layout-required field is enforced only by the UI, so this reads metadata: which form the persona gets, whether the
 // field is on it and required there or on the field itself, each fact from the branch's file else the org.
 async function pageCheck(c, ctx) {
   const { s, api, proj } = ctx;
   const q = toolingOf(s, api);
-  let items, label, from;
+  // What explain's session saw on the page: a layout is then in no doubt, and its reader can give no page or app.
+  const form = ctx.forms?.[c.object];
+  let on, label, from;
   // The field on the org's describe, else the branch's file: a field the branch adds is not in the org yet.
   const fieldXml = branchField(proj, c.object, c.field);
   let f;
@@ -1320,14 +1394,18 @@ async function pageCheck(c, ctx) {
     if (!read.ok) return { check: c.id, name: c.field, status: 'fail', error: `${whoOf(c)} cannot read ${c.field}`, detail: `field-level security from ${read.from}` };
     security = `; readable from ${read.from}`;
   }
-  let landed = '';
+  let landed = '', unread = '', pages = [];
+  // on(name): every copy of a field on the form, each { behavior, rules }: a page may place one field more than once.
+  // API names are case-insensitive: a form may spell the field differently from the check.
+  const same = (a, b) => a?.toLowerCase() === b?.toLowerCase();
   if (c.flexiPage) {
     landed = `; the persona gets it from ${lands.level}`;
     label = `page ${c.flexiPage}`;
     const { xml, md } = await flexiPageOf(c, proj, q);
     from = xml ? 'branch file' : 'org';
     if (!xml && !md) throw new Error(`no FlexiPage ${c.flexiPage} on the branch or in the org`);
-    items = xml ? pageXml(xml) : pageJson(md);
+    const all = components(xml ?? md);
+    on = (name) => all.filter((x) => same(x.field, name)).map((x) => ({ behavior: x.behavior, rules: rulesFor(all, x) }));
   } else {
     // A namespaced object ns__Obj__c is its DeveloperName Obj and its NamespacePrefix ns.
     const [ns, devName] = c.object.endsWith('__c') ? splitNs(c.object.slice(0, -3)) : [null, null];
@@ -1342,30 +1420,65 @@ async function pageCheck(c, ctx) {
     if (!row && c.recordType) throw new Error(`no layout row for record type ${c.recordType} on ${c.object}`);
     if (!row) throw new Error(`no layout assigned to ${c.persona.profile} for ${c.object}`);
     label = `layout ${row.Layout.Name}`;
-    // ponytail: a layout whose name has characters Salesforce escapes in a file name (%28) is not found on the branch.
-    const xml = branchFile(proj, `layouts/${c.object}-${row.Layout.Name}.layout-meta.xml`);
+    const xml = layoutFile(proj, `${c.object}-${row.Layout.Name}`);
     from = xml ? 'branch file' : 'org';
     const md = xml ? null : (await q(`SELECT Metadata FROM Layout WHERE Id = '${sq(row.LayoutId)}'`))[0]?.Metadata;
     if (!xml && !md) throw new Error(`no layout ${row.Layout.Name} on the branch or in the org`);
-    items = xml ? layoutXml(xml) : layoutJson(md);
+    const items = Object.entries(xml ? layoutXml(xml) : layoutJson(md));
+    on = (name) => items.filter(([n]) => same(n, name)).map(([, behavior]) => ({ behavior, rules: [] }));
+    if (form !== 'pageLayout') pages = fieldPages(c.object, ctx);
+    unread = `; not checked: the Lightning page, only the layout was read (${pages.length ? `the Dynamic Forms page ${pages.join(', ')} can differ${form ? '' : ': give flexiPage and app for a persona who gets that page'}` : 'a Dynamic Forms page can differ'})`;
   }
   const base = { check: c.id, name: c.field };
-  // API names are case-insensitive: a layout may spell the field differently from the check.
-  const hit = Object.keys(items).find((k) => k.toLowerCase() === c.field.toLowerCase());
-  if (!hit) return { ...base, status: 'fail', error: `not on ${label}`, detail: `${label} from ${from}${landed}` };
-  const onForm = items[hit].toLowerCase() === 'required';
-  let detail = `${label} from ${from}: ${items[hit]}${security}${landed}`;
-  let actual = onForm;
-  if (!onForm) {
-    // Required on the field counts on the form too: the branch's field file first, else the org describe.
-    let fieldReq;
-    if (fromFile) fieldReq = REQUIRED_FILE.test(fieldXml);
-    else fieldReq = !f.nillable && f.createable && !f.defaultedOnCreate;
-    actual = fieldReq;
-    detail += `; field required ${fieldReq} from ${fromFile ? 'branch file' : 'org'}`;
+  // A form lists a compound field (Name, MailingAddress), not its parts, so a part it does not list is read by its compound.
+  const compound = same(f?.compoundFieldName, c.field) ? undefined : f?.compoundFieldName;
+  let copies = on(c.field);
+  const whole = copies.length ? undefined : compound;
+  if (whole) copies = on(whole);
+  // Required on the field counts on every form: the branch's field file first, else the org describe.
+  const fieldReq = fromFile ? REQUIRED_FILE.test(fieldXml) : !f.nillable && f.createable && !f.defaultedOnCreate;
+  const byField = `field required ${fieldReq} from ${fromFile ? 'branch file' : 'org'}`;
+  // The session saw a Dynamic Forms page, so the layout says nothing: only the field's own definition does.
+  if (form === 'page' && !fieldReq) return { ...base, status: 'handoff', error: `the form was a Dynamic Forms page of ${c.object}, not the layout: only the rendered page answers`, detail: `${label} from ${from}; ${byField}${unread}` };
+  if (form === 'page' && !copies.length) return { ...base, status: 'pass', detail: byField };
+  // The app says which page the persona gets, so it answers before the layout does; only the field's own definition stands without it.
+  if (c.app && !c.flexiPage && (!fieldReq || !copies.length)) {
+    const got = await appPages(c, ctx, objectName);
+    const refused = await appRefusal(c, ctx);
+    if (refused) throw new Error(refused);
+    const dyn = got.find((x) => x.places);
+    if (dyn) return { ...base, status: 'handoff', error: `the persona gets the Dynamic Forms page ${dyn.page}${dyn.type ? ` for record type ${dyn.type}` : ''} in ${c.app}, ${DIFFERS}: give flexiPage ${dyn.page}${dyn.type ? ` and recordType ${dyn.type}` : ''} too`, detail: `${label} from ${from}${unread}` };
+    unread = `; the persona gets ${[...new Set(got.map((x) => x.page ?? "Lightning's own page"))].join(', ')} in ${c.app}, which places no fields`;
   }
-  if (actual === c.expect.required) return { ...base, status: 'pass', detail };
-  return { ...base, status: 'fail', error: `required is ${actual}, the requirement says ${c.expect.required}`, detail };
+  if (!copies.length) return { ...base, status: 'fail', error: `not on ${label}`, detail: `${label} from ${from}${whole ? `; its compound field ${whole} is not on it either` : ''}${landed}${unread}` };
+  // Required on Name holds for LastName alone; on any other compound the form does not say for which part.
+  const ofName = same(whole, 'Name');
+  const notLast = ofName && !same(c.field, 'LastName');
+  const required = notLast ? [] : copies.filter((x) => x.behavior.toLowerCase() === 'required');
+  const unsaid = whole && !ofName && required.length > 0;
+  const ruled = required.flatMap((x) => x.rules);
+  const held = copies.map((x) => x.behavior).join(' | ');
+  // The form alone makes it required only when every copy says so and none of them can be hidden.
+  const onForm = required.length === copies.length && !ruled.length && !unsaid;
+  const via = whole ? `, read from its compound field ${whole}${notLast ? ', whose Required holds for LastName only' : ''}` : '';
+  let detail = `${label} from ${from}: ${held}${via}${security}${landed}`;
+  // ponytail: the record type's IsPersonType would tell the two apart; every Account goes to the page instead.
+  if (ofName && same(c.object, 'Account')) return { ...base, status: 'handoff', error: "Name on an Account is a person's name only on a person account: only the rendered page answers", detail: detail + unread };
+  const actual = onForm || fieldReq;
+  if (!onForm || (fieldReq && pages.length)) detail += `; ${byField}`;
+  detail += unread;
+  if (!actual && required.length) {
+    const why = [
+      unsaid && `${whole} is required, which does not say whether its part ${c.field} is`,
+      ruled.length && `required only while a visibility rule shows it (${ruled.map((r) => `${r.by ?? c.field}: ${ruleLine(r.rule)}`).join('; ')})`,
+      required.length < copies.length && `the page's ${copies.length} copies of the field differ in required`,
+    ].filter(Boolean).join('; ');
+    return { ...base, status: 'handoff', error: `${why}: only the rendered page answers`, detail };
+  }
+  if (actual !== c.expect.required) return { ...base, status: 'fail', error: `required is ${actual}, the requirement says ${c.expect.required}`, detail };
+  // A PASS of the layout alone stands only for a persona whose page places no fields.
+  if (pages.length && !c.app && !fieldReq) return { ...base, status: 'handoff', error: `the project holds the Dynamic Forms page ${pages.join(', ')} of ${c.object}, ${DIFFERS}: give app, or flexiPage and app for a persona who gets that page`, detail };
+  return { ...base, status: 'pass', detail };
 }
 
 // Whether the persona holds each permission a rule names: a custom one through SetupEntityAccess, a standard one through the
@@ -1437,10 +1550,14 @@ function orgObject(names, ctx) {
   if (!m.has(key)) m.set(key, readObject(names, ctx).catch((e) => { m.delete(key); throw e; }));
   return m.get(key);
 }
-async function readObject(names, { s, signal, soap = ranlog.soapPost }) {
-  const text = await soap(s, `<met:readMetadata><met:type>CustomObject</met:type>${names.map((n) => `<met:fullNames>${esc(n)}</met:fullNames>`).join('')}</met:readMetadata>`, { signal });
-  const rec = [].concat(ranlog.xmlObj(text).Envelope?.Body?.readMetadataResponse?.result?.records ?? []).find((r) => r && typeof r === 'object');
+async function readObject(names, ctx) {
+  const rec = await orgCopy('CustomObject', names, ctx);
   return rec && { actionOverrides: [].concat(rec.actionOverrides ?? []) };
+}
+// The org's copy of one item, by the first of its names the org holds.
+async function orgCopy(type, names, { s, signal, soap = ranlog.soapPost }) {
+  const text = await soap(s, `<met:readMetadata><met:type>${type}</met:type>${names.map((n) => `<met:fullNames>${esc(n)}</met:fullNames>`).join('')}</met:readMetadata>`, { signal });
+  return [].concat(ranlog.xmlObj(text).Envelope?.Body?.readMetadataResponse?.result?.records ?? []).find((r) => r && typeof r === 'object');
 }
 
 // The record page the persona gets in the check's app: its Profile as the org names it (Admin for System Administrator),
@@ -1448,7 +1565,7 @@ async function readObject(names, { s, signal, soap = ranlog.soapPost }) {
 async function personaPage(c, ctx) {
   const { s, api, proj } = ctx;
   const q = toolingOf(s, api);
-  const profile = (await q(`SELECT FullName FROM Profile WHERE Name = '${sq(c.persona.profile)}' LIMIT 1`))[0]?.FullName;
+  const profile = await perRun(pageReads, proj, `profile ${c.persona.profile.toLowerCase()}`, async () => (await q(`SELECT FullName FROM Profile WHERE Name = '${sq(c.persona.profile)}' LIMIT 1`))[0]?.FullName);
   if (!profile) throw new Error(`no profile ${c.persona.profile} in the org`);
   // The describe's name is the prefixed one in a namespaced org, and an assignment row may spell either.
   const d = await describeOf(ctx, c.object);
@@ -1462,7 +1579,7 @@ async function personaPage(c, ctx) {
   const [ans, bareApp] = splitNs(c.app);
   const appMd = async (rule) => (await q(`SELECT Metadata FROM CustomApplication WHERE DeveloperName = '${sq(bareApp)}'${rule} ORDER BY NamespacePrefix NULLS FIRST LIMIT 1`))[0]?.Metadata;
   // A bare name that is no local app may be a standard one, which Tooling keeps under NamespacePrefix 'standard'.
-  const app = ownFile(proj, (n) => `applications/${n}.app-meta.xml`, c.app) ?? (await appMd(nsRule('NamespacePrefix', ans, proj))) ?? (ans ? undefined : await appMd(" AND NamespacePrefix = 'standard'"));
+  const app = await perRun(pageReads, proj, `app ${c.app.toLowerCase()}`, async () => ownFile(proj, (n) => `applications/${n}.app-meta.xml`, c.app) ?? (await appMd(nsRule('NamespacePrefix', ans, proj))) ?? (ans ? undefined : await appMd(" AND NamespacePrefix = 'standard'")));
   if (!app) throw new Error(`no app ${c.app} on the branch or in the org`);
   const key = { object: names, profile, recordType: rt ? c.recordType : null, namespace: proj.namespace };
   const levels = (objectOverrides) => resolvePage({ app: { actionOverrides: overrides(app, 'actionOverrides'), profileActionOverrides: overrides(app, 'profileActionOverrides') }, objectOverrides }, key);
@@ -1624,7 +1741,7 @@ async function readAppRefusal(c, ctx) {
   // console apps: one list per run, a failed read not kept. A standard app named bare is written standard__X on the branch.
   const own = ownFile(proj, (n) => `applications/${n}.app-meta.xml`, c.app);
   const std = own == null && !c.app.includes('__') ? branchFile(proj, `applications/standard__${c.app}.app-meta.xml`) : null;
-  const nav = (own ?? std)?.replace(/<!--[\s\S]*?-->/g, '').match(/<navType>\s*([^<\s]+)\s*<\/navType>/)?.[1];
+  const nav = (own ?? std)?.match(/<navType>\s*([^<\s]+)\s*<\/navType>/)?.[1];
   const isConsole = nav != null || (own != null && !/^standard__/i.test(c.app)) ? nav === 'Console'
     : (await (ctx.consoles ??= rest("SELECT DeveloperName, NamespacePrefix FROM AppDefinition WHERE NavType = 'Console'").catch((e) => { delete ctx.consoles; throw e; }))).some((a) => named(a.NamespacePrefix, a.DeveloperName));
   if (!isConsole || await personaHas(c, 'StandardPermission', 'LightningConsoleAllowedForUser', ctx)) return null;
@@ -1796,7 +1913,7 @@ async function objectGrant(c, ctx, sobject, verb, memo) {
     orgGrants: async (ids) => (await rest(`SELECT Id FROM ${objectFrom(sobject, verb)} AND ParentId IN (${inList(ids)}) LIMIT 1`)).length > 0,
   });
   // A session-based yes still asks the All Data flags, which may give it outside the session; pick: the flag that decides.
-  const all = got.ok && !got.session ? null : await allData(c, ctx, verb === 'read');
+  const all = got.ok && !got.session ? null : await allData(c, ctx, verb);
   const pick = all && (!got.ok || !all.session) ? all : null;
   const ok = got.ok || Boolean(all);
   // The flag of whichever answered: the rows, else Modify or View All Data. memo.rows holds the query, so verbs run together share it.
@@ -1826,11 +1943,13 @@ async function sessionGrant(c, verb, ctx) {
 // The sets that grant one verb on the object, for a fail.
 const objectFrom = (sobject, verb) => `ObjectPermissions WHERE SobjectType = '${sq(sobject)}' AND Permissions${VERBS[verb][0]} = true`;
 
-// Modify All Data grants every object verb and View All Data read, with no rows (the org's are 000 Ids), so they are read
-// as user permissions, sets, groups and muting counted. Returns their source and whether a branch file decided, or null.
-async function allData(c, ctx, read) {
-  for (const [p, label] of [['ModifyAllData', 'Modify All Data'], ...(read ? [['ViewAllData', 'View All Data']] : [])]) {
-    const h = labelled(await personaHold(c, 'UserPermission', p, ctx), label);
+// The user permissions that give a verb on every object: Modify All Data gives each one, View All Data read alone.
+const allDataFor = (verb) => ['ModifyAllData', ...(verb === 'read' ? ['ViewAllData'] : [])];
+// They have no rows (the org's are 000 Ids), so they are read as user permissions, sets, groups and muting counted.
+// Returns their source and whether a branch file decided, or null.
+async function allData(c, ctx, verb) {
+  for (const p of allDataFor(verb)) {
+    const h = labelled(await personaHold(c, 'UserPermission', p, ctx), p.replace(/\B[A-Z]/g, ' $&'));
     if (h) return h;
   }
   return null;
@@ -2072,11 +2191,11 @@ async function flowData(c, ctx, xml) {
   return out;
 }
 
-// An object's describe, undefined for a 404, once per run; a failed one is not kept, so a later check asks again.
+// An object's describe, undefined for a 404, once per run; a blip is read again once, and a failed one is not kept.
 // A namespaced org answers a bare custom name with 404 (measured, PD-2208), so it is tried again as <ns>__<name>.
 function describeOf(ctx, o) {
   const m = (ctx.describes ??= new Map());
-  const one = (n) => ctx.api.call(ctx.s, `/sobjects/${n}/describe`, { as: 'admin', signal: ctx.signal }).catch((e) => { if (e.evidence?.status !== 404) throw e; });
+  const one = (n) => require('./validity').retryOnce(() => ctx.api.call(ctx.s, `/sobjects/${n}/describe`, { as: 'admin', signal: ctx.signal }), undefined, ctx.signal).catch((e) => { if (e.evidence?.status !== 404) throw e; });
   const ns = ctx.proj?.namespace;
   const bare = ns && o.split('__').length === 2;
   if (!m.has(o)) m.set(o, one(o).then((d) => d ?? (bare ? one(`${ns}__${o}`) : undefined)).catch((e) => { m.delete(o); throw e; }));
@@ -2104,14 +2223,46 @@ const canon = (v) => (v && typeof v === 'object' ? (Array.isArray(v) ? `[${v.map
 // A SharingRules body's rules by kind and name; xmlObj gives one rule as an object, more as an array.
 // A body or rule with only whitespace inside reads as text, not an element, so it holds no rules.
 const rulesOf = (o) => new Map(Object.entries(o && typeof o === 'object' ? o : {}).filter(([k]) => k !== 'fullName').flatMap(([kind, v]) => [].concat(v ?? []).filter((r) => r && typeof r === 'object').map((r) => [`${kind} ${r.fullName}`, r])));
-// Each branch rule is in the org, and each key it sets, but label and description, has its value in the org's rule.
+// Each branch rule is in the org (or off: it grants nothing), and each key it sets, but UNSEEN, has its value in the org's rule.
 // An empty or nil key sets nothing, so it decides on neither side; a key only the org sets (a newer API's) is no difference.
-const inOrg = (org, branch) => [...branch].every(([n, r]) => org.has(n) && Object.keys(r).every((k) => k === 'label' || k === 'description' || canon(r[k]) === '""' || canon(org.get(n)[k]) === canon(r[k])));
-const differs = (key) => `${key} on the branch differs from the org: deploy the sharing change, then run again`;
-// Why the org's sharing differs from the branch file behind a sharingRules/<O> or objects/<O>/<O> key, else null.
+const UNSEEN = ['label', 'description', 'masterLabel', 'fullName', 'version'];
+const inOrg = (org, branch, off = () => false) => [...branch].every(([n, r]) => (org.has(n) ? Object.keys(r).every((k) => UNSEEN.includes(k) || canon(r[k]) === '""' || canon(org.get(n)[k]) === canon(r[k])) : off(r)));
+const differs = (key, what = 'sharing change') => `${key} on the branch differs from the org: deploy the ${what}, then run again`;
+// A value with its names as one project spells them: case, runs of space, its own ns__ and the order of a list are no
+// difference. A quoted text of a rule's filter stays as it is.
+const plainly = (v, ns) => (Array.isArray(v) ? v.map((x) => plainly(x, ns)).sort((a, b) => (canon(a) < canon(b) ? -1 : 1))
+  : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, plainly(x, ns)]))
+    : String(v ?? '').split(/('[^']*'|"[^"]*")/).map((x, i) => (i % 2 ? x : x.toLowerCase().replace(/\s+/g, ' ').replace(/\w+/g, (w) => ownName(ns, w, { object: true })))).join('').trim());
+// An entry's switches (what it grants) against the rest of it, which says what it is about. An entry with every switch off
+// has no row in the org (measured on a scratch org: objects and user permissions).
+const isSwitch = ([k, v]) => k === 'visibility' || ['true', 'false', ''].includes(v);
+const allOff = (r) => { const on = Object.entries(r).filter(isSwitch).map(([, v]) => v); return on.length > 0 && on.every((v) => ['false', 'hidden', ''].includes(v)); };
+// The types compared entry by entry: the Metadata API type, its file, and its entries of a body. A mute of readable alone
+// stores no row (measured), so it is no entry.
+const entriesOf = (o) => new Map(Object.entries(o).flatMap(([kind, v]) => [].concat(v).filter((r) => r && typeof r === 'object').map((r) => [`${kind} ${canon(Object.fromEntries(Object.entries(r).filter((e) => !isSwitch(e) && !UNSEEN.includes(e[0]))))}`, r])));
+const COPIES = {
+  profiles: ['Profile', profileFile, entriesOf],
+  restrictionRules: ['RestrictionRule', ruleFile, (o) => new Map(Object.keys(o).length ? [['rule', o]] : [])],
+  mutingpermissionsets: ['MutingPermissionSet', muteFile, (o) => new Map([...entriesOf(o)].filter(([k, r]) => !k.startsWith('fieldPermissions ') || r.editable === 'true'))],
+};
+// Why the org's copy of a profile, restriction rule or muting set differs from the branch file, else null. A profile file can
+// be partial, so what it leaves out is no difference; a muting set's file is the whole set.
+async function copyDiffers(key, ctx) {
+  const { proj } = ctx;
+  const [type, file, entries] = COPIES[keyType(key)];
+  const name = key.split('/')[1];
+  const read = (o) => entries(plainly(o && typeof o === 'object' ? o : {}, proj.namespace));
+  const want = read(ranlog.xmlObj(branchFile(proj, file(name)) ?? '')[type]);
+  if (!want.size && type !== 'MutingPermissionSet') return null;
+  const have = read(await orgCopy(type, [name, ...(proj.namespace ? [`${proj.namespace}__${name}`] : [])], ctx));
+  const dropped = type === 'MutingPermissionSet' && [...have].some(([n, r]) => !want.has(n) && !allOff(r));
+  return dropped || !inOrg(have, want, type === 'RestrictionRule' ? undefined : allOff) ? differs(key, 'change') : null;
+}
+// Why the org's copy differs from the branch file behind a sharingRules/<O>, objects/<O>/<O> or COPIES key, else null.
 // An object file decides only by the sharing models it sets; a rule by its name and the keys the branch sets.
 async function sharingDiffers(key, ctx) {
-  const { s, api, proj, signal, soap = ranlog.soapPost } = ctx;
+  if (COPIES[keyType(key)]) return copyDiffers(key, ctx);
+  const { s, api, proj, signal } = ctx;
   const name = key.split('/')[1];
   if (keyType(key) === 'objects') {
     const xml = branchFile(proj, objectFile(name)) ?? '';
@@ -2125,9 +2276,8 @@ async function sharingDiffers(key, ctx) {
     if (!row) throw new Error(`EntityDefinition has no row for ${qualified}, so its sharing models cannot be compared`);
     return want.some(([col, v]) => row[col] !== v) ? differs(key) : null;
   }
-  const text = await soap(s, `<met:readMetadata><met:type>SharingRules</met:type><met:fullNames>${esc(name)}</met:fullNames></met:readMetadata>`, { signal });
-  const org = ranlog.xmlObj(text).Envelope?.Body?.readMetadataResponse?.result?.records;
-  const branch = ranlog.xmlObj(branchFile(proj, `sharingRules/${name}.sharingRules-meta.xml`) ?? '').SharingRules;
+  const org = await orgCopy('SharingRules', [name], ctx);
+  const branch = ranlog.xmlObj(branchFile(proj, copyFile(key)) ?? '').SharingRules;
   const [have, want] = [rulesOf(org), rulesOf(branch)];
   // A deploy adds and changes rules but never removes one, so a rule only the org holds is named apart.
   const extra = [...have].filter(([n]) => !want.has(n)).map(([, r]) => r.fullName);
@@ -2135,18 +2285,25 @@ async function sharingDiffers(key, ctx) {
   return why.length ? why.join('; ') : null;
 }
 // A key's compare, once per run for every check covering it; a failed read is not kept.
-const sharingOf = (key, ctx) => {
-  const m = (ctx.sharing ??= new Map());
-  if (!m.has(key)) m.set(key, sharingDiffers(key, ctx).catch((e) => { m.delete(key); throw e; }));
-  return m.get(key);
-};
+const comparesSeen = new WeakMap();
+const compareOf = (key, ctx) => perRun(comparesSeen, ctx.proj, key, () => sharingDiffers(key, ctx));
+// The file of a key that fromOrg gives.
+const copyFile = (key) => { const [type, name] = [keyType(key), key.split('/')[1]]; return COPIES[type] ? COPIES[type][1](name) : type === 'objects' ? objectFile(name) : `sharingRules/${name}.sharingRules-meta.xml`; };
+// The ERROR of a check that would answer from an org copy the change is not in yet, else null (Dave 2026-12-02 for sharing).
+// An item given with no since is no change: one with no file is not compared, and the text does not say which side is behind.
+async function notDeployed(c, ctx) {
+  try {
+    const differ = [];
+    for (const k of fromOrg(c, ctx.items)) {
+      if (ctx.since) differ.push(await compareOf(k, ctx));
+      else if (branchFile(ctx.proj, copyFile(k)) != null && (await compareOf(k, ctx))) differ.push(`${k}: the project and the org differ: retrieve or deploy, then run again`);
+    }
+    return differ.filter(Boolean).join('; ') || null;
+  } catch (e) { notUsage(e); return e.message; }
+}
 // Whether the persona's real user can read, edit, delete, transfer or share the one record match finds, from UserRecordAccess.
 async function recordAccessCheck(c, ctx) {
   const { s, api, sleep = nap, now = () => performance.now() } = ctx;
-  // A covered sharing change the diff makes and the org lacks: its answer is about the old sharing (Dave 2026-12-02).
-  const differ = [];
-  for (const k of (c.keys ?? []).filter((x) => ctx.items?.has(x))) differ.push(await sharingOf(k, ctx));
-  if (differ.some(Boolean)) throw new Error(differ.filter(Boolean).join('; '));
   const rest = queryOf(s, api);
   // A namespaced org's SOQL knows only the prefixed names the describe gives; an object neither form finds fails the query as before.
   const d = await describeOf(ctx, c.object);
@@ -2166,14 +2323,14 @@ async function recordAccessCheck(c, ctx) {
   // Object permissions are folded in; restriction rules are not (the object page says it ignores them).
   const q = `SELECT RecordId, HasReadAccess, HasEditAccess, HasDeleteAccess, HasTransferAccess, HasAllAccess FROM UserRecordAccess WHERE UserId = '${sq(user)}' AND RecordId = '${sq(found[0].Id)}'`;
   const asked = Object.keys(c.expect);
-  // With timeoutMs, a differing answer is read again every 500 ms, for sharing an async job writes.
-  // It stops when the naps or the clock reach timeoutMs, so slow reads cannot stretch the wait.
+  // With timeoutMs, read again every 500 ms until the answer matches, for sharing an async job writes. An expected no is
+  // read until the naps or the clock reach timeoutMs, as a share can still arrive: the last read decides.
   let got;
   const end = now() + (c.timeoutMs ?? 0);
   for (let left = c.timeoutMs ?? 0; ; left -= 500) {
     [got] = await rest(q);
     if (!got) throw new Error(`UserRecordAccess has no row for ${who?.Username ?? user} on ${found[0].Id}`);
-    if (asked.every((v) => got[ACCESS[v]] === c.expect[v]) || left <= 0 || now() >= end) break;
+    if (asked.every((v) => c.expect[v] && got[ACCESS[v]]) || left <= 0 || now() >= end) break;
     // A stop mid-wait leaves the answer unknown: no result, so the run lists the check STOPPED.
     if (ctx.signal?.aborted) return null;
     await sleep(500);
@@ -2196,8 +2353,8 @@ async function recordAccessCheck(c, ctx) {
   if (!off.length) return { ...base, status: 'pass' };
   return { ...base, status: 'fail', error: off.map((v) => `${v} is ${got[ACCESS[v]]}, the requirement says ${c.expect[v]}`).join('; ') };
 }
-// The active restriction and scoping rules, Tooling only (spec limit 54), once a run; only a refused read (400 INVALID_TYPE
-// for a user who cannot read the type, 11d) is kept as its cause; any other failure is that check's ERROR, and the next reads again.
+// The active restriction and scoping rules (Tooling, spec limit 54), once a run. A refused read (400 INVALID_TYPE, 11d) is kept
+// as its cause; any other, after its one retry (queryPaged), is the ERROR of each check that waited for it, and is not kept.
 const activeRules = (ctx) => (ctx.restrictionRules ??= toolingOf(ctx.s, ctx.api, ctx.signal)('SELECT DeveloperName, TargetEntity, EnforcementType FROM RestrictionRule WHERE IsActive = true').catch((e) => {
   if (!ctx.signal?.aborted && require('./validity').refused(e)) return { unread: e.message };
   ctx.restrictionRules = undefined;
@@ -2219,19 +2376,23 @@ async function ruleOpen(c, ctx, { rest, sobject, user, yes }) {
   const sets = `SELECT PermissionSetId FROM PermissionSetAssignment WHERE AssigneeId = '${sq(user)}' AND IsActive = true AND PermissionSet.HasActivationRequired = false`;
   const [sys, obj] = await Promise.all([rest(`SELECT PermissionsViewAllData, PermissionsModifyAllData FROM PermissionSet WHERE Id IN (${sets})`),
     rest(`SELECT PermissionsViewAllRecords, PermissionsModifyAllRecords FROM ObjectPermissions WHERE SobjectType = '${sq(sobject)}' AND ParentId IN (${sets})`)]);
-  const modify = sys.some((r) => r.PermissionsModifyAllData) || obj.some((r) => r.PermissionsModifyAllRecords);
-  const view = modify || sys.some((r) => r.PermissionsViewAllData) || obj.some((r) => r.PermissionsViewAllRecords);
+  const all = (verb) => allDataFor(verb).some((p) => sys.some((r) => r[`Permissions${p}`]));
+  const modify = all('edit') || obj.some((r) => r.PermissionsModifyAllRecords);
+  const view = modify || all('read') || obj.some((r) => r.PermissionsViewAllRecords);
   const verbs = yes.filter((v) => !(v === 'read' ? view : modify));
   return { verbs, note: `${which}${verbs.length < yes.length ? `; the user bypasses it for ${yes.filter((v) => !verbs.includes(v)).join(', ')} (${modify ? 'Modify All' : 'View All'})` : ''}` };
 }
 async function runRecordAccess(checks, ctx) {
+  // A read the stop cut short is no answer: the run lists the check STOPPED.
+  const one = async (c) => {
+    if (ctx.signal?.aborted) return null;
+    try { return await recordAccessCheck(c, ctx); } catch (e) { if (ctx.signal?.aborted) return null; notUsage(e); return { check: c.id, name: c.object, status: 'error', error: e.message }; }
+  };
+  // The checks that wait for sharing wait together: one after another, ten of them could take 20 minutes.
+  const waited = new Map(await Promise.all(checks.filter((c) => c.timeoutMs).map(async (c) => [c, await one(c)])));
   const out = [];
-  for (const c of checks) {
-    if (ctx.signal?.aborted) break;
-    // A read the stop cut short is no answer: the run lists the check STOPPED.
-    try { const r = await recordAccessCheck(c, ctx); if (r) out.push(r); } catch (e) { if (ctx.signal?.aborted) break; notUsage(e); out.push({ check: c.id, name: c.object, status: 'error', error: e.message }); }
-  }
-  return out;
+  for (const c of checks) out.push(waited.has(c) ? waited.get(c) : await one(c));
+  return out.filter(Boolean);
 }
 
 // One result per class: the check's own, else the entry classes its covered bundles import.
@@ -2344,7 +2505,7 @@ async function main(a, o = {}) {
   }
 }
 // counts gets the last line's numbers, and each result with the check that asked it, so a caller parses no line.
-async function run(a, { log = console.log, warn = console.error, git, sf, api = require('./api'), connect, signal, soap, sleep, now, counts } = {}) {
+async function run(a, { log = console.log, warn = console.error, git, sf, api = require('./api'), connect, signal, soap, sleep, now, counts, forms } = {}) {
   const time = {};
   const began = performance.now(); // not Date.now: a clock correction mid-run would bend a stage
   let proj;
@@ -2424,21 +2585,19 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
       warn(`${String(e.stderr).trim() || e.message}\n${USAGE}`);
       return 2;
     }
-    // Group members are asked of the org only for a check covering a changed permission set, so an unrelated check's group costs nothing.
+    // The org is asked what a persona holds only for a check covering such a change, so an unrelated check's group costs nothing.
     if (s) {
       const changedKeys = new Set(files.map((f) => itemOf(f, proj)?.key).filter(Boolean));
-      const need = file.checks.filter((c) => c.covers.some((k) => keyType(k) === 'permissionsets' && changedKeys.has(k)));
-      try { await groupMembers(need, proj, queryOf(s, api)); } catch (e) {
+      try { keysOf(await personaParts(file.checks, proj, changedKeys, queryOf(s, api), toolingOf(s, api))); } catch (e) {
         if (e.code !== 'API_ERROR') throw e;
         warn(`${a.org} could not be read: ${e.message}`);
         return 2;
       }
-      keysOf(need);
     }
     ({ items, other, gone, live } = changes(files, proj, new Set(file.checks.flatMap((c) => [...c.keys, ...c.selects]))));
     log(`since ${a.since}, ${files.length} files changed`);
     if (other.length) log(`not checkable yet: ${other.join(', ')}`);
-    if (files.some((f) => /(^|\/)profiles\//.test(f))) log('note: the layout a profile gets and its class access are read from the org, so a changed layoutAssignments or classAccesses is checked against the old profile');
+    if (files.some((f) => /(^|\/)profiles\//.test(f))) log('note: the layout a profile gets and its class access are read from the org, so a check that does not cover the profile answers a changed layoutAssignments or classAccesses from the old one');
     // The map of what a changed bundle or class could set off; a gap is a note and never changes the verdict.
     const starts = [...new Set(files.map((f) => itemOf(f, proj)).filter((x) => x && (x.type === 'lwc' || x.type === 'classes')).map((x) => x.key))]
       .filter((k) => (k.startsWith('lwc/') ? liveBundle(proj, k) : classFile(proj, classOf(k), '.cls')));
@@ -2467,7 +2626,7 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
     }
     time.diff = Math.round(performance.now() - tDiff);
   }
-  // A page map's items, with no ref: the checks all run, and what none covers is UNCOVERED, as a diff's would be.
+  // The items given, with no ref: the checks all run, and what none covers is UNCOVERED, as a diff's would be.
   if (mappedKeys) items = new Map(mappedKeys.map((k) => [k, []]));
   const uncovered = [...items.keys()].filter((k) => !covering(k).length);
   const wanted = (c) => (!a.since || [...items.keys()].some((k) => c.keys.includes(k) || c.selects.includes(k))) && (!only || only.test(c.id));
@@ -2479,7 +2638,7 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
   if (a.plan) {
     for (const k of items.keys()) log(`${k} ${covering(k).length ? covering(k).map((c) => c.id).join(', ') : 'UNCOVERED'}`);
     // A cover key the check does not read is dropped: named here, as the author meant it to count.
-    for (const c of file.checks.filter((x) => !only || only.test(x.id))) for (const k of c.covers.filter((x) => !c.keys.includes(x))) log(`NOTE ${c.id}: covers ${k}, which it does not read, so it covers nothing${keyType(k) === 'permissionsets' ? ' (--plan reads no org, so a member of a permission set group the persona names is not known)' : ''}`);
+    for (const c of file.checks.filter((x) => !only || only.test(x.id))) for (const k of c.covers.filter((x) => !c.keys.includes(x))) log(`NOTE ${c.id}: covers ${k}, which it does not read, so it covers nothing${UNKNOWN_IN_PLAN[keyType(k)] ? ` (--plan reads no org, so ${UNKNOWN_IN_PLAN[keyType(k)]} is not known)` : ''}`);
     // A classless check whose bundles import no Apex is an ERROR at run time, unless it covers a deleted item and FAILs as that; the plan says so, exit 0.
     for (const c of selected) if (c.kind === 'classAccess' && c.class == null && !c.covers.some((k) => gone.has(k)) && !c.covers.some((k) => k.startsWith('lwc/') && apexImports(proj, k).length)) log(`NOTE ${c.id}: no covered lwc bundle imports Apex on the branch, so it will be an ERROR at run time`);
     const ran = [...selected.map((c) => c.id), ...runnable.flatMap((c) => accessChecks(c, proj, runnable)).map((g) => `${g.id} ${g.class}`)];
@@ -2528,9 +2687,19 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
     if (signal?.aborted) break;
     const group = [...runnable, ...generated].filter((c) => runnerFor(c) === runner);
     if (!group.length) continue;
-    for (const r of await runner(group, { s, api, proj, sf: sf || execSf, org: a.org, since: a.since, items, live, files, signal, unrun, time, sleep, now, soap, cascade: a.cascade ? { post: soap, sleep } : undefined })) {
+    const ctx = { s, api, proj, sf: sf || execSf, org: a.org, since: a.since, items, live, files, signal, unrun, time, sleep, now, soap, forms, cascade: a.cascade ? { post: soap, sleep } : undefined };
+    const held = [];
+    for (const c of items.size ? group : []) { const error = await notDeployed(c, ctx); if (error) held.push({ check: c.id, name: c.object ?? c.class ?? c.flow ?? c.permission ?? c.covers[0], status: 'error', error }); }
+    if (signal?.aborted) break;
+    const ready = group.filter((c) => !held.some((r) => r.check === c.id));
+    for (const r of [...held, ...(ready.length ? await runner(ready, ctx) : [])]) {
       r.id = `${r.check}/${r.name}`;
-      if (!r.aside) r.requirement = group.find((c) => c.id === r.check).requirement;
+      const asker = r.aside ? null : group.find((c) => c.id === r.check);
+      // A result no check asked for is a runner bug: this throws.
+      if (!r.aside) r.requirement = asker.requirement;
+      // No check reads which picklist values a record type offers.
+      const types = a.since && !r.aside && r.status !== 'error' ? (asker.keys ?? []).filter((k) => items.has(k) && keyType(k) === 'recordTypes') : [];
+      if (types.length) r.detail = [r.detail, `not checked: the picklist values of ${types.join(', ')}`].filter(Boolean).join('; ');
       results.push(r);
       log(fmt(r));
       if (r.cascade) log(`  RAN ${r.cascade}`);
@@ -2577,4 +2746,4 @@ async function run(a, { log = console.log, warn = console.error, git, sf, api = 
   return uncovered.length || n('fail') || n('error') ? 1 : 0;
 }
 
-module.exports = { describeOf, describeField, NOT_PLACED, sq, sharingDiffers, visibleVerdicts, execSf, pkgDir, main, defaultConnect, notAdmin, generate, flowPlan, flowCheck, layoutXml, pageXml, itemOf, sameName, badChecks, changes, loadProject, readProject, Usage, apexImports, classFile, resolveCI, RUNNERS, validates, userObjectRead, USAGE };
+module.exports = { changedFiles, refRefused, allDataFor, describeOf, describeField, NOT_PLACED, sq, sharingDiffers, visibleVerdicts, execSf, pkgDir, main, defaultConnect, notAdmin, generate, flowPlan, flowCheck, layoutXml, itemOf, sameName, badChecks, changes, loadProject, readProject, Usage, apexImports, classFile, resolveCI, RUNNERS, validates, userObjectRead, USAGE };

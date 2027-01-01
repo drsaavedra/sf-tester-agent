@@ -142,6 +142,9 @@ test('a permission set or profile takes the smoke slice, even one a route names'
 
 test('tool code takes the smoke slice: the first tested route of each container, in catalogue order', () => {
   for (const f of ['src/cli.js', 'package.json', 'package-lock.json', '.github/workflows/validation.yml', 'test/fixture/sfdx-project.json', 'test/fixture/config/project-scratch-def.json']) assert.deepEqual(by(run([f])).smoke, ['a@rec', 'c@list', 'd@app'], f);
+  // src/rule.js, src/cascade.js and src/explain read these: a change of one selects what a change of src/ does.
+  for (const f of ['automation-scan/criteria.js', 'automation-scan/read.js', 'automation-scan/chain.js', 'automation-scan/stages.json']) assert.deepEqual(run([f]).ids, run(['src/rule.js']).ids, f);
+  assert.deepEqual(run(['automation-scan/README.md']).ids, [], 'control: a doc beside them selects nothing');
   assert.deepEqual(run(['src/combinations.json']).ids, [], 'the catalogue is its own rule');
   const tested = real.combinations.filter((e) => e.status === 'tested');
   const slice = run(['src/replay.js'], real, real).ids;

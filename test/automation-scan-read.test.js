@@ -114,6 +114,13 @@ test('a name with two declared types gives ambiguous writes', () => {
   assert.deepEqual(g.edges.filter((e) => e.kind === 'writes').map((e) => `${e.to} ${e.confidence}`).sort(), ['Field:A__c.X__c ambiguous', 'Field:A__c.X__c ambiguous', 'Field:B__c.X__c ambiguous', 'Field:B__c.X__c ambiguous']);
 });
 
+test('a variable written in another case than it is declared in keeps its type and its new record', () => {
+  const g = r.triggerGraph('T', `trigger T on A__c (after insert) { for (A__c Row : Trigger.new) { ROW.X__c = 1; } B__c Made = new B__c(); MADE.Y__c = 2; insert made; }`, null, new Map());
+  assert.deepEqual(g.edges.map((e) => [e.kind, e.to, !!e.built]), [['writes', 'Field:A__c.X__c', false], ['writes', 'Field:B__c.Y__c', true], ['dml', 'CustomObject:B__c', false]]);
+  const h = r.triggerGraph('T', 'trigger T on A__c (after insert) { new H().go(Trigger.new[0]); }', null, classes({ H: 'public class H { A__c Rec = new A__c(); void go(A__c rEC) { REC.X__c = 1; } }' }));
+  assert.deepEqual(h.edges.filter((e) => e.kind === 'writes').map((e) => [e.to, !!e.built]), [['Field:A__c.X__c', false]], 'the parameter, not the new record of the field');
+});
+
 test('async calls, callouts as blind spots, one level only, and Type.forName as a limit', () => {
   const cs = classes({
     Job: 'public class Job implements Queueable, Database.AllowsCallouts { public void execute(QueueableContext c) { HttpRequest q = new HttpRequest(); Deep.go(); } }',
@@ -153,6 +160,24 @@ test('read walks a metadata dir into sorted nodes and edges, skipping node_modul
     assert.equal(g.nodes.find((n) => n.id === 'Flow:F').source, `${d}flows/F.flow-meta.xml`);
     assert.deepEqual(g.edges.map((e) => `${e.from} ${e.kind} ${e.to}`), ['ApexClass:H writes Field:A__c.X__c', 'ApexTrigger:On calls ApexClass:H', 'ValidationRule:A__c.Cap reads Field:A__c.X__c']);
     assert.ok(g.edges.every((e) => ['extracted', 'inferred', 'ambiguous'].includes(e.confidence)));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a commented-out element is not read: no write from it, no Active trigger status, and the live element beside it stays', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scan-comment-'));
+  const put = (p, s) => { fs.mkdirSync(path.dirname(path.join(dir, p)), { recursive: true }); fs.writeFileSync(path.join(dir, p), s); };
+  const upd = (field) => `<recordUpdates><name>U_${field}</name><inputAssignments><field>${field}</field></inputAssignments><inputReference>$Record</inputReference></recordUpdates>`;
+  const start = '<object>A__c</object><recordTriggerType>Create</recordTriggerType><triggerType>RecordAfterSave</triggerType>';
+  put('flows/F.flow-meta.xml', flow(start, `<!-- was:\n${upd('Old__c')} -->${upd('New__c')}<!-- ${upd('Older__c')} -->`));
+  put('triggers/Off.trigger', 'trigger Off on A__c (before insert) { }');
+  put('triggers/Off.trigger-meta.xml', '<ApexTrigger><!-- <status>Active</status> --><status>Inactive</status></ApexTrigger>');
+  try {
+    const g = r.read(dir);
+    assert.deepEqual(g.nodes.map((n) => n.id), ['Flow:F']);
+    assert.deepEqual(g.edges.filter((e) => e.kind === 'writes').map((e) => e.to), ['Field:A__c.New__c']);
+    // Apex is not XML: the code between two strings that hold the comment marks is read.
+    put('triggers/On.trigger', "trigger On on A__c (before insert) { String a = '<!--'; for (A__c r : Trigger.new) r.X__c = 2; String b = '-->'; }");
+    assert.ok(r.read(dir).edges.some((e) => e.kind === 'writes' && e.from === 'ApexTrigger:On' && e.to === 'Field:A__c.X__c'));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

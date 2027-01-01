@@ -8,6 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const cli = require('../src/cli');
 const verify = require('../src/verify');
+const { components } = require('../src/page');
 const { SfUiError } = require('../src/errors');
 
 const RULE = 'objects/SfUiProbe__c/validationRules/SfUi_Count_Not_Negative';
@@ -30,7 +31,8 @@ function project(t, checks) {
 // The changed files exist on disk unless a test means them deleted.
 const touch = (dir, files) => files.forEach((f) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), '<x/>'); });
 const gitOf = (changed, head = []) => (args) => {
-  if (args.includes('--name-only')) return (args.includes('HEAD') && !args.some((x) => x.includes('...')) ? head : changed).join('\n');
+  if (args.includes('--name-only')) return (args.includes('HEAD') && !args.some((x) => x.includes('...')) ? head : changed).join('\0');
+  if (args.includes('--others')) return ''; // test/since.test.js has the untracked files, on real git
   throw new Error(`unexpected git ${args}`);
 };
 const D = 'force-app/main/default/';
@@ -172,8 +174,8 @@ test('a project file that resolves into the bench key at read time is refused, n
   // Every other project read goes through the same helper: only the check file and sfdx-project.json, which the guard judges, read directly.
   const direct = (f) => (fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8').match(/fs\.(readFileSync|copyFileSync|cpSync|createReadStream)\(/g) ?? []).length;
   assert.deepEqual([direct('verify.js'), direct('cascade.js')], [2, 1], 'verify.js: readProject and the check file; cascade.js: readIn itself');
-  // The visible, page, class, grants, recordAccess, flowAccess (check and element), grantedBy, runAs session-set, runAs session-grant, runAs group-member and sf_preflight UserEntityAccess org-lookup catches have end-to-end tests; the two matrix ones and matrix itself only this count.
-  assert.equal(fs.readFileSync(path.join(__dirname, '..', 'src', 'verify.js'), 'utf8').match(/notUsage\(e\)/g)?.length, 15);
+  // The visible, page, class, grants, recordAccess, flowAccess (check and element), grantedBy, runAs session-set, runAs session-grant, runAs group-member, org-copy compare and sf_preflight UserEntityAccess org-lookup catches have end-to-end tests; the two matrix ones and matrix itself only this count.
+  assert.equal(fs.readFileSync(path.join(__dirname, '..', 'src', 'verify.js'), 'utf8').match(/notUsage\(e\)/g)?.length, 16);
 });
 
 test('a class is one item for its source and meta file, an lwc file is its bundle, and only an Apex-calling bundle is checkable', { timeout: 30_000 }, (t) => {
@@ -599,6 +601,18 @@ test('with --since the payload carries every changed rule and field, covered or 
   assert.deepEqual(seen[0].files.filter((f) => /\.xml$|\.cls$/.test(f)), ['classes/SfTesterVerifyTest.cls', 'classes/SfTesterVerifyTest.cls-meta.xml', 'objects/SfUiProbe__c/fields/New__c.field-meta.xml', 'objects/SfUiProbe__c/validationRules/SfUi_Count_Not_Negative.validationRule-meta.xml']);
 });
 
+test('the payload carries a changed file byte for byte, its XML comments included', { timeout: 30_000 }, async (t) => {
+  const { dir, file, sf } = selecting(t);
+  const rel = `${D}${RULE}.validationRule-meta.xml`;
+  touch(dir, [rel]);
+  const bytes = Buffer.from('<?xml version="1.0" encoding="UTF-8"?>\r\n<!-- kept: \u00e9 -->\n<ValidationRule><active>true</active></ValidationRule>\n');
+  fs.writeFileSync(path.join(dir, rel), bytes);
+  let sent;
+  const read = (args, o) => { const f = path.join(o?.cwd ?? '', rel); if (o?.cwd && fs.existsSync(f)) sent = fs.readFileSync(f); return sf(args, o); };
+  await run(['verify', '--org', 'o', '--checks', file, '--since', 'main'], { git: gitOf([rel]), sf: read });
+  assert.deepEqual(sent, bytes);
+});
+
 test('the payload carries a permission set only when a selected grants object or field check\'s persona names it, with or without --since', { timeout: 30_000 }, async (t) => {
   const sets = (s) => s.files.filter((f) => f.startsWith('permissionsets/') && f.endsWith('.xml'));
   const files = [`${D}${RULE}.validationRule-meta.xml`, `${D}permissionsets/SfUi_Probe.permissionset-meta.xml`, `${D}permissionsets/SfUiBenchNew.permissionset-meta.xml`, `${D}permissionsets/Gone.permissionset-meta.xml`];
@@ -736,10 +750,13 @@ const FLEXI_XML = (v) => `<FlexiPage><flexiPageRegions><itemInstances><fieldInst
 
 test('layout and FlexiPage XML read to field maps, entities decoded; the fixture layouts say what the checks expect', () => {
   assert.deepEqual(verify.layoutXml(LAYOUT_XML('Edit').replace('Size__c', 'A&amp;B__c')), { Name: 'Required', 'A&B__c': 'Edit' });
-  assert.deepEqual(verify.pageXml(FLEXI_XML('required')), { Size__c: 'required', Name: 'none' });
+  assert.deepEqual(components(FLEXI_XML('required')).filter((x) => x.field).map((x) => [x.field, x.behavior]), [['Size__c', 'required'], ['Name', 'none']]);
   assert.equal(verify.layoutXml(read('layouts/SfUiTyped__c-SF UI Typed Layout.layout-meta.xml')).Size__c, 'Required');
   assert.equal(verify.layoutXml(read('layouts/SfUiTyped__c-SF UI Typed Alpha Layout.layout-meta.xml')).Size__c, 'Edit');
 });
+
+// What each answer of a check with no flexiPage says it did not read.
+const LAYOUT_ONLY = '; not checked: the Lightning page, only the layout was read (a Dynamic Forms page can differ)';
 
 // The app the org's Tooling API gives by default: it sends the gate and dynamic objects to the pages the componentVisible tests read.
 const view = (content, object) => ({ actionName: 'View', type: 'Flexipage', content, formFactor: 'Large', pageOrSobjectType: object });
@@ -856,14 +873,42 @@ test('pageRequired takes the layout from the branch first, the org otherwise, an
   const p = pageProject(t, LAYOUT_XML('Required'));
   const branch = await go(p, org({ md: ORG_MD('Edit') }));
   assert.equal(branch.code, 0);
-  assert.equal(branch.out[0], 'PASS size Size__c (layout SF UI Typed Layout from branch file: Required; readable from org) [predicted]');
+  assert.equal(branch.out[0], `PASS size Size__c (layout SF UI Typed Layout from branch file: Required; readable from org${LAYOUT_ONLY}) [predicted]`);
   const q = pageProject(t);
   const fromOrg = await go(q, org({ md: ORG_MD('Required') }));
-  assert.equal(fromOrg.out[0], 'PASS size Size__c (layout SF UI Typed Layout from org: Required; readable from org) [predicted]');
+  assert.equal(fromOrg.out[0], `PASS size Size__c (layout SF UI Typed Layout from org: Required; readable from org${LAYOUT_ONLY}) [predicted]`);
   const weak = await go(pageProject(t, LAYOUT_XML('Edit')), org({ md: ORG_MD('Required'), describe: { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: true } }));
   assert.equal(weak.code, 1);
-  assert.match(weak.out[0], /^FAIL size Size__c required is false, the requirement says true \(layout SF UI Typed Layout from branch file: Edit; readable from org; field required false from org\)/);
+  assert.match(weak.out[0], /^FAIL size Size__c required is false, the requirement says true \(layout SF UI Typed Layout from branch file: Edit; readable from org; field required false from org; not checked: the Lightning page, /);
   assert.equal(weak.out.at(-1), 'changed 0, covered 0, uncovered 0, ran 1, passed 0, failed 1');
+});
+
+test('pageRequired finds a branch layout whose file name Salesforce escaped, by its decoded name', { timeout: 30_000 }, async (t) => {
+  const ask = async (layout, files) => {
+    const p = pageProject(t);
+    for (const [name, behavior] of files) { const f = path.join(p.dir, D, `layouts/${name}.layout-meta.xml`); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, LAYOUT_XML(behavior)); }
+    return (await go(p, org({ layout, md: ORG_MD('Edit') }))).out[0];
+  };
+  const found = (layout) => `PASS size Size__c (layout ${layout} from branch file: Required; readable from org${LAYOUT_ONLY}) [predicted]`;
+  for (const [layout, file] of [
+    ['Typed (Sales) Layout', 'SfUiTyped__c-Typed %28Sales%29 Layout'],
+    ['Typed A/B Layout', 'SfUiTyped__c-Typed A%2FB Layout'],
+    ['Typed (Sales) Layout', 'sfuityped__c-typed %28sales%29 layout'],
+    ['Typed 50% Layout', 'SfUiTyped__c-Typed 50% Layout'], // does not decode: compared as it is
+    ['Typed %28 Layout', 'SfUiTyped__c-Typed %2528 Layout'],
+  ]) assert.equal(await ask(layout, [[file, 'Required']]), found(layout), file);
+  const other = await ask('Typed (Sales) Layout', [['SfUiTyped__c-Typed %28Service%29 Layout', 'Required']]);
+  assert.match(other, /^FAIL size .*layout Typed \(Sales\) Layout from org: Edit/, 'another layout\'s file never answers');
+  const literal = await ask('Typed %28 Layout', [['SfUiTyped__c-Typed %28 Layout', 'Required']]);
+  assert.match(literal, /^FAIL size .*from org: Edit/, 'the file of "Typed ( Layout" is not the file of "Typed %28 Layout"');
+  // The two names differ by escape too, so that a disk that ignores case holds both files.
+  const exact = await ask('Typed (b) Layout', [['SfUiTyped__c-Typed %28B%29 Layout', 'Edit'], ['SfUiTyped__c-Typed (b) Layout', 'Required']]);
+  assert.equal(exact, found('Typed (b) Layout'), 'the exact name wins over a differently cased one');
+  const two = pageProject(t, LAYOUT_XML('Edit'));
+  fs.writeFileSync(path.join(two.dir, 'sfdx-project.json'), JSON.stringify({ packageDirectories: [{ path: 'force-app' }, { path: 'other' }], sourceApiVersion: '66.0' }));
+  fs.mkdirSync(path.join(two.dir, 'other/layouts'), { recursive: true });
+  fs.writeFileSync(path.join(two.dir, 'other/layouts/SfUiTyped__c-Typed %28Sales%29 Layout.layout-meta.xml'), LAYOUT_XML('Required'));
+  assert.equal((await go(two, org({ layout: 'Typed (Sales) Layout', md: ORG_MD('Edit') }))).out[0], found('Typed (Sales) Layout'), 'a second package directory is read when the first has no such layout');
 });
 
 test('a check whose branch file resolves into the bench key at read time is refused, not an ERROR line, no org', { timeout: 30_000 }, async (t) => {
@@ -873,6 +918,118 @@ test('a check whose branch file resolves into the bench key at read time is refu
   const layout = path.join(p.dir, D, 'layouts/SfUiTyped__c-SF UI Typed Layout.layout-meta.xml');
   intoKey(key, layout);
   refused(await go(p, org({ md: ORG_MD('Edit') })), layout);
+});
+
+// A project whose size check names no flexiPage, with these FlexiPage files and changes to the check.
+const DYN_FIELD = '<itemInstances><fieldInstance><fieldItem>Record.Size__c</fieldItem><identifier>f</identifier></fieldInstance></itemInstances>';
+const dynFile = (object, { type = 'RecordPage', items = DYN_FIELD } = {}) => `<FlexiPage><flexiPageRegions>${items}</flexiPageRegions><sobjectType>${object}</sobjectType><type>${type}</type></FlexiPage>`;
+const besideDyn = async (t, { pages = { Typed_Page: dynFile('sfuityped__c') }, check = {}, ...o } = {}) => {
+  const p = pageProject(t);
+  for (const [name, xml] of Object.entries(pages)) { const f = path.join(p.dir, D, `flexipages/${name}.flexipage-meta.xml`); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, xml); }
+  const c = JSON.parse(fs.readFileSync(p.file, 'utf8'));
+  Object.assign(c.checks[0], check);
+  fs.writeFileSync(p.file, JSON.stringify(c));
+  const at = org({ typed: true, md: ORG_MD('Required'), ...o });
+  const r = await run(['verify', '--org', 'x', '--checks', p.file], { api: at.api, soap: at.soap });
+  return { line: r.out[0], code: r.code, asked: at.asked };
+};
+
+test('pageRequired with no flexiPage hands off a PASS of the layout alone when the project holds a Dynamic Forms page of the object, and names it', { timeout: 30_000 }, async (t) => {
+  const plain = await besideDyn(t, { pages: {} });
+  assert.match(plain.line, /^PASS size Size__c /, plain.line);
+  const held = await besideDyn(t);
+  assert.match(held.line, /^NEEDS BROWSER size Size__c the project holds the Dynamic Forms page Typed_Page of SfUiTyped__c, .*: give app, or flexiPage and app for a persona who gets that page \(layout SF UI Typed Layout from org: Required;/, held.line);
+  assert.equal(held.code, 0);
+  assert.deepEqual(held.asked.filter((q) => !plain.asked.includes(q)), [], 'no org call for it');
+  // Controls: a page of another object, one that is no record page, one with no field on it, and one with the field in a comment.
+  const none = await besideDyn(t, { pages: { A: dynFile('Account'), B: dynFile('SfUiTyped__c', { type: 'AppPage' }), C: dynFile('SfUiTyped__c', { items: '<itemInstances/>' }), E: dynFile('SfUiTyped__c', { items: `<!-- ${DYN_FIELD} -->` }) } });
+  assert.match(none.line, /^PASS size Size__c .*only the layout was read/, none.line);
+});
+
+test('pageRequired beside a Dynamic Forms page keeps a FAIL of the layout, a record type error and what the field itself decides', { timeout: 30_000 }, async (t) => {
+  const optional = await besideDyn(t, { md: ORG_MD('Edit') });
+  assert.match(optional.line, /^FAIL size Size__c required is false, the requirement says true \(.*only the layout was read \(the Dynamic Forms page Typed_Page can differ/, optional.line);
+  assert.equal(optional.code, 1);
+  const off = await besideDyn(t, { md: { layoutSections: [] } });
+  assert.match(off.line, /^FAIL size Size__c not on layout SF UI Typed Layout \(.*Typed_Page can differ/, off.line);
+  const typo = await besideDyn(t, { check: { recordType: 'Beta_Typo' } });
+  assert.match(typo.line, /^ERROR size Size__c no record type Beta_Typo on SfUiTyped__c$/, typo.line);
+  const unnamed = await besideDyn(t, { check: { recordType: undefined } });
+  assert.match(unnamed.line, /^ERROR size Size__c name a recordType: SfUiTyped__c has record types$/, unnamed.line);
+  // Required on the field itself, so on every form: with the layout's Required and without it.
+  const describe = { name: 'Size__c', nillable: false, createable: true, defaultedOnCreate: false };
+  for (const b of ['Required', 'Edit']) {
+    const own = await besideDyn(t, { md: ORG_MD(b), describe });
+    assert.match(own.line, new RegExp(`^PASS size Size__c \\(layout SF UI Typed Layout from org: ${b}.*; field required true from org`), own.line);
+  }
+  // An optional field is not decided by its definition, as a page can make it required.
+  assert.match((await besideDyn(t, { md: ORG_MD('Edit'), check: { expect: { required: false } } })).line, /^NEEDS BROWSER size Size__c /);
+});
+
+test('pageRequired with an app and no flexiPage asks which page the persona gets there, and its advice can be followed', { timeout: 30_000 }, async (t) => {
+  const check = { app: 'SfUi_App' };
+  const placing = (field) => ({ flexiPageRegions: [{ itemInstances: field ? [{ fieldInstance: { fieldItem: `Record.${field}`, fieldInstanceProperties: [{ name: 'uiBehavior', value: 'required' }] } }] : [{ componentInstance: { componentName: 'force:detailPanel' } }] }] });
+  const bare = await besideDyn(t, { check, flexi: placing(null) });
+  assert.match(bare.line, /^PASS size Size__c \(layout SF UI Typed Layout from org: Required.*; the persona gets SfUi_Dyn_Typed in SfUi_App, which places no fields\) \[predicted\]$/, bare.line);
+  const standard = await besideDyn(t, { check, appMd: { actionOverrides: [], profileActionOverrides: [] } });
+  assert.match(standard.line, /^PASS size Size__c .*; the persona gets Lightning's own page in SfUi_App, which places no fields\) \[predicted\]$/, standard.line);
+  const dyn = await besideDyn(t, { check, flexi: placing('Size__c') });
+  assert.match(dyn.line, /^NEEDS BROWSER size Size__c the persona gets the Dynamic Forms page SfUi_Dyn_Typed in SfUi_App, .*: give flexiPage SfUi_Dyn_Typed too \(/, dyn.line);
+  assert.match((await besideDyn(t, { check: { ...check, flexiPage: 'SfUi_Dyn_Typed' }, flexi: placing('Size__c') })).line, /^PASS size Size__c \(page SfUi_Dyn_Typed /);
+  // The app finds a page that only the org holds.
+  assert.match((await besideDyn(t, { pages: {}, check, flexi: placing('Size__c') })).line, /^NEEDS BROWSER size Size__c the persona gets the Dynamic Forms page SfUi_Dyn_Typed /);
+  assert.match((await besideDyn(t, { check, flexi: placing(null), appSets: [] })).line, /^ERROR size Size__c Standard Platform User cannot open app SfUi_App/);
+  assert.match((await besideDyn(t, { check, flexi: null })).line, /^ERROR size Size__c no FlexiPage SfUi_Dyn_Typed on the branch or in the org/, 'the page it gets cannot be read');
+  // One layout for every record type: no recordType is asked for, and each type's page is read.
+  const rows = [{ LayoutId: '00hDEFAULT', Layout: { Name: 'Default Layout' }, RecordTypeId: null }];
+  const untyped = { check: { ...check, recordType: undefined }, rows };
+  assert.match((await besideDyn(t, { ...untyped, flexi: placing(null) })).line, /^PASS size Size__c \(layout Default Layout /);
+  const appMd = { actionOverrides: [], profileActionOverrides: [{ ...view('SfUi_Dyn_Typed', 'SfUiTyped__c'), profile: 'StandardAul', recordType: 'SfUiTyped__c.Beta_Type' }] };
+  const beta = await besideDyn(t, { ...untyped, appMd, flexi: placing('Size__c') });
+  assert.match(beta.line, /^NEEDS BROWSER size Size__c the persona gets the Dynamic Forms page SfUi_Dyn_Typed for record type Beta_Type in SfUi_App, .*: give flexiPage SfUi_Dyn_Typed and recordType Beta_Type too \(/, beta.line);
+  assert.match(verify.badChecks({ checks: [{ ...page('p', [LAYOUT]), app: 'a b' }] })[0], /^p: app must be a plain API name/);
+  assert.match(verify.badChecks({ checks: [{ ...page('p', [LAYOUT]), form: 'pageLayout' }] })[0], /^p: form is no key of a check/);
+});
+
+// The page the persona gets answers before the layout does, so a FAIL of the layout needs it as much as a PASS.
+test('pageRequired with an app finds the page before a FAIL of the layout too', { timeout: 30_000 }, async (t) => {
+  const check = { app: 'SfUi_App' };
+  const placing = (field) => ({ flexiPageRegions: [{ itemInstances: field ? [{ fieldInstance: { fieldItem: `Record.${field}` } }] : [{ componentInstance: { componentName: 'force:detailPanel' } }] }] });
+  for (const [md, said] of [[ORG_MD('Edit'), 'required is false, the requirement says true'], [{ layoutSections: [] }, 'not on layout SF UI Typed Layout']]) {
+    const ask = (o) => besideDyn(t, { md, check, ...o });
+    const dyn = await ask({ flexi: placing('Size__c') });
+    assert.match(dyn.line, /^NEEDS BROWSER size Size__c the persona gets the Dynamic Forms page SfUi_Dyn_Typed in SfUi_App, .*: give flexiPage SfUi_Dyn_Typed too \(layout SF UI Typed Layout from org/, dyn.line);
+    const bare = await ask({ flexi: placing(null) });
+    assert.match(bare.line, new RegExp(`^FAIL size Size__c ${said} \\(.*; the persona gets SfUi_Dyn_Typed in SfUi_App, which places no fields\\)`), bare.line);
+    const standard = await ask({ appMd: { actionOverrides: [], profileActionOverrides: [] } });
+    assert.match(standard.line, new RegExp(`^FAIL size Size__c ${said} \\(.*; the persona gets Lightning's own page in SfUi_App`), standard.line);
+    assert.match((await ask({ appMd: null })).line, /^ERROR size Size__c no app SfUi_App on the branch or in the org/);
+    assert.match((await ask({ flexi: placing(null), appSets: [] })).line, /^ERROR size Size__c Standard Platform User cannot open app SfUi_App/);
+  }
+  // Required on the field itself: the layout's answer holds on each form that has the field, and only then.
+  const describe = { name: 'Size__c', nillable: false, createable: true, defaultedOnCreate: false };
+  const own = await besideDyn(t, { check, describe, md: ORG_MD('Edit'), flexi: placing('Size__c') });
+  assert.match(own.line, /^PASS size Size__c /, own.line);
+  assert.ok(!own.asked.some((q) => /FROM CustomApplication/.test(q)), 'the field decides, so no page is looked for');
+  assert.match((await besideDyn(t, { check, describe, md: { layoutSections: [] }, flexi: placing('Size__c') })).line, /^NEEDS BROWSER size Size__c the persona gets/);
+});
+
+test('layout checks with an app read the profile, the app and each page once a run, not once a record type', { timeout: 30_000 }, async (t) => {
+  const p = pageProject(t);
+  const c = JSON.parse(fs.readFileSync(p.file, 'utf8'));
+  const { recordType, ...one } = { ...c.checks[0], app: 'SfUi_App' };
+  fs.writeFileSync(p.file, JSON.stringify({ checks: [one, { ...one, id: 'again' }] }));
+  const o = org({ typed: ['A_Type', 'B_Type', 'C_Type'], md: ORG_MD('Required'), rows: [{ LayoutId: '00hDEFAULT', Layout: { Name: 'Default Layout' }, RecordTypeId: null }], flexi: { flexiPageRegions: [] } });
+  const r = await go(p, o);
+  for (const id of ['size', 'again']) assert.ok(r.out.some((l) => l.startsWith(`PASS ${id} `) && l.includes('the persona gets SfUi_Dyn_Typed in SfUi_App')), r.out.join('\n'));
+  const count = (re) => o.asked.filter((q) => re.test(q)).length;
+  assert.deepEqual([/FROM Profile WHERE Name/, /FROM CustomApplication/, /FROM FlexiPage/].map(count), [1, 1, 1], o.asked.join('\n'));
+});
+
+test('a layout check lists the bench key once for all the FlexiPage files of the project', { timeout: 30_000 }, async (t) => {
+  const homes = t.mock.method(require('node:os'), 'homedir');
+  const count = async (n) => { homes.mock.resetCalls(); await besideDyn(t, { pages: Object.fromEntries(Array.from({ length: n }, (_, i) => [`P${i}`, dynFile('Account')])) }); return homes.mock.callCount(); };
+  assert.equal(await count(12), await count(1));
 });
 
 test('pageRequired picks the record type row, else the default row, and escapes every value in a query', { timeout: 30_000 }, async (t) => {
@@ -951,10 +1108,10 @@ test('a record type name that several rows match takes the active one, then the 
 test('a field not on the layout is FAIL whatever the expectation says; field-level required counts', { timeout: 30_000 }, async (t) => {
   const o = org({ md: { layoutSections: [{ layoutColumns: [{ layoutItems: [{ field: 'Name', behavior: 'Required' }] }] }] } });
   const gone = await go(pageProject(t), o);
-  assert.match(gone.out[0], /^FAIL size Size__c not on layout SF UI Typed Layout \(layout SF UI Typed Layout from org\)/);
+  assert.match(gone.out[0], /^FAIL size Size__c not on layout SF UI Typed Layout \(layout SF UI Typed Layout from org; not checked: the Lightning page, /);
   const p = pageProject(t, LAYOUT_XML('Edit'), '<CustomField><required>true</required></CustomField>');
   const fieldLevel = await go(p, org());
-  assert.match(fieldLevel.out[0], /^PASS size Size__c \(layout SF UI Typed Layout from branch file: Edit; field required true from branch file\)/);
+  assert.match(fieldLevel.out[0], /^PASS size Size__c \(layout SF UI Typed Layout from branch file: Edit; field required true from branch file; not checked: the Lightning page, /);
   const describe = await go(pageProject(t, LAYOUT_XML('Edit')), org({ describe: { name: 'Size__c', nillable: false, createable: true, defaultedOnCreate: false } }));
   assert.match(describe.out[0], /field required true from org/);
   const nothing = await go(pageProject(t, LAYOUT_XML('Edit')), org({ describe: { name: 'Other__c' } }));
@@ -972,6 +1129,57 @@ test('a check that names a flexiPage reads that page: its uiBehavior on the bran
   fs.writeFileSync(f, FLEXI_XML('readonly'));
   const b = await go(p, org1);
   assert.match(b.out[0], /^FAIL dyn Size__c required is false, the requirement says true \(page SfUi_Dyn_Typed from branch file: readonly; readable from org; the persona gets it from app; field required false from org\)/);
+});
+
+// One placement of Size__c as the branch XML and as the org's Tooling JSON hold it; stage gives it a visibility rule.
+const placedXml = ([ui, stage]) => `<itemInstances><fieldInstance><fieldInstanceProperties><name>uiBehavior</name><value>${ui}</value></fieldInstanceProperties><fieldItem>Record.Size__c</fieldItem><identifier>Size_${ui}</identifier>${stage ? `<visibilityRule><criteria><leftValue>{!Record.Stage__c}</leftValue><operator>EQUAL</operator><rightValue>${stage}</rightValue></criteria></visibilityRule>` : ''}</fieldInstance></itemInstances>`;
+const placedJson = ([ui, stage]) => ({ fieldInstance: { fieldItem: 'Record.Size__c', identifier: `Size_${ui}`, fieldInstanceProperties: [{ name: 'uiBehavior', value: ui }], visibilityRule: stage ? { booleanFilter: null, criteria: [{ leftValue: '{!Record.Stage__c}', operator: 'EQUAL', rightValue: stage }] } : null } });
+// The answer for Size__c on a page, from the branch file and from the org.
+const onPage = async (t, { xml, json, required = true, describe }) => {
+  const make = () => project(t, [{ ...page('dyn', ['flexipages/SfUi_Dyn_Typed']), flexiPage: 'SfUi_Dyn_Typed', app: 'SfUi_App', recordType: 'Master', expect: { required } }]);
+  const p = make();
+  put(p, 'flexipages/SfUi_Dyn_Typed.flexipage-meta.xml', `<FlexiPage>${xml}</FlexiPage>`);
+  const o = () => org({ flexi: { flexiPageRegions: json }, ...(describe && { describe }) });
+  return { 'branch file': await go(p, o()), org: await go(make(), o()) };
+};
+const placements = (list) => ({ xml: `<flexiPageRegions>${list.map(placedXml).join('')}<name>main</name><type>Region</type></flexiPageRegions>`, json: [{ name: 'main', type: 'Region', itemInstances: list.map(placedJson) }] });
+
+test('pageRequired hands off when a copy the page makes required has a visibility rule, whatever the order and the expectation', { timeout: 30_000 }, async (t) => {
+  for (const list of [[['required', 'Lost']], [['required', 'Lost'], ['none', 'Open']], [['none', 'Open'], ['required', 'Lost']], [['required', 'Lost'], ['required', 'Open']]]) for (const required of [true, false]) {
+    for (const [from, r] of Object.entries(await onPage(t, { ...placements(list), required }))) {
+      assert.match(r.out[0], /^NEEDS BROWSER dyn Size__c /, `${from} ${JSON.stringify(list)} ${r.out[0]}`);
+      assert.match(r.out[0], /required only while a visibility rule shows it \(Size_required: \{!Record\.Stage__c\} EQUAL Lost/);
+      assert.ok(r.out[0].includes(`page SfUi_Dyn_Typed from ${from}: `), r.out[0]);
+      assert.equal(r.code, 0);
+    }
+  }
+});
+
+test('pageRequired hands off when the page makes one copy of the field required and another not', { timeout: 30_000 }, async (t) => {
+  for (const list of [[['required'], ['none']], [['readonly'], ['required']], [['required'], ['none', 'Open']]]) {
+    for (const r of Object.values(await onPage(t, placements(list)))) assert.match(r.out[0], new RegExp(`^NEEDS BROWSER dyn Size__c the page's 2 copies of the field differ in required: only the rendered page answers .*: ${list[0][0]} \\| ${list[1][0]};`), r.out[0]);
+  }
+});
+
+test('pageRequired still answers when the copies agree with no rule, or no copy is required', { timeout: 30_000 }, async (t) => {
+  for (const r of Object.values(await onPage(t, placements([['required'], ['required']])))) assert.match(r.out[0], /^PASS dyn Size__c \(page SfUi_Dyn_Typed from (org|branch file): required \| required;/);
+  // A rule on a copy that is not required cannot make the field required.
+  for (const r of Object.values(await onPage(t, { ...placements([['none', 'Open'], ['readonly', 'Lost']]), required: false }))) assert.match(r.out[0], /^PASS dyn Size__c \(page SfUi_Dyn_Typed from (org|branch file): none \| readonly;.*field required false from org/);
+});
+
+test('pageRequired hands off for a required field in a container that has a visibility rule', { timeout: 30_000 }, async (t) => {
+  const rule = '<visibilityRule><criteria><leftValue>{!Record.Stage__c}</leftValue><operator>EQUAL</operator><rightValue>Lost</rightValue></criteria></visibilityRule>';
+  const xml = (r) => `<flexiPageRegions>${placedXml(['required'])}<name>Facet-1</name><type>Facet</type></flexiPageRegions><flexiPageRegions><itemInstances><componentInstance><componentInstanceProperties><name>columns</name><value>Facet-1</value></componentInstanceProperties><componentName>flexipage:fieldSection</componentName><identifier>details</identifier>${r}</componentInstance></itemInstances><name>main</name><type>Region</type></flexiPageRegions>`;
+  const json = (r) => [{ name: 'Facet-1', type: 'Facet', itemInstances: [placedJson(['required'])] }, { name: 'main', type: 'Region', itemInstances: [{ componentInstance: { componentName: 'flexipage:fieldSection', identifier: 'details', componentInstanceProperties: [{ name: 'columns', value: 'Facet-1' }], visibilityRule: r } }] }];
+  const ruled = await onPage(t, { xml: xml(rule), json: json({ booleanFilter: null, criteria: [{ leftValue: '{!Record.Stage__c}', operator: 'EQUAL', rightValue: 'Lost' }] }) });
+  for (const r of Object.values(ruled)) assert.match(r.out[0], /^NEEDS BROWSER dyn Size__c .*\(details: \{!Record\.Stage__c\} EQUAL Lost\)/, r.out[0]);
+  // Control: the same section with no rule.
+  for (const r of Object.values(await onPage(t, { xml: xml(''), json: json(null) }))) assert.match(r.out[0], /^PASS dyn Size__c /, r.out[0]);
+});
+
+test('pageRequired answers a field required at field level from the field, whatever rule or copy the page has', { timeout: 30_000 }, async (t) => {
+  const describe = { name: 'Size__c', nillable: false, createable: true, defaultedOnCreate: false };
+  for (const list of [[['required', 'Lost']], [['required'], ['none']]]) for (const r of Object.values(await onPage(t, { ...placements(list), describe }))) assert.match(r.out[0], /^PASS dyn Size__c \(.*field required true from org\)/, r.out[0]);
 });
 
 test('a flexiPage check that names a record type the object lacks, or one inactive, is an ERROR; a real one or Master passes', { timeout: 30_000 }, async (t) => {
@@ -1370,6 +1578,58 @@ test('pageRequired reads a compound field\'s part by its compound\'s row', { tim
   assert.ok(o.asked.some((q) => q.includes("Field = 'SfUiTyped__c.Whole__c'")), o.asked.join('\n'));
 });
 
+// A standard Contact's parts as the describe gives them: LastName is required on the field, the others are not.
+const partOf = (name, compoundFieldName, nillable = true) => ({ name, compoundFieldName, nillable, createable: true, defaultedOnCreate: false });
+const PARTS = [partOf('Name', 'Name'), partOf('LastName', 'Name', false), partOf('FirstName', 'Name'), partOf('MailingCity', 'MailingAddress'), partOf('OtherCity', 'OtherAddress'), partOf('Geo__Latitude__s', 'Geo__c')];
+// The answer for one field of a layout that lists the items given, from the branch file and from the org.
+const onLayout = async (t, field, items, { object = 'Contact', required = true, describe = PARTS } = {}) => {
+  const make = () => project(t, [{ id: 'part', kind: 'pageRequired', covers: [`layouts/${object}-Std Layout`], persona: { profile: 'Standard Platform User', permissionSets: [] }, object, field, expect: { required } }]);
+  const o = () => org({ objectName: object, describe, rows: [{ LayoutId: '00hSTD', Layout: { Name: 'Std Layout' }, RecordTypeId: null }], md: { layoutSections: [{ layoutColumns: [{ layoutItems: items.map(([name, behavior]) => ({ field: name, behavior })) }] }] } });
+  const p = make();
+  put(p, `layouts/${object}-Std Layout.layout-meta.xml`, `<Layout><layoutSections><layoutColumns>${items.map(([name, behavior]) => `<layoutItems><behavior>${behavior}</behavior><field>${name}</field></layoutItems>`).join('')}</layoutColumns></layoutSections></Layout>`);
+  return Object.entries({ 'branch file': (await go(p, o())).out[0], org: (await go(make(), o())).out[0] });
+};
+
+test('pageRequired reads the compound field for a part the layout does not list, and says so', { timeout: 30_000 }, async (t) => {
+  for (const [from, line] of await onLayout(t, 'LastName', [['Name', 'Required']])) assert.ok(line.startsWith(`PASS part LastName (layout Std Layout from ${from}: Required, read from its compound field Name; readable from org`), line);
+  // Required on Name alone answers for LastName, with nothing from the field.
+  const loose = PARTS.map((f) => ({ ...f, nillable: true }));
+  for (const [, line] of await onLayout(t, 'lastname', [['Name', 'Required']], { describe: loose })) assert.match(line, /^PASS part lastname /);
+  for (const [, line] of await onLayout(t, 'MailingCity', [['MailingAddress', 'Edit']], { required: false })) assert.match(line, /^PASS part MailingCity \(.*: Edit, read from its compound field MailingAddress; .*field required false from org/);
+});
+
+test('pageRequired: Name required on the layout does not make FirstName required', { timeout: 30_000 }, async (t) => {
+  for (const [, line] of await onLayout(t, 'FirstName', [['Name', 'Required']])) assert.match(line, /^FAIL part FirstName required is false, the requirement says true \(.*: Required, read from its compound field Name, whose Required holds for LastName only; .*field required false from org/);
+  for (const [, line] of await onLayout(t, 'FirstName', [['Name', 'Required']], { required: false })) assert.match(line, /^PASS part FirstName /);
+});
+
+test('pageRequired hands off a part whose compound the layout requires, since it does not say which parts', { timeout: 30_000 }, async (t) => {
+  for (const [field, whole] of [['MailingCity', 'MailingAddress'], ['Geo__Latitude__s', 'Geo__c']]) for (const required of [true, false]) {
+    for (const [, line] of await onLayout(t, field, [[whole, 'Required']], { required })) assert.ok(line.startsWith(`NEEDS BROWSER part ${field} ${whole} is required, which does not say whether its part ${field} is: only the rendered page answers (`), line);
+  }
+  // A part required on the field itself needs no answer from its compound.
+  const own = PARTS.map((f) => (f.name === 'MailingCity' ? { ...f, nillable: false } : f));
+  for (const [, line] of await onLayout(t, 'MailingCity', [['MailingAddress', 'Required']], { describe: own })) assert.match(line, /^PASS part MailingCity .*field required true from org/);
+});
+
+test('pageRequired hands off a name part of an Account, whose Name is the company on a business account', { timeout: 30_000 }, async (t) => {
+  for (const field of ['LastName', 'FirstName']) for (const [, line] of await onLayout(t, field, [['Name', 'Required']], { object: 'Account' })) assert.ok(line.startsWith(`NEEDS BROWSER part ${field} Name on an Account is a person's name only on a person account: only the rendered page answers (`), line);
+});
+
+test('pageRequired reads the part itself when the layout lists it, and fails one whose compound is not there either', { timeout: 30_000 }, async (t) => {
+  for (const [, line] of await onLayout(t, 'MailingCity', [['MailingCity', 'Required'], ['MailingAddress', 'Edit']])) { assert.match(line, /^PASS part MailingCity \(.*: Required; readable/); assert.doesNotMatch(line, /compound/); }
+  for (const [from, line] of await onLayout(t, 'OtherCity', [['Name', 'Required'], ['MailingAddress', 'Required']])) assert.ok(line.startsWith(`FAIL part OtherCity not on layout Std Layout (layout Std Layout from ${from}; its compound field OtherAddress is not on it either; `), line);
+  // The describe names a Contact's Name as its own compound: that is no other field to look for.
+  for (const [, line] of await onLayout(t, 'Name', [['MailingAddress', 'Edit']])) { assert.match(line, /^FAIL part Name not on layout Std Layout /); assert.doesNotMatch(line, /compound/); }
+});
+
+test('pageRequired reads the compound field on a Lightning page too, with its visibility rule', { timeout: 30_000 }, async (t) => {
+  const describe = [partOf('Size__c', 'Whole__c')];
+  const whole = (list) => JSON.parse(JSON.stringify(placements(list)).replaceAll('Record.Size__c', 'Record.Whole__c'));
+  for (const r of Object.values(await onPage(t, { ...whole([['none']]), describe, required: false }))) assert.match(r.out[0], /^PASS dyn Size__c \(page SfUi_Dyn_Typed from (org|branch file): none, read from its compound field Whole__c;/, r.out[0]);
+  for (const r of Object.values(await onPage(t, { ...whole([['required', 'Lost']]), describe }))) assert.match(r.out[0], /^NEEDS BROWSER dyn Size__c Whole__c is required, which .*; required only while a visibility rule shows it \(Size_required: /, r.out[0]);
+});
+
 test('a field with no permissions to set is always readable, and a branch-added required field too', { timeout: 30_000 }, async (t) => {
   const p = pageProject(t, LAYOUT_XML('Required'));
   const c = JSON.parse(fs.readFileSync(p.file, 'utf8'));
@@ -1407,7 +1667,7 @@ test('an item moved between package directories is not deleted: only an item wit
 test('a branch field file of type MasterDetail counts as required on the form', { timeout: 30_000 }, async (t) => {
   const p = pageProject(t, LAYOUT_XML('Edit'), '<CustomField><type>MasterDetail</type></CustomField>');
   const r = await go(p, org());
-  assert.match(r.out[0], /^PASS size Size__c \(.*field required true from branch file\)/);
+  assert.match(r.out[0], /^PASS size Size__c \(.*field required true from branch file; not checked: the Lightning page, /);
 });
 
 test('a JSON integer is an Integer literal, a larger safe one a Long, anything else a Decimal', () => {
@@ -1429,7 +1689,7 @@ test('BAD_CHECK for a date that does not round-trip, a datetime on one, and an i
 
 test('a field matches a layout or page item in any case, and a layout item with no behavior reads as Edit', { timeout: 30_000 }, async (t) => {
   const lower = await go(pageProject(t, LAYOUT_XML('Required').replace('Size__c', 'size__C')), org());
-  assert.equal(lower.out[0], 'PASS size Size__c (layout SF UI Typed Layout from branch file: Required; readable from org) [predicted]');
+  assert.equal(lower.out[0], `PASS size Size__c (layout SF UI Typed Layout from branch file: Required; readable from org${LAYOUT_ONLY}) [predicted]`);
   const none = '<Layout><layoutSections><layoutColumns><layoutItems><field>Size__c</field></layoutItems></layoutColumns></layoutSections></Layout>';
   assert.deepEqual(verify.layoutXml(none), { Size__c: 'Edit' });
   const edit = await go(pageProject(t, none), org());
@@ -1605,7 +1865,7 @@ function flsProject(t, grant) {
 test('a branch permission set decides for itself: a field the branch adds and grants is readable, one it drops is not', { timeout: 30_000 }, async (t) => {
   const granted = org({ readable: false, describe: { name: 'Other__c' } });
   const ok = await go(flsProject(t, true), granted);
-  assert.match(ok.out[0], /^PASS size Size__c \(.*readable from branch permission set SfUi_Probe\)/);
+  assert.match(ok.out[0], /^PASS size Size__c \(.*readable from branch permission set SfUi_Probe; not checked: /);
   assert.ok(!granted.asked.some((q) => /FROM FieldPermissions/.test(q)), 'the org is not asked');
   const dropped = org({ readable: false, describe: { name: 'Size__c', nillable: true, createable: true, defaultedOnCreate: false } });
   const no = await go(flsProject(t, false), dropped);
@@ -2266,7 +2526,7 @@ test('grants BAD_CHECK: expect needs one or more of read, create, edit, delete, 
   assert.match(bad(grants('a', { toString: true })), /^a: expect.toString: a grants check asks/);
   assert.match(bad(grants('a', { edit: 'yes' })), /^a: expect.edit must be true or false/);
   assert.equal(bad(grants('a', { read: true }, { covers: [F_X, 'customPermissions/P'] })), undefined, 'a field and a custom permission are covers');
-  assert.match(bad(grants('a', { read: true }, { covers: ['classes/C'] })), /^a: a grants check cannot cover classes\/C; it covers permissionsets, fields, customPermissions/);
+  assert.match(bad(grants('a', { read: true }, { covers: ['classes/C'] })), /^a: a grants check cannot cover classes\/C; it covers permissionsets, permissionsetgroups, mutingpermissionsets, profiles, fields, customPermissions/);
   assert.match(bad(grants('a', { read: true }, { object: undefined })), /^a: no object/);
 });
 
@@ -2439,6 +2699,14 @@ test('grants on a permission: a persona\'s profile is read once per run, whateve
   assert.match(e.out[0], /^ERROR a ViewSetup profile down/, e.out.join('\n'));
   assert.match(e.out.find((l) => / b /.test(l)), /^PASS b held /, e.out.join('\n'));
   assert.equal(n, 2, 'the failed read is not kept: the next check asks again');
+});
+
+test('a grant inside an XML comment of a branch permission set is not held, and a comment beside a live grant changes nothing', { timeout: 30_000 }, async (t) => {
+  const p = project(t, [pgrants('g', 'ViewSetup', true)]);
+  put(p, SET_FILE, USER_SET('ViewSetup').replace(/<userPermissions>.*<\/userPermissions>/s, '<!-- removed: $& -->'));
+  assert.match((await gog(p, porg())).out[0], /^FAIL g held ViewSetup .* does not hold ViewSetup/);
+  put(p, SET_FILE, USER_SET('ViewSetup').replace('<userPermissions>', '<!-- kept -->$&'));
+  assert.match((await gog(p, porg())).out[0], /^PASS g held ViewSetup \(branch permission set SfUi_Probe/, 'control: a comment beside the live grant');
 });
 
 test('a grants check whose branch permission set file resolves into the bench key at read time is refused, not an ERROR line, no org', { timeout: 30_000 }, async (t) => {
@@ -2656,7 +2924,7 @@ test('a branch field file is found in any case', { timeout: 30_000 }, async (t) 
   fs.mkdirSync(path.dirname(f), { recursive: true });
   fs.writeFileSync(f, '<CustomField><required>true</required></CustomField>');
   const r = await go(p, org({ describe: { name: 'Size__c', permissionable: true, nillable: true, createable: true, defaultedOnCreate: true } }));
-  assert.match(r.out[0], /^PASS size Size__c \(.*field required true from branch file\)/, r.out.join('\n'));
+  assert.match(r.out[0], /^PASS size Size__c \(.*field required true from branch file; not checked: /, r.out.join('\n'));
 });
 
 test('a standard field with a file on the branch keeps its exemption and its required state from the org', { timeout: 30_000 }, async (t) => {
@@ -2670,7 +2938,7 @@ test('a standard field with a file on the branch keeps its exemption and its req
   fs.writeFileSync(f, '<CustomField><fullName>Name</fullName><label>Name</label></CustomField>');
   const o = org({ readable: false, describe: { name: 'Name', permissionable: false, nillable: false, createable: true, defaultedOnCreate: false } });
   const r = await go(p, o);
-  assert.match(r.out[0], /^PASS size Name \(.*field required true from org\)/, r.out.join('\n'));
+  assert.match(r.out[0], /^PASS size Name \(.*field required true from org; not checked: /, r.out.join('\n'));
   assert.ok(!o.asked.some((q) => /FROM FieldPermissions/.test(q)));
 });
 
@@ -2707,7 +2975,7 @@ test('an unprefixed permission set file stands for ns__Name only in the project\
     return p;
   };
   const own = await go(asNamed('pk'), org({ readable: false, describe: { name: 'Other__c' } }));
-  assert.match(own.out[0], /^PASS size Size__c \(.*readable from branch permission set pk__SfUi_Probe\)/, own.out.join('\n'));
+  assert.match(own.out[0], /^PASS size Size__c \(.*readable from branch permission set pk__SfUi_Probe; not checked: /, own.out.join('\n'));
   const other = await go(asNamed('zz'), org({ readable: false, describe: { name: 'Other__c' } }));
   assert.match(other.out[0], /^ERROR size Size__c read access to Size__c is not checkable/, other.out.join('\n'));
 });
@@ -2728,7 +2996,7 @@ test('every branch lookup matches its path in any case: layout, permission set, 
   c.checks[0].persona = { profile: 'Standard Platform User', permissionSets: ['SfUi_Probe'] };
   fs.writeFileSync(p.file, JSON.stringify(c));
   const r = await go(p, org({ readable: false, describe: { name: 'Other__c' } }));
-  assert.match(r.out[0], /^PASS size Size__c \(layout SF UI Typed Layout from branch file: Required; readable from branch permission set SfUi_Probe\)/, r.out.join('\n'));
+  assert.match(r.out[0], /^PASS size Size__c \(layout SF UI Typed Layout from branch file: Required; readable from branch permission set SfUi_Probe; not checked: the Lightning page, /, r.out.join('\n'));
   const fx = project(t, [{ ...page('dyn', ['flexipages/X']), flexiPage: 'SfUi_Dyn_Typed', app: 'SfUi_App', recordType: 'Master' }]);
   put(fx, 'FlexiPages/SFUI_DYN_TYPED.flexipage-meta.xml', FLEXI_XML('required'));
   const o = org({ describe: { name: 'Size__c', permissionable: false } });
@@ -3290,6 +3558,20 @@ test('recordAccess with timeoutMs reads again every 500 ms until the answer matc
   assert.equal(o.asked.filter((x) => /FROM UserRecordAccess/.test(x)).length, 3);
 });
 
+test('recordAccess with timeoutMs and an expected no reads until the time ends, and the last read decides', { timeout: 30_000 }, async (t) => {
+  const reads = async (expect, access, extra = { timeoutMs: 1000 }) => {
+    const o = org({ access });
+    const r = await gora(project(t, [ra('ra', expect, extra)]), o, { sleep: async () => {} });
+    return [r.out[0].split(' ')[0], o.asked.filter((x) => /FROM UserRecordAccess/.test(x)).length];
+  };
+  assert.deepEqual(await reads({ read: false }, [URA(false), URA(true)]), ['FAIL', 3], 'a late share is seen');
+  assert.deepEqual(await reads({ read: true, edit: false }, [URA(true), URA(true), URA(true, true)]), ['FAIL', 3], 'one expected no among the verbs is enough');
+  assert.deepEqual(await reads({ read: false }, [URA(true), URA(false)]), ['PASS', 3], 'access taken away late');
+  assert.deepEqual(await reads({ read: false }, [URA(false)]), ['PASS', 3]);
+  assert.deepEqual(await reads({ read: true }, [URA(true)]), ['PASS', 1], 'control: an expected yes stops at the first match');
+  assert.deepEqual(await reads({ read: false }, [URA(false), URA(true)], {}), ['PASS', 1], 'control: no timeoutMs, one read');
+});
+
 test('recordAccess finds the persona\'s user by set names as other verify lookups do, case aside', { timeout: 30_000 }, async (t) => {
   const c = ra('ra', { read: true }, { persona: { profile: 'Standard Platform User', permissionSets: ['sfui_probe'] } });
   const r = await gora(project(t, [c]), org({ access: [URA(true)] }));
@@ -3341,6 +3623,26 @@ test('recordAccess pairs the persona\'s sets with the user\'s one to one, the pr
   assert.match(await run1(['SfUi_Probe', 'ns__SfUi_Probe'], ['ns__SfUi_Probe', 'SfUi_Probe']), /^PASS ra /, 'two names, two assignments');
 });
 
+test('recordAccess checks with timeoutMs wait at the same time, and each keeps its own line in the order given', { timeout: 30_000 }, async (t) => {
+  const p = project(t, [ra('r1', { read: false }, { timeoutMs: 2000 }), ra('r2', { read: false }), ra('r3', { read: false }, { timeoutMs: 1000 }), ra('r4', { read: true }, { timeoutMs: 1000 })]);
+  let [waiting, most] = [0, 0];
+  const sleep = async () => { waiting += 1; most = Math.max(most, waiting); await new Promise((r) => { setTimeout(r, 20); }); waiting -= 1; };
+  const r = await gora(p, org({ access: [URA(false)] }), { sleep });
+  assert.equal(most, 3, 'the three that wait');
+  assert.deepEqual(r.out.slice(0, 4).map((l) => l.split(' ').slice(0, 2).join(' ')), ['PASS r1', 'PASS r2', 'PASS r3', 'FAIL r4'], r.out.join('\n'));
+});
+
+test('one failed read that waiting recordAccess checks share is read again once before it fails them', { timeout: 30_000 }, async (t) => {
+  const go = async (fails) => {
+    const o = org({ access: [URA(true)] });
+    const call = async (s, p, x) => { if (p.startsWith('/sobjects/') && fails-- > 0) throw Object.assign(new Error('Service Unavailable'), { evidence: { status: 503 } }); return o.api.call(s, p, x); };
+    const r = await ticking(t, gora(project(t, ['a', 'b', 'c'].map((id) => ra(id, { read: true }, { timeoutMs: 1000 }))), { ...o, api: { ...o.api, call } }));
+    return r.out.slice(0, 3).map((l) => l.split(' ')[0]);
+  };
+  assert.deepEqual(await go(1), ['PASS', 'PASS', 'PASS']);
+  assert.deepEqual(await go(2), ['ERROR', 'ERROR', 'ERROR'], 'control: a read that fails again');
+});
+
 test('recordAccess stops reading when the clock passes timeoutMs, though naps are left', { timeout: 30_000 }, async (t) => {
   const q = project(t, [ra('ra', { read: true }, { timeoutMs: 1000 })]);
   // Each nap and its slow read take 1500 ms of the clock: the second read is past the time.
@@ -3388,6 +3690,8 @@ async function sharedRun(t, branch, { orgRules = PRIVATE_RULES, models, soap = s
 }
 const RULE_FILE = `${SHARE}.sharingRules-meta.xml`;
 const OBJECT_FILE = 'objects/SfUiPrivate__c/SfUiPrivate__c.object-meta.xml';
+// An item given with no since is no change, so its text does not say which side is behind.
+const APART = (k) => `${k}: the project and the org differ: retrieve or deploy, then run again`;
 const DIFFERS = (k) => `ERROR ra SfUiPrivate__c ${k} on the branch differs from the org: deploy the sharing change, then run again`;
 
 test('recordAccess with a changed sharing rule answers when the org holds the same rules, and is an ERROR while it differs', { timeout: 30_000 }, async (t) => {
@@ -3411,6 +3715,26 @@ test('recordAccess with a changed sharing rule answers when the org holds the sa
   assert.ok(none.out.some((l) => l.startsWith(DIFFERS(SHARE))), none.out.join('\n'));
   const down = await sharedRun(t, { [RULE_FILE]: PRIVATE_RULES }, { soap: async () => { throw new Error('SOAP 500: down'); } });
   assert.ok(down.out.some((l) => l.startsWith('ERROR ra SfUiPrivate__c SOAP 500: down')), down.out.join('\n'));
+});
+
+test('recordAccess on a sharing rule given in items is an ERROR while the org holds other sharing, with no --since', { timeout: 30_000 }, async (t) => {
+  const go = async (rules, more = []) => {
+    const p = project(t, [ra('ra', { read: true }, { covers: [SHARE] })]);
+    if (rules) put(p, RULE_FILE, rules);
+    const map = path.join(p.dir, 'map.json');
+    fs.writeFileSync(map, JSON.stringify([SHARE]));
+    return run(['verify', '--org', 'x', '--checks', p.file, '--items', map, ...more], { api: org({ access: [URA(true)] }).api, soap: soapRules(PRIVATE_RULES) });
+  };
+  const other = await go(PRIVATE_RULES.replace('<accessLevel>Read<', '<accessLevel>Edit<'));
+  assert.ok(other.out[0].startsWith(`ERROR ra SfUiPrivate__c ${APART(SHARE)} (`) && other.code === 1, other.out.join('\n'));
+  // A rule that only the org holds may be one the project never retrieved: no advice to delete it.
+  const fewer = await go('<SharingRules></SharingRules>');
+  assert.ok(fewer.out[0].startsWith(`ERROR ra SfUiPrivate__c ${APART(SHARE)} (`), fewer.out.join('\n'));
+  // The project holds no file of it, so there is nothing to compare.
+  const none = await go(null);
+  assert.ok(none.out[0].startsWith('PASS ra ') && none.code === 0, none.out.join('\n'));
+  const same = await go(PRIVATE_RULES);
+  assert.ok(same.out[0].startsWith('PASS ra ') && same.code === 0, same.out.join('\n'));
 });
 
 test('recordAccess: a sharing rules file with only whitespace inside holds no rules, as an org with none does', { timeout: 30_000 }, async (t) => {
@@ -3807,6 +4131,217 @@ test('an apex case name with a slash is BAD_CHECK, so a result id cannot match a
 const GATED = fs.readFileSync(path.join(__dirname, 'fixture', D, 'flexipages', 'SfUi_Dyn_Gated_Page.flexipage-meta.xml'), 'utf8');
 const vis = (id, extra = {}) => ({ id, kind: 'componentVisible', requirement: `req ${id}`, covers: ['flexipages/SfUi_Dyn_Gated_Page'], persona: { profile: 'Standard Platform User', permissionSets: ['SfUi_Probe'] }, object: 'SfUiDyn__c', flexiPage: 'SfUi_Dyn_Gated_Page', component: 'c:sfUiMore', app: 'SfUi_App',
   cases: [{ name: 'shown', record: { Level__c: 'High', Note__c: 'open' }, expect: { visible: true } }, { name: 'hidden', record: { Level__c: 'Low', Note__c: 'open' }, expect: { visible: false } }], ...extra });
+// A changed file of the five types a persona or a page is made of, its item key and its path.
+const ACCESS_FILE = { 'profiles/P': 'profile', 'permissionsetgroups/Grp': 'permissionsetgroup', 'mutingpermissionsets/Mute': 'mutingpermissionset', 'restrictionRules/R': 'rule', 'objects/SfUiDyn__c/recordTypes/T': 'recordType' };
+const accessPath = (key, ext) => `${D}${key}.${ext ?? ACCESS_FILE[key]}-meta.xml`;
+
+test('a changed profile, group, muting set, restriction rule or record type no check covers is UNCOVERED, red', { timeout: 30_000 }, async (t) => {
+  const p = project(t, [grants('g', { read: true })]);
+  const since = (key, ext) => run(['verify', '--org', 'o', '--checks', p.file, '--since', 'main'], { git: gitOf([accessPath(key, ext)]), api: org().api });
+  for (const key of Object.keys(ACCESS_FILE)) {
+    touch(p.dir, [accessPath(key)]);
+    const r = await since(key);
+    assert.deepEqual([r.code, r.out.includes(`UNCOVERED ${key}`), r.out.at(-1)], [1, true, 'changed 1, covered 0, uncovered 1, ran 0, passed 0, failed 0'], `${key}: ${r.out.join('\n')}`);
+  }
+  // Control: another file under an object stays a note.
+  const view = await since('objects/SfUiDyn__c/listViews/All', 'listView');
+  assert.deepEqual([view.code, view.out.includes('not checkable yet: objects/SfUiDyn__c/listViews/All')], [0, true], view.out.join('\n'));
+});
+
+test('a check covers a changed profile, group, restriction rule or record type only when it reads it', { timeout: 30_000 }, async (t) => {
+  const rule = (on) => `<RestrictionRule><targetEntity>${on}</targetEntity></RestrictionRule>`;
+  const inGroup = { persona: { profile: 'Sales (EU)', permissionSets: ['Grp'] } };
+  for (const [check, key, reads, text] of [
+    [grants('c', { read: true }, { ...inGroup, covers: ['profiles/sales %28EU%29'] }), 'profiles/sales %28EU%29', true],
+    [grants('c', { read: true }, { ...inGroup, covers: ['profiles/Sales'] }), 'profiles/Sales', false],
+    [grants('c', { read: true }, { ...inGroup, covers: ['permissionsetgroups/Grp'] }), 'permissionsetgroups/Grp', true],
+    [grants('c', { read: true }, { ...inGroup, covers: ['permissionsetgroups/Other'] }), 'permissionsetgroups/Other', false],
+    [ra('c', { read: true }, { covers: ['restrictionRules/R'] }), 'restrictionRules/R', true, rule('SfUiPrivate__c')],
+    [ra('c', { read: true }, { covers: ['restrictionRules/R'] }), 'restrictionRules/R', false, rule('Task')],
+    [vis('c', { recordType: 'T', covers: ['objects/SfUiDyn__c/recordTypes/T'] }), 'objects/SfUiDyn__c/recordTypes/T', true],
+    [vis('c', { recordType: 'T', covers: ['objects/SfUiDyn__c/recordTypes/U'] }), 'objects/SfUiDyn__c/recordTypes/U', false],
+    [vis('c', { recordType: 'T', covers: ['objects/Account/recordTypes/T'] }), 'objects/Account/recordTypes/T', false],
+    [vis('c', { covers: ['objects/SfUiDyn__c/recordTypes/T'] }), 'objects/SfUiDyn__c/recordTypes/T', false],
+  ]) {
+    const p = project(t, [check]);
+    const ext = { profiles: 'profile', permissionsetgroups: 'permissionsetgroup', restrictionRules: 'rule', objects: 'recordType' }[key.split('/')[0]];
+    put(p, `${key}.${ext}-meta.xml`, text ?? '<x/>');
+    const r = await run(['verify', '--plan', '--checks', p.file, '--since', 'main'], { git: gitOf([accessPath(key, ext)]) });
+    assert.ok(r.out.includes(`${key} ${reads ? 'c' : 'UNCOVERED'}`), `${key} ${reads}: ${r.out.join('\n')}`);
+    assert.equal(r.out.some((l) => l.startsWith(`NOTE c: covers ${key}, which it does not read`)), !reads, r.out.join('\n'));
+  }
+  // A deleted rule names no object any more: the check that covers it fails, as for any deleted item.
+  const gone = project(t, [ra('c', { read: true }, { covers: ['restrictionRules/R'] })]);
+  const r = await run(['verify', '--org', 'o', '--checks', gone.file, '--since', 'main'], { git: gitOf([accessPath('restrictionRules/R')]), api: org().api });
+  assert.ok(r.out.some((l) => l.startsWith('FAIL c restrictionRules/R deleted on the branch')), r.out.join('\n'));
+  const bad = (c) => verify.badChecks({ checks: [c] })[0];
+  assert.match(bad(grants('c', { read: true }, { covers: ['restrictionRules/R'] })), /a grants check cannot cover restrictionRules\/R/);
+  assert.match(bad(ra('c', { read: true }, { covers: ['profiles/P'] })), /a recordAccess check cannot cover profiles\/P/);
+  assert.match(bad(vis('c', { covers: ['objects/SfUiDyn__c/recordTypes'] })), /must end in the name of an item/);
+  const holds = ['permissionsets/S', 'permissionsetgroups/Grp', 'mutingpermissionsets/Mute', 'profiles/P'];
+  const flowAccess = { id: 'c', kind: 'flowAccess', persona: { profile: 'P' }, flow: 'F', expect: { run: true } };
+  for (const c of [grants('c', { read: true }), klass('c'), vis('c'), page('c', []), flowAccess]) for (const k of holds) assert.equal(bad({ ...c, covers: c.kind === 'flowAccess' ? ['flows/F', k] : [k] }), undefined, `${c.kind} ${k}`);
+  assert.equal(bad(page('c', ['objects/SfUiTyped__c/recordTypes/Beta_Type'])), undefined);
+});
+
+test('the org names a standard profile\'s file and an org group\'s muting set, so a check of that persona covers their change; --plan says it cannot know', { timeout: 30_000 }, async (t) => {
+  const covered = async (check, key, o, files = {}) => {
+    const p = project(t, [check]);
+    put(p, `${key}.${key.startsWith('profiles') ? 'profile' : 'mutingpermissionset'}-meta.xml`, '<x/>');
+    for (const [rel, text] of Object.entries(files)) put(p, rel, text);
+    const git = gitOf([accessPath(key, key.startsWith('profiles') ? 'profile' : 'mutingpermissionset')]);
+    const r = await run(['verify', '--org', 'o', '--checks', p.file, '--since', 'main'], { git, api: o.api });
+    const plan = await run(['verify', '--plan', '--checks', p.file, '--since', 'main'], { git });
+    return { yes: /^changed 1, covered 1, uncovered 0, /.test(r.out.at(-1)), no: /^changed 1, covered 0, uncovered 1, /.test(r.out.at(-1)), note: plan.out.find((l) => l.startsWith('NOTE c: covers')), out: r.out.join('\n') };
+  };
+  const byProfile = grants('c', { read: true }, { covers: ['profiles/Admin'] });
+  const admin = await covered(byProfile, 'profiles/Admin', org({ profileFullName: 'Admin' }));
+  assert.ok(admin.yes, admin.out);
+  assert.match(admin.note, /which it does not read, so it covers nothing \(--plan reads no org, so the file name of a standard profile is not known\)$/);
+  assert.equal((await covered(byProfile, 'profiles/Admin', org({ profileFullName: 'Standard' }))).no, true, 'control: another profile');
+  const muted = grants('c', { read: true }, { persona: { profile: 'Standard Platform User', permissionSets: ['Grp'] }, covers: ['mutingpermissionsets/Mute'] });
+  const viaOrg = await covered(muted, 'mutingpermissionsets/Mute', org({ groupSet: true, members: [['Grp', 'S'], ['Grp', null]] }));
+  assert.ok(viaOrg.yes, viaOrg.out);
+  assert.match(viaOrg.note, /so a muting set of a group the persona names is not known\)$/);
+  const viaFile = await covered(muted, 'mutingpermissionsets/Mute', org(), { 'permissionsetgroups/Grp.permissionsetgroup-meta.xml': GROUP_FILE(['S'], ['Mute']) });
+  assert.ok(viaFile.yes, viaFile.out);
+  assert.equal((await covered(muted, 'mutingpermissionsets/Mute', org({ groupSet: true, members: [['Grp', 'S'], ['Grp', null, 'Other']] }))).no, true, 'control: the group holds another muting set');
+});
+
+// readMetadata answers from copies ({ 'Profile/P': body }), a missing name nil; asked keeps each type and names.
+const copiesSoap = (copies, asked = []) => async (s, body) => {
+  const [, type] = body.match(/<met:type>(\w+)<\/met:type>/);
+  const names = [...body.matchAll(/<met:fullNames>([^<]*)<\/met:fullNames>/g)].map((m) => m[1]);
+  asked.push(`${type} ${names.join(' ')}`);
+  const recs = names.map((n) => (copies[`${type}/${n}`] == null ? '<records xsi:nil="true"/>' : `<records xsi:type="${type}"><fullName>${n}</fullName>${copies[`${type}/${n}`]}</records>`));
+  return `<soapenv:Envelope><soapenv:Body><readMetadataResponse><result>${recs.join('')}</result></readMetadataResponse></soapenv:Body></soapenv:Envelope>`;
+};
+const CLASS_ROW = (on, name = 'SfUiProbeController') => `<classAccesses><apexClass>${name}</apexClass><enabled>${on}</enabled></classAccesses>`;
+const FIELD_ROW = (field, read, edit) => `<fieldPermissions><editable>${edit}</editable><field>${field}</field><readable>${read}</readable></fieldPermissions>`;
+const RULE_BODY = (filter = "Owner.Department = 'Sales'", active = true) => `<active>${active}</active><description>d</description><enforcementType>Restrict</enforcementType><masterLabel>R</masterLabel><recordFilter>${filter}</recordFilter><targetEntity>SfUiPrivate__c</targetEntity><userCriteria>$User.IsActive = true</userCriteria><version>1</version>`;
+
+test('a check that covers a changed profile, restriction rule or, under runAs, muting set is an ERROR until the org holds the change', { timeout: 60_000 }, async (t) => {
+  const MUTE = 'mutingpermissionsets/Mute';
+  const line = (r) => r.out.find((l) => /^(PASS|FAIL|NEEDS BROWSER|ERROR) c /.test(l)) ?? r.out.join('\n');
+  const NOT_YET = (k) => `${k} on the branch differs from the org: deploy the change, then run again`;
+  // The run of one check with these branch files, against an org that holds copies.
+  const go = async (check, branch, copies, asked) => {
+    const p = selecting(t, { checks: [check], answers: [OK_ENVELOPE, REPORT_OF(['c0_0'], {})] });
+    for (const [key, body] of Object.entries(branch)) { const f = path.join(p.dir, accessPath(key)); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, body); }
+    const o = org({ access: [URA(true)], apexClass: CLS, groupSet: true, members: [['Grp', 'S'], ['Grp', null]], grantedBy: ['0PSm0', '0PSprofile'] });
+    return run(['verify', '--org', 'x', '--checks', p.file, '--since', 'main'], { api: o.api, sf: p.sf, soap: copiesSoap(copies, asked), git: gitOf(Object.keys(branch).map((k) => accessPath(k))) });
+  };
+  const grouped = { persona: { profile: 'P', permissionSets: ['Grp'] } };
+  const cases = [
+    [klass('c', { ...grouped, covers: ['profiles/P'] }), 'profiles/P', 'Profile/P', 'Profile', CLASS_ROW(true), CLASS_ROW(false)],
+    [ra('c', { read: true }, { covers: ['restrictionRules/R'] }), 'restrictionRules/R', 'RestrictionRule/R', 'RestrictionRule', RULE_BODY(), RULE_BODY("Owner.Department = 'Ops'")],
+    [grants('c', { read: true }, { ...grouped, covers: [MUTE] }), MUTE, 'MutingPermissionSet/Mute', 'MutingPermissionSet', CLASS_ROW(true), CLASS_ROW(true, 'Other')],
+  ];
+  for (const [check, key, copy, type, same, other] of cases) {
+    const file = { [key]: `<?xml version="1.0"?>\n<${type} xmlns="http://soap.sforce.com/2006/04/metadata">\n  ${same}\n</${type}>` };
+    const asked = [];
+    const held = await go(check, file, { [copy]: same }, asked);
+    assert.match(line(held), /^PASS c /, `${key}\n${held.out.join('\n')}`);
+    assert.ok(!held.out.join('\n').includes("the org's copy"), held.out.join('\n'));
+    assert.equal(held.code, 0, held.out.join('\n'));
+    assert.deepEqual(asked, [copy.replace('/', ' ')]);
+    for (const [what, copies] of [['differs', { [copy]: other }], ['no copy', {}]]) {
+      const r = await go(check, file, copies);
+      assert.ok(line(r).startsWith('ERROR c ') && line(r).includes(NOT_YET(key)), `${key} ${what}\n${r.out.join('\n')}`);
+      assert.ok(!r.out.some((l) => l.startsWith('PASS c')) && r.code === 1, r.out.join('\n'));
+    }
+  }
+  // Control: a check that reads the muting set's branch file does not ask the org for its copy.
+  const asked = [];
+  const read = await go(klass('c', { ...grouped, covers: [MUTE] }), { [MUTE]: '<MutingPermissionSet/>' }, {}, asked);
+  assert.match(line(read), /^PASS c /, read.out.join('\n'));
+  assert.deepEqual(asked, []);
+  // Items given with no since answer from the org's copy too, so they are compared with no --since.
+  const ruled = project(t, [cases[1][0]]);
+  put(ruled, 'restrictionRules/R.rule-meta.xml', `<RestrictionRule>${RULE_BODY()}</RestrictionRule>`);
+  const map = path.join(ruled.dir, 'map.json');
+  fs.writeFileSync(map, JSON.stringify(['restrictionRules/R']));
+  const mapped = (copies) => run(['verify', '--org', 'x', '--checks', ruled.file, '--items', map], { api: org({ access: [URA(true)] }).api, soap: copiesSoap(copies, asked) });
+  const old = await mapped({});
+  assert.ok(line(old).includes(APART('restrictionRules/R')) && old.code === 1, old.out.join('\n'));
+  assert.match(line(await mapped({ 'RestrictionRule/R': RULE_BODY() })), /^PASS c /);
+  // Control: with neither, nothing is compared.
+  asked.length = 0;
+  assert.match(line(await run(['verify', '--org', 'x', '--checks', ruled.file], { api: org({ access: [URA(true)] }).api, soap: copiesSoap({}, asked) })), /^PASS c /);
+  assert.deepEqual(asked, []);
+});
+
+test('two checks of two kinds that cover one changed profile read its copy once a run', { timeout: 30_000 }, async (t) => {
+  const covers = ['profiles/P'];
+  const p = project(t, [klass('c', { persona: { profile: 'P', permissionSets: [] }, covers }), klass('d', { persona: { profile: 'P', permissionSets: [] }, covers }), { ...page('e', covers), persona: { profile: 'P', permissionSets: [] } }]);
+  put(p, 'profiles/P.profile-meta.xml', `<Profile>${CLASS_ROW(true)}</Profile>`);
+  const asked = [];
+  const r = await run(['verify', '--org', 'x', '--checks', p.file, '--since', 'main'], { api: org({ apexClass: CLS }).api, soap: copiesSoap({ 'Profile/P': CLASS_ROW(false) }, asked), git: gitOf([accessPath('profiles/P')]) });
+  assert.equal(r.out.filter((l) => /^ERROR [cde] .*profiles\/P on the branch differs/.test(l)).length, 3, r.out.join('\n'));
+  assert.deepEqual(asked, ['Profile P']);
+});
+
+test('a changed profile file that resolves into the bench key is bad usage, not an ERROR of the check that covers it', { timeout: 30_000 }, async (t) => {
+  const key = benchKey(t);
+  const p = project(t, [klass('c', { persona: { profile: 'P', permissionSets: [] }, covers: ['profiles/P'] })]);
+  put(p, 'profiles/P.profile-meta.xml', `<Profile>${CLASS_ROW(true)}</Profile>`);
+  const file = path.join(p.dir, accessPath('profiles/P'));
+  intoKey(key, file);
+  refused(await run(['verify', '--org', 'x', '--checks', p.file, '--since', 'main'], { api: org({ apexClass: CLS }).api, soap: copiesSoap({}), git: gitOf([accessPath('profiles/P')]) }), file);
+});
+
+test('a check that covers a changed record type says that its picklist values were not checked', { timeout: 30_000 }, async (t) => {
+  const TYPE = 'objects/SfUiTyped__c/recordTypes/Beta_Type';
+  const p = project(t, [page('c', [TYPE, LAYOUT])]);
+  put(p, `${TYPE}.recordType-meta.xml`, '<RecordType><active>true</active></RecordType>');
+  const go = async (files) => {
+    const r = await run(['verify', '--org', 'x', '--checks', p.file, '--since', 'main'], { api: org({ typed: true, md: ORG_MD('Required') }).api, git: gitOf(files) });
+    return r.out.find((l) => l.startsWith('PASS c ')) ?? r.out.join('\n');
+  };
+  const said = `not checked: the picklist values of ${TYPE}`;
+  assert.ok((await go([accessPath(TYPE, 'recordType')])).includes(`; ${said})`), await go([accessPath(TYPE, 'recordType')]));
+  // Control: only the layout changed.
+  put(p, `${LAYOUT}.layout-meta.xml`, '<Layout><layoutSections><layoutColumns><layoutItems><behavior>Required</behavior><field>Size__c</field></layoutItems></layoutColumns></layoutSections></Layout>');
+  const other = await go([`${D}${LAYOUT}.layout-meta.xml`]);
+  assert.ok(other.startsWith('PASS c ') && !other.includes('picklist'), other);
+});
+
+test('what counts as a difference between a branch file and the org\'s copy, by type', async (t) => {
+  const dir = project(t, []).dir;
+  const proj = verify.loadProject(path.join(dir, 'checks.json'));
+  const differs = async (type, key, branch, copy, { namespace = null, name } = {}) => {
+    const f = path.join(dir, accessPath(key));
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, `<${type}>${branch}</${type}>`);
+    return (await verify.sharingDiffers(key, { s: {}, proj: { ...proj, namespace }, soap: copiesSoap(copy == null ? {} : { [`${type}/${name ?? key.split('/')[1]}`]: copy }) })) != null;
+  };
+  const LAYOUT_ROW = (layout, rt) => `<layoutAssignments><layout>${layout}</layout>${rt ? `<recordType>${rt}</recordType>` : ''}</layoutAssignments>`;
+  const A = CLASS_ROW(true, 'A');
+  const profile = (...a) => differs('Profile', 'profiles/P', ...a);
+  assert.equal(await profile(A + FIELD_ROW('Account.Name', true, false), `\n ${FIELD_ROW('account.name', true, false)}\n${CLASS_ROW(' true ', ' a ')}`), false, 'order, white space and case');
+  assert.equal(await profile(A, A + CLASS_ROW(true, 'B') + FIELD_ROW('Account.Name', true, true)), false, 'what the org adds: a profile file is partial');
+  assert.equal(await profile('<custom>true</custom><description>new</description>', '<custom>true</custom>'), false, 'a file that lists no entry');
+  assert.equal(await profile(FIELD_ROW('Account.Name', true, false), FIELD_ROW('Account.Name', true, true)), true, 'a grant taken away');
+  assert.equal(await profile(A + CLASS_ROW(true, 'New'), A), true, 'an entry the org lacks');
+  assert.equal(await profile('<userPermissions><enabled>false</enabled><name>ApiEnabled</name></userPermissions>', A), false, 'an entry that is off has no row in the org');
+  assert.equal(await profile('<userPermissions><enabled>false</enabled><name>ApiEnabled</name></userPermissions>', '<userPermissions><enabled>true</enabled><name>ApiEnabled</name></userPermissions>'), true, 'one that is on in the org');
+  assert.equal(await profile(LAYOUT_ROW('Account-B'), LAYOUT_ROW('Account-A') + LAYOUT_ROW('Account-B', 'Account.X')), true, 'the default layout is not the one of a record type');
+  assert.equal(await profile(LAYOUT_ROW('Account-B'), LAYOUT_ROW('Account-B') + LAYOUT_ROW('Account-A', 'Account.X')), false);
+  assert.equal(await profile(FIELD_ROW('ns__Obj__c.F__c', true, true) + LAYOUT_ROW('Obj__c-ns__L'), FIELD_ROW('ns__Obj__c.ns__F__c', true, true) + LAYOUT_ROW('ns__Obj__c-ns__L'), { namespace: 'ns', name: 'ns__P' }), false, 'the project\'s own prefix');
+  assert.equal(await profile(FIELD_ROW('Obj__c.F__c', true, true), FIELD_ROW('pkg__Obj__c.F__c', true, true), { namespace: 'ns' }), true, 'another package\'s prefix');
+  const mute = (...a) => differs('MutingPermissionSet', 'mutingpermissionsets/Mute', ...a);
+  assert.equal(await mute(A, CLASS_ROW(true, 'B') + A), true, 'a mute the branch dropped');
+  assert.equal(await mute('<label>Mute</label>', A), true, 'also when it dropped the last one');
+  assert.equal(await mute(A, A + FIELD_ROW('Account.Name', false, false)), false);
+  assert.equal(await mute(A + FIELD_ROW('Account.Name', true, false), A), false, 'a mute of readable alone stores no row');
+  assert.equal(await mute(A + FIELD_ROW('Account.Name', true, true), A), true);
+  const rule = (...a) => differs('RestrictionRule', 'restrictionRules/R', ...a);
+  assert.equal(await rule(RULE_BODY().replace('<version>1', '<version>2').replace('>d<', '>e<'), RULE_BODY('owner.department  =  \'Sales\'')), false, 'its description and version decide nothing');
+  assert.equal(await rule(RULE_BODY(), RULE_BODY("Owner.Department = 'sales'")), true, 'the case of a quoted value');
+  assert.equal(await rule(RULE_BODY(), RULE_BODY(undefined, false)), true, 'a rule not active yet');
+  assert.equal(await rule(RULE_BODY(undefined, false), null), true, 'a rule the org lacks');
+});
+
 test('a FlexiPage, a layout or a class key the check does not read covers nothing: --plan names it UNCOVERED', { timeout: 30_000 }, async (t) => {
   const fp = (n) => `flexipages/${n}`;
   const p = project(t, [vis('v', { covers: [fp('SfUi_Dyn_Gated_Page'), fp('Other_Page')] }),
@@ -4188,7 +4723,7 @@ test('componentVisible and pageRequired: a group\'s muting set takes away a stan
   };
   // A field read mute needs editable muted too: readable alone stores no row (measured 2026-12-01).
   assert.match((await page((f) => `<MutingPermissionSet>${f.replace('<editable>false<', '<editable>true<')}</MutingPermissionSet>`)).out[0], /^FAIL size Size__c Standard Platform User \+ Grp cannot read Size__c/);
-  assert.match((await page(() => '<MutingPermissionSet/>')).out[0], /^PASS size Size__c .*readable from branch permission set SfUi_Probe in group Grp\)/, 'control: nothing muted');
+  assert.match((await page(() => '<MutingPermissionSet/>')).out[0], /^PASS size Size__c .*readable from branch permission set SfUi_Probe in group Grp; not checked: /, 'control: nothing muted');
 });
 
 test('a muting set takes away Read only by its read flag: muted Edit, View All or Modify All leaves Read, and its row alone decides nothing', { timeout: 30_000 }, async (t) => {
@@ -5264,7 +5799,7 @@ test('flowAccess BAD_CHECK: flow, covers flows/<flow> and expect.run are require
   assert.match(bad(fa('a', { expect: {} })), /^a: expect.run must be true or false/);
   assert.match(bad(fa('a', { expect: { run: 'yes' } })), /^a: expect.run must be true or false/);
   assert.match(bad(fa('a', { covers: ['permissionsets/SfUi_Probe'] })), new RegExp(`^a: covers must include flows/${FA}`));
-  assert.match(bad(fa('a', { covers: [`flows/${FA}`, 'classes/C'] })), /^a: a flowAccess check cannot cover classes\/C; it covers flows, permissionsets, fields/);
+  assert.match(bad(fa('a', { covers: [`flows/${FA}`, 'classes/C'] })), /^a: a flowAccess check cannot cover classes\/C; it covers flows, permissionsets, permissionsetgroups, mutingpermissionsets, profiles, fields/);
   assert.match(bad(fa('a', { flow: 'ns__F', covers: ['flows/ns__F'] })), /^a: flow must be the API name without a namespace/);
   assert.match(bad(fa('a', { persona: { permissionSets: [] } })), /^a: no persona.profile/);
 });

@@ -12,12 +12,15 @@ const apexCall = (page) => page.emit('requestfinished', {
 });
 lib.form.createRecord = async (s, objectApiName) => {
   if (objectApiName === 'Apex__c') { apexCall(s.context); await new Promise((r) => { setTimeout(r, 20); }); }
-  return { page: s.page, missing: [], model: { objectApiName, fields: [] } };
+  // ReqPage__c: a Dynamic Forms page that has a field its layout does not.
+  return { page: s.page, missing: [], model: { objectApiName, fields: objectApiName === 'ReqPage__c' ? [{ apiName: 'Hidden__c', label: 'Hidden Field', dataType: 'String', editable: true }] : [] } };
 };
 // Blocked__c's save shows its rule's message on a field and the page; Unread__c's rules cannot be read.
 lib.form.save = async (f) => {
   // Req__c: Amount__c is on the form and empty; Hidden Field is required and only the page names it.
-  if (f.model.objectApiName === 'Req__c') return { outcome: 'blocked', toasts: [], fieldErrors: [{ apiName: 'Amount__c', label: 'Amount', message: 'Complete this field.' }], pageErrors: ['These required fields must be completed: Hidden Field'] };
+  if (['Req__c', 'ReqPage__c'].includes(f.model.objectApiName)) return { outcome: 'blocked', toasts: [], fieldErrors: [{ apiName: 'Amount__c', label: 'Amount', message: 'Complete this field.' }], pageErrors: ['These required fields must be completed: Hidden Field'] };
+  // Covered__c: a dialog lies over the form, so the save stops before it presses anything.
+  if (f.model.objectApiName === 'Covered__c') throw Object.assign(new SfUiError('FORM_COVERED', 'stub: under a dialog'), { unpressed: true });
   // Conflict__c: another save changed the record while the form was open.
   if (f.model.objectApiName === 'Conflict__c') return { outcome: 'conflict', snapshot: 'Choose values to keep', toasts: [], fieldErrors: [], pageErrors: [] };
   // Same__c: the record already held the value set, as far as the form knows: a click may have changed another box.
@@ -27,6 +30,7 @@ lib.form.save = async (f) => {
   if (['Blocked__c', 'Unread__c', 'Hang__c', 'Retry__c'].includes(f.model.objectApiName)) return { outcome: 'blocked', toasts: [], fieldErrors: [{ apiName: 'Amount__c', label: 'Amount', message: 'Amount must be positive' }], pageErrors: ['Amount must be positive'] };
   throw new SfUiError('CREATE_UNCONFIRMED', 'stub: it does not hold Status__c', { recordId: 'a01x', object: 'ScanCase01__c', values: { checked: [], mismatched: [{ apiName: 'Status__c', typed: 'New', stored: 'Done' }], notChecked: [] } });
 };
+lib.form.cancel = async () => {};
 // a0STALE and a0WRONG: the page shows Open while the record holds Won; a reload shows Won on a0STALE only.
 const shown = new Map();
 lib.assert.fieldValue = async (s, recordId, apiName, expected) => {
@@ -50,17 +54,17 @@ lib.discover.objectContext = async (s, objectApiName) => {
   return { objectApiName, onSave: { validationRules: [{ name: 'Amount_Positive', field: 'Amount__c', message: 'Amount must be positive' }, { name: 'Close_Date', field: null, message: 'Close date is past' }] } };
 };
 const call = lib.api.call;
-lib.api.call = async (s, p, o) => (p === '/ui-api/object-info/Req__c'
+lib.api.call = async (s, p, o) => (/^\/ui-api\/object-info\/Req(Page)?__c$/.test(p)
   ? { fields: { Amount__c: { apiName: 'Amount__c', label: 'Amount' }, Hidden__c: { apiName: 'Hidden__c', label: 'Hidden Field' } } } : call(s, p, o));
 lib.modal.open = async () => null; // no dialog over the page
 lib.validity.personaOf = async () => ({ profile: 'Standard User', permissionSets: ['Sales'] });
-// A pageRequired check as verify prints it: Amount__c required on the layout, Hidden__c not on it.
+// A pageRequired check as verify prints it: Amount__c required on Req__c's layout, every other field not on its layout.
 const access = require('../src/access');
 const run = access.run;
 access.run = async (args, o) => {
   if (!args.checks?.[0]?.kind) return run(args, o);
   const as = (c) => `as ${c.persona.profile} [${c.persona.permissionSets}] in ${require('node:path').basename(args.project)}`;
-  return { verdict: 'red', exit: 1, lines: args.checks.map((c) => (c.field === 'Amount__c'
+  return { verdict: 'red', exit: 1, lines: args.checks.map((c) => (c.object === 'Req__c' && c.field === 'Amount__c'
     ? `PASS ${c.id} ${c.field} (layout Req Layout from org: required; ${as(c)} (org)) [predicted]`
     : `FAIL ${c.id} ${c.field} not on layout Req Layout (layout Req Layout from org; ${as(c)}) [predicted]`)) };
 };

@@ -27,12 +27,11 @@ function check({ checksFile, checks, project, since, items }) {
   if (checksFile != null && !real(checksFile)) throw bad(`checksFile must be an absolute path, not ${checksFile}`, { checksFile });
   // verify reads sfdx-project.json in that folder, so a folder with none is refused here, not as a JSON error there.
   if (checks != null && !(real(project) && fs.existsSync(path.join(project, 'sfdx-project.json')))) throw bad(`checks need project: the absolute path of the folder that holds sfdx-project.json, not ${project}`, { project });
-  // verify passes since to git diff, where a leading - is an option (--output writes a file).
-  if (since?.startsWith('-')) throw bad(`since must be a git ref, not an option: ${since}`, { since });
+  if (since != null && verify.refRefused(since)) throw bad(verify.refRefused(since), { since });
   if (items != null && since != null) throw bad('items are what a page map holds, with no since; since takes them from the diff', { since });
 }
 
-async function run({ org, checksFile, checks, project, since, only, items }, { signal, rows, main = verify.main } = {}) {
+async function run({ org, checksFile, checks, project, since, only, items }, { signal, rows, forms, main = verify.main } = {}) {
   check({ checksFile, checks, project, since, items });
   const lines = [];
   // The CLI's usage line is no help to a tool caller, and only is the ids it sent, not the pattern made from them.
@@ -41,7 +40,7 @@ async function run({ org, checksFile, checks, project, since, only, items }, { s
   // Inline checks go to verify parsed, with their project, so no file of the tool's is written in the project.
   const given = checks != null ? { checks, project } : { checks: checksFile };
   let passed = 0;
-  const exit = await main({ org, ...given, since, only: pattern, ...(items && { items }) }, { log: (l) => lines.push(l), warn: (l) => problems.push(l.replace(`\n${verify.USAGE}`, '').replace(`--only ${pattern}`, () => `only ${JSON.stringify(only)}`)), git: gitUntil(Date.now() + 60_000), signal, counts: (c) => { passed = c.passed; rows?.(c.rows ?? []); } });
+  const exit = await main({ org, ...given, since, only: pattern, ...(items && { items }) }, { log: (l) => lines.push(l), warn: (l) => problems.push(l.replace(`\n${verify.USAGE}`, '').replace(`--only ${pattern}`, () => `only ${JSON.stringify(only)}`)), git: gitUntil(Date.now() + 60_000), signal, forms, counts: (c) => { passed = c.passed; rows?.(c.rows ?? []); } });
   // verify exits 0 with no pass when since touches no covered item, only leaves none, or every case needs the browser:
   // no access was checked, so it is never green.
   const verdict = exit === 0 && !passed ? 'nothing checked' : VERDICT[exit];

@@ -8,8 +8,8 @@ on your own org. Each section is one measurement.
 ### The question
 
 The scan in `automation-scan/` is the engine of the sf-tester explain layer for automation. This measurement tests one
-question: can a scan of the metadata, without a debug log, name the automation that caused a field value? No `sf_*`
-tool and no `verify` command uses the scan yet. `automation-scan/README.md` tells you how to run the scan and how to
+question: can a scan of the metadata, without a debug log, name the automation that caused a field value? Explain
+uses the scan after a FAIL. `automation-scan/README.md` tells you how to run the scan and how to
 read its output.
 
 ### What a case is
