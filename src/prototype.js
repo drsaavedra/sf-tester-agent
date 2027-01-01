@@ -12,7 +12,7 @@ const { newContext, resolve } = require('./act');
 const { RELATIONS, RELATION_PX } = require('./checks');
 const { READ_CHARS, size } = require('./fit');
 const modal = require('./modal');
-const { VIEWPORT, browserChannel, byDeadline, distance, end, keepChrome } = require('./session');
+const { VIEWPORT, browserChannel, byDeadline, distance, end, keepChrome, left } = require('./session');
 
 const HOME = 'https://prototype.invalid/'; // a web address, since Chrome lets no web page load a file: URL
 const READ_MS = 30_000;
@@ -26,49 +26,57 @@ const CONTROLS = ['button', 'link', 'textbox', 'searchbox', 'combobox', 'listbox
 
 // The browser that draws the files of a tester's browser, started once and ended with it. Its WebRTC goes by the proxy or not at all, since a sandboxed
 // srcdoc frame runs no init script. The tester's own browser keeps its WebRTC: the page under test can need it.
-const drawers = new WeakMap();
+const drawers = new WeakMap(); // of each, { launched, ready }: the second is ready once it holds a page
 const NO_UDP = ['--webrtc-ip-handling-policy', '--force-webrtc-ip-handling-policy'].map((name) => `${name}=disable_non_proxied_udp`); // Chrome takes the first name, its headless shell the second
 function drawerOf(browser, timeout) {
-  const ready = drawers.get(browser);
-  if (ready) return ready;
-  const own = browser.browserType().launch({ channel: browserChannel(), timeout, args: NO_UDP, handleSIGTERM: false, handleSIGINT: false, handleSIGHUP: false })
-    .then(async (b) => { keepChrome(b); await b.newPage(); return b; }); // a page that stays: with none open between two reads, Chrome sometimes quits
+  const was = drawers.get(browser);
+  if (was) return was;
+  const launched = browser.browserType().launch({ channel: browserChannel(), timeout, args: NO_UDP, handleSIGTERM: false, handleSIGINT: false, handleSIGHUP: false }).then(keepChrome);
+  const own = { launched, ready: launched.then(async (b) => { await b.newPage(); return b; }) }; // a page that stays: with none open between two reads, Chrome sometimes quits
   drawers.set(browser, own);
   const forget = () => { if (drawers.get(browser) === own) drawers.delete(browser); };
-  own.then((b) => {
+  own.ready.then((b) => {
     b.on('disconnected', forget);
-    const close = () => end({ browser: b }).catch((e) => console.error(`the browser of the prototypes did not close: ${e.message}`));
+    const close = () => drop(browser, own);
     if (browser.isConnected()) browser.on('disconnected', close); else close();
   }, forget);
   return own;
 }
+// Lets go of it and closes it, now or once it has started. One that did not start has nothing to close, and its read told why.
+function drop(browser, own) {
+  if (drawers.get(browser) === own) drawers.delete(browser);
+  own.launched.then((b) => end({ browser: b }).catch((e) => console.error(`the browser of the prototypes did not close: ${e.message}`)), () => {});
+}
 
-// Opens the file in a context of its own and runs run(page, blocked), blocked being the addresses it asked for. A browser that quit can still
-// look open, so one found closed is started again, once: a read changes nothing.
-async function inside(browser, file, viewport, timeout, run, again = true) {
+// Opens the file in a context of its own and runs run(page, blocked), blocked being the addresses it asked for, all by the deadline. A browser that
+// quit can still look open, so one found closed is started again, once: a read changes nothing. One that gave no page by the deadline is let go.
+async function inside(browser, file, viewport, deadline, run, again = true) {
+  const by = (p) => byDeadline(p, deadline, 'the file');
   const body = fs.readFileSync(file);
   // A browser puts the charset of this header above the file's own, so it is given only for a file that names none where a browser looks for it.
   const contentType = /<meta\s[^>]*charset\s*=/i.test(body.subarray(0, 1024).toString('latin1')) ? 'text/html' : 'text/html; charset=utf-8';
   // The routes miss a WebSocket and a preconnect, which the dead proxy takes, and both miss WebRTC: NO_UDP, and no constructor for a browser that ignores it.
-  let context;
+  const drawer = drawerOf(browser, left(deadline));
+  let [context, page] = [];
   try {
-    context = await newContext(await drawerOf(browser, timeout), { viewport, proxy: { server: 'http://127.0.0.1:1' } });
-    await context.addInitScript(() => { delete window.RTCPeerConnection; delete window.webkitRTCPeerConnection; });
+    context = await by(newContext(await by(drawer.ready), { viewport, proxy: { server: 'http://127.0.0.1:1' } }));
+    await by(context.addInitScript(() => { delete window.RTCPeerConnection; delete window.webkitRTCPeerConnection; }));
     const blocked = new Set();
     let given = false; // once: a form or a link that loads the file again would bring back its first state
-    await context.route(() => true, (route) => {
+    await by(context.route(() => true, (route) => {
       const request = route.request();
       if (request.url() === HOME && !given) { given = true; return route.fulfill({ body, contentType }); }
       blocked.add(request.url().replace(HOME, '').slice(0, 200) || 'the file itself, again');
       return request.isNavigationRequest() ? route.fulfill({ status: 204 }) : route.abort(); // 204: the page stays as it is
-    });
-    const page = await context.newPage();
-    return await run(page, blocked);
+    }));
+    page = await by(context.newPage());
+    return await by(run(page, blocked));
   } catch (e) {
+    if (!page && e.name === 'TimeoutError') drop(browser, drawer);
     if (!again || !/has been closed/.test(e.message)) throw e;
-  } finally { await context?.close(); }
+  } finally { if (page) await context.close(); }
   drawers.delete(browser);
-  return inside(browser, file, viewport, timeout, run, false);
+  return inside(browser, file, viewport, deadline, run, false);
 }
 
 // Until nothing in the page has changed for a moment: each animation that ends is at its end. One that does not end is left, and so is one that
@@ -398,7 +406,7 @@ function checkFile(file) {
 async function read(browser, { path: file, root = 'body', press = [], text, selectors = [], viewport = VIEWPORT, timeout = READ_MS }) {
   checkFile(file);
   const wait = { timeout: Math.min(PRESS_MS, timeout / 4) };
-  return inside(browser, file, viewport, timeout, (page, blocked) => byDeadline((async () => {
+  return inside(browser, file, viewport, Date.now() + timeout, async (page, blocked) => {
     await page.goto(HOME, { timeout });
     await settle(page);
     for (const name of press) {
@@ -416,7 +424,7 @@ async function read(browser, { path: file, root = 'body', press = [], text, sele
     const asked = blocked.size ? { blocked: [...blocked] } : {};
     if (!elements.length) throw new SfUiError('NOT_FOUND', `the prototype draws no control, heading or text in ${root}${blocked.size ? `; it asked for ${blocked.size} files that it does not hold (blocked), and it gets none: save it as one file` : ''}`, { root, ...first('blocked', [...blocked], NOTES) });
     return { elements, ...asked, ...(Object.keys(pictures).length && { pictures }) };
-  })(), Date.now() + timeout, 'the file')).catch(timedOut('the prototype was not read', { path: file }));
+  }).catch(timedOut('the prototype was not read', { path: file }));
 }
 
 // What the page draws for each part of a style (want): { differs: { part: [expected, page] }, unread: { part: why }, during, up, on, control }. more: el

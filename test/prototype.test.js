@@ -143,6 +143,32 @@ test('a state behind a press, no org', { timeout: 90_000 }, async (t) => {
     assert.equal(launched[3].isConnected(), false);
   });
 
+  await t.test('a browser that does not start, or gives no page, is a TIMEOUT in the time of the read, and the next read starts another', async () => {
+    const other = await launch.call(chromium, { channel: session.browserChannel() });
+    const file = write('stuck.html', '<p>Here</p>');
+    const shut = async (b) => { for (const until = Date.now() + 10_000; b.isConnected() && Date.now() < until;) await new Promise((ok) => { setTimeout(ok, 50); }); return !b.isConnected(); };
+    const never = () => new Promise(() => {});
+    const starts = chromium.launch;
+    const later = (b, stick) => { const first = b.newPage; b.newPage = async () => { const p = await first.call(b); stick(); return p; }; return b; }; // newPage asks newContext itself
+    for (const [name, stuck] of Object.entries({
+      'the launch': async (b) => { await new Promise((ok) => { setTimeout(ok, 2_500); }); return b; },
+      'its first page': (b) => { b.newPage = never; return b; },
+      'the context of the file': (b) => later(b, () => { b.newContext = never; }),
+      'the page of the file': (b) => later(b, () => { const make = b.newContext; b.newContext = async (...args) => { const c = await make.apply(b, args); Object.assign(c, { newPage: never, close: never }); return c; }; }),
+    })) {
+      let made;
+      chromium.launch = async (...args) => stuck(made = await launch.apply(chromium, args));
+      const from = Date.now();
+      const outcome = await Promise.race([prototype.read(other, { path: file, timeout: 2_000 }).then(() => 'read', (e) => e.code), new Promise((ok) => { setTimeout(ok, 6_000, 'hangs').unref(); })]);
+      assert.deepEqual([outcome, Date.now() - from < 4_000], ['TIMEOUT', true], name);
+      chromium.launch = starts;
+      assert.deepEqual(ids(await prototype.read(other, { path: file })), ['text:Here'], `${name}: the next read`);
+      assert.equal(await shut(made), true, `${name}: the one that was let go is closed`);
+      for (const b of launched.slice(-1)) await b.close(); // so that the next of these starts one
+    }
+    await other.close();
+  });
+
   await t.test('a browser that quits each time is started again once, and then it is the error', async () => {
     const other = await chromium.launch({ channel: session.browserChannel() });
     const before = launched.length;
