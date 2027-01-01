@@ -3,7 +3,7 @@
 // Stacking and clipping without vision: what paints on top at a target's centre and inset corners (hit tests
 // descend through shadow roots), and how much of its box survives the viewport and overflow-clipping ancestors.
 const { SfUiError } = require('./errors');
-const { resolve, bySelector } = require('./act');
+const { resolve, bySelector, oneAim } = require('./act');
 const { composed } = require('./composed');
 
 // Runs in the page. ponytail: hit tests skip pointer-events:none layers.
@@ -532,11 +532,12 @@ async function measure(scope, { frame, ...opts } = {}) {
 }
 
 // What an aim names, as locators or, for every match of a selector, the nodes themselves. one: the selector's one match, or its nth.
-async function find(scope, { name, role = 'button', text, row, column, nth, selector, one, timeout = 10_000 }) {
+async function find(scope, { name, role, text, row, column, nth, selector, one, timeout = 10_000 }) {
+  oneAim({ selector, name, role, text, row, column }, { nth: !!one }); // for a caller of the library: the server checks before this
   const named = name != null || text != null;
   if (!named && !selector && !scope.ariaSnapshot) throw new SfUiError('BAD_ARGS', 'name an element, give a selector, or give a component or modal as the target');
   if (selector && one) return [await bySelector(scope, { selector, nth, timeout })];
-  if (!selector) return [named ? await resolve(scope, { name, role, text, row, column, nth, timeout, includeHidden: true }) : scope];
+  if (!selector) return [named ? await resolve(scope, { name, role: role ?? 'button', text, row, column, nth, timeout, includeHidden: true }) : scope];
   const all = scope.locator(selector);
   await all.first().waitFor({ state: 'attached', timeout }).catch(() => {}); // none after the wait is a count of 0
   return all.elementHandles(); // the nodes themselves: one that goes is told, and shifts no other

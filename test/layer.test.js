@@ -245,6 +245,12 @@ test('layer relate reads two elements in one state of the page, no org', { timeo
     await assert.rejects(held({ name: 'Add' }, { selector: '.none' }, ['rightOf']), code('NOT_FOUND'));
   });
 
+  await t.test('a name or a row beside a selector is refused, on either side and with no relation', async () => {
+    await assert.rejects(layer.measure(body, { name: 'Add', selector: '.c' }), code('BAD_ARGS', /a selector and name/));
+    await assert.rejects(held({ selector: '.c', row: 'Ada' }, { name: 'Add' }, ['leftOf']), code('BAD_ARGS', /a selector and row/));
+    await assert.rejects(held({ name: 'Clear' }, { selector: '#add', text: 'Add' }, ['leftOf']), code('BAD_ARGS', /a selector and text/));
+  });
+
   await t.test('the element itself is no other element, however it is aimed', async () => {
     await assert.rejects(held({ name: 'Add' }, { selector: '#add' }, ['sameRow']), code('BAD_ARGS', /the element itself/));
   });
