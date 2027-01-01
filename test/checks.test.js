@@ -674,6 +674,9 @@ test('an sf_measure expect is a path with a value, or relations with to, each ai
     for (const aim of [{ inModal: true }, { lwcApiName: 'card' }, ...(expect?.relations ? [] : [{ frame: 'iframe' }])]) assert.doesNotThrow(() => checks.checkExpect({ expect, ...aim }), JSON.stringify([expect, aim]));
   }
   assert.throws(() => checks.checkExpect({ expect: { relations, to: { selector: '', lwcApiName: 'card' } }, name: 'Clear' }), { code: 'BAD_ARGS', message: /expect\.to names no element/ }, 'an empty selector beside a place');
+  const offers = (args) => { try { checks.checkExpect(args); } catch (e) { return e.message.match(/or a component.*/)?.[0]; } };
+  const [withIframe, without] = ['or a component, modal or iframe to measure', 'or a component or modal to measure'];
+  assert.deepEqual([{}, { expect: { path: 'count', value: 1 } }, { expect: { relations, to } }, { name: 'Clear', expect: { relations, to: {} } }, { name: 'Clear', expect: { to: {} } }].map(offers), [withIframe, withIframe, without, without, without], 'an iframe alone is offered only where it is taken');
   for (const one of [{ name: '' }, { lwcApiName: 'card', inModal: true }, { frame: 'iframe', name: 'In' }, { selector: 'iframe' }]) assert.equal(code({ relations, to: one }), undefined, JSON.stringify(one));
   assert.throws(() => checks.checkExpect({ expect: { relations, to: { name: 'Add', lwcApiName: 'card' } }, name: 'Clear' }), { code: 'BAD_ARGS', message: /the component card and the call gives no recordId/ });
   assert.equal(code({ relations, to: { lwcApiName: 'card' } }, { name: 'Clear', recordId: '{{step0.recordId}}' }), undefined, 'a record that an earlier step gives');

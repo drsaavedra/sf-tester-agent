@@ -239,7 +239,7 @@ function checkExpect({ expect, ...aim }) {
     if (x?.frame && x.name == null && x.text == null && !x.selector) throw new SfUiError('BAD_ARGS', `${who} gives a frame and no element in it: name one, or for the iframe itself give its selector in place of frame`, { expect });
   }
   for (const [who, x] of [['the call', aim], ...(to ? [['expect.to', to]] : [])]) {
-    if (x.selector === '' || (x.name == null && x.text == null && !x.selector && !['lwcApiName', 'inModal', 'frame'].some((k) => x[k]))) throw new SfUiError('BAD_ARGS', `${who} names no element: give it a name, a text or a selector, or a component or modal to measure`, { selector: x.selector, expect });
+    if (x.selector === '' || (x.name == null && x.text == null && !x.selector && !['lwcApiName', 'inModal', 'frame'].some((k) => x[k]))) throw new SfUiError('BAD_ARGS', `${who} names no element: give it a name, a text or a selector, or a component${who === 'the call' && !relations ? ', modal or iframe' : ' or modal'} to measure`, { selector: x.selector, expect });
   }
   if (!expect) return;
   const related = relations || to;
