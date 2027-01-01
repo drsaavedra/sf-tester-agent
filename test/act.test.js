@@ -2509,6 +2509,16 @@ test('press Tab to a control that has the focus already reaches it only when the
   assert.deepEqual([(await to({ name: 'Close' })).presses, await page.evaluate(() => document.activeElement.id)], [1, 'close'], 'it left, and was sent back');
   await focus('#close');
   assert.match((await missed({ name: 'Other' })).message, /the focus stays on button "Close"$/, 'which is no reach of another control');
+  // Nothing of a walk stays on the control it started from, whether it reached what it was for or not.
+  await page.evaluate(() => {
+    const close = document.querySelector('#close');
+    window.hears = 0;
+    for (const [key, by] of [['addEventListener', 1], ['removeEventListener', -1]]) close[key] = (type, fn) => { if (type === 'blur') { window.hears += by; window.most = Math.max(window.most ?? 0, window.hears); } EventTarget.prototype[key].call(close, type, fn); };
+  });
+  await focus('#close');
+  await to({ name: 'Close' });
+  await missed({ name: 'Other' });
+  assert.deepEqual(await page.evaluate(() => [window.most, window.hears]), [1, 0]);
   await open('<button id="close" onkeydown="event.preventDefault(); this.blur(); this.focus()">Close</button>');
   await focus('#close');
   assert.match((await missed({ name: 'Close' })).message, /the focus stays on button "Close", which had it already: a dialog that keeps/);
@@ -2540,6 +2550,9 @@ test('press Tab goes on in a frame that loads again on the way, and a control wh
     const r = await to(false, aim);
     assert.deepEqual([r.control.name, r.presses > 1, await page.evaluate(() => window.loads)], ['Save', true, loads], how);
   }
+  await framed(first("gone('#save', 'isConnected')"));
+  await page.frameLocator('iframe').locator('#first').focus();
+  assert.deepEqual([(await to()).control.name, await page.evaluate(() => window.loads)], ['Save', 2], 'when the control it started from goes too');
   await framed('<button id="save" onblur="again()">Save</button>');
   const { control, focusShows, unknown, focusLost } = await to(true);
   assert.deepEqual([control.name, focusShows, unknown, focusLost], ['Save', null, 'the page loaded again when it lost the focus', true]);

@@ -734,9 +734,10 @@ async function tabTo(page, scope, { key, to: { selector, nth, ...by }, shows, ti
   let [last, stays, presses] = [-1, 0, 0]; // last: the stop that has the focus, by the press that made it
   await armToasts(page);
   let here = await focused(top);
-  if (await stopOf(here) !== null) { // only a focus that moves is a reach, and one that a trap sends back at once has moved
+  const from = await stopOf(here) !== null && here.at;
+  if (from) { // only a focus that moves is a reach, and one that a trap sends back at once has moved
     await visit(here, last);
-    await here.at.evaluate((e, w) => e.addEventListener('blur', (b) => { if (b.relatedTarget) e.__sfUiLeft = w; }), walk);
+    await from.evaluate((e, w) => { e.__sfUiBlur = (b) => { if (b.relatedTarget) e.__sfUiLeft = w; }; e.addEventListener('blur', e.__sfUiBlur); }, walk);
   }
   const fail = async (why) => {
     const read = (el) => semantics.read([el]).then(([c]) => c, () => null);
@@ -747,37 +748,41 @@ async function tabTo(page, scope, { key, to: { selector, nth, ...by }, shows, ti
     const arrows = /^(tab|radio|option|menuitem.*|treeitem|gridcell)$/.test(own?.role) ? 'in a group of these Tab reaches one, and the arrow keys the others' : '';
     throw new SfUiError('NOT_REACHED', `${key} did not reach ${selector || `"${by.name ?? by.text ?? by.role}"`} in ${presses} presses: ${[why(names.at(-1) ?? said(await read(here.at.asElement()))), no, arrows].filter(Boolean).join('; ')}`, { presses, stops: names, ...(own && { control: own }) });
   };
-  for (;;) {
-    await page.keyboard.press(key);
-    presses += 1;
-    let n;
-    for (const end = Date.now() + TAB_MS; ; await new Promise((r) => { setTimeout(r, 20); })) {
-      n = await focused(top).then((at) => { here = at; return stopOf(at); }).catch(wentAway);
-      if ((n !== null && n !== last) || Date.now() >= end) break;
+  try {
+    for (;;) {
+      await page.keyboard.press(key);
+      presses += 1;
+      let n;
+      for (const end = Date.now() + TAB_MS; ; await new Promise((r) => { setTimeout(r, 20); })) {
+        n = await focused(top).then((at) => { here = at; return stopOf(at); }).catch(wentAway);
+        if ((n !== null && n !== last) || Date.now() >= end) break;
+      }
+      // Drawn anew on the way, it is another element: found again.
+      if (!await control.evaluate((e) => e.isConnected).catch(() => false)) control = await find();
+      const mine = n !== null && (await control.asElement().ownerFrame()) === here.frame;
+      const on = mine && await control.evaluate(composed((el, [at, whole]) => el === at || (!whole && chain(at).includes(el))), [here.at, by.text != null]).catch(wentAway); // a text's own holder, not what else it holds
+      if (on === null) n = null;
+      if (on && (n !== last || (n === -1 && await here.at.evaluate((e, w) => e.__sfUiLeft === w, walk)))) {
+        reached = await semantics.read([here.at.asElement()]).then(([c]) => c, wentAway);
+        if (reached) break;
+        n = null;
+      }
+      if (n === null || n === last) {
+        if (n === null) last = null; // it left that stop, so the same one again is a move
+        stays += 1;
+        if (stays >= STUCK_TABS) await fail((at) => (n === null ? `nothing took the focus in the last ${STUCK_TABS}` : `the focus stays on ${at}${on && n === -1 ? ', which had it already: a dialog that keeps the focus on its one control does that too' : ''}`));
+      } else {
+        stays = 0;
+        stops.push(here.at);
+        if (stops.length > 5) await stops.shift().dispose();
+        if (n) await fail((at) => `the focus came round to ${at}`);
+        last = presses;
+        await visit(here, last).catch(wentAway);
+      }
+      if (presses >= MAX_TABS) await fail((at) => `the focus is on ${at}. If it comes later on the page, sf_click something nearer first`);
     }
-    // Drawn anew on the way, it is another element: found again.
-    if (!await control.evaluate((e) => e.isConnected).catch(() => false)) control = await find();
-    const mine = n !== null && (await control.asElement().ownerFrame()) === here.frame;
-    const on = mine && await control.evaluate(composed((el, [at, whole]) => el === at || (!whole && chain(at).includes(el))), [here.at, by.text != null]).catch(wentAway); // a text's own holder, not what else it holds
-    if (on === null) n = null;
-    if (on && (n !== last || (n === -1 && await here.at.evaluate((e, w) => e.__sfUiLeft === w, walk)))) {
-      reached = await semantics.read([here.at.asElement()]).then(([c]) => c, wentAway);
-      if (reached) break;
-      n = null;
-    }
-    if (n === null || n === last) {
-      if (n === null) last = null; // it left that stop, so the same one again is a move
-      stays += 1;
-      if (stays >= STUCK_TABS) await fail((at) => (n === null ? `nothing took the focus in the last ${STUCK_TABS}` : `the focus stays on ${at}${on && n === -1 ? ', which had it already: a dialog that keeps the focus on its one control does that too' : ''}`));
-    } else {
-      stays = 0;
-      stops.push(here.at);
-      if (stops.length > 5) await stops.shift().dispose();
-      if (n) await fail((at) => `the focus came round to ${at}`);
-      last = presses;
-      await visit(here, last).catch(wentAway);
-    }
-    if (presses >= MAX_TABS) await fail((at) => `the focus is on ${at}. If it comes later on the page, sf_click something nearer first`);
+  } finally {
+    if (from) await from.evaluate((e) => e.removeEventListener('blur', e.__sfUiBlur)).catch(wentAway);
   }
   const pressed = new Date().toISOString();
   // Not unasked: it takes the focus away, and a page can save or complain then.
@@ -785,7 +790,7 @@ async function tabTo(page, scope, { key, to: { selector, nth, ...by }, shows, ti
 }
 
 // Whether the control with the focus is drawn otherwise than without it: pictures of its box, with the focus, without and with it
-// again, so what only the first leave changed (an error under a required box) is no sign of focus. It has the focus again at the end.
+// again, so what only the first leave changed (an error under a required box) is no sign of focus. It has the focus again at the end, or the answer says focusLost.
 const RING_PX = 8; // how far round the box a ring is looked for
 const STILL_MS = 2_000;
 // Selected text is no ring: Tab selects what a box holds.
