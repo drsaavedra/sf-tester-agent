@@ -660,6 +660,8 @@ test('an sf_measure expect is a path with a value, or relations with to, each ai
   const [relations, to] = [['leftOf'], { name: 'Add' }];
   for (const good of [undefined, { path: 'count', value: null }, { relations, to }, { relations, to: { inModal: true } }, { relations, to: { selector: 'b', nth: 2 } }]) assert.equal(code(good), undefined, JSON.stringify(good));
   for (const bad of [{}, { path: 'count' }, { value: 1 }, { relations }, { to }, { relations, to, path: 'count' }, { relations, to, value: 1 }, { relations, to: { role: 'img' } }, { relations, to: { selector: 'b', text: 'x' } }]) assert.equal(code(bad), 'BAD_ARGS', JSON.stringify(bad));
+  for (const empty of [{}, { selector: '' }, { inModal: false }]) assert.throws(() => checks.checkExpect({ expect: { relations, to: empty }, name: 'Clear', lwcApiName: 'card' }), { code: 'BAD_ARGS', message: /expect\.to names no element/ }, JSON.stringify(empty));
+  for (const one of [{ name: '' }, { lwcApiName: 'card' }, { frame: 'iframe' }]) assert.equal(code({ relations, to: one }), undefined, JSON.stringify(one));
   assert.equal(code({ relations, to }, { lwcApiName: 'card', role: 'img' }), 'BAD_ARGS', 'a role alone is no aim');
   assert.equal(code({ relations, to }, { lwcApiName: 'card' }), undefined, 'the component itself');
 });

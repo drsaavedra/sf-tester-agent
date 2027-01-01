@@ -240,6 +240,7 @@ function checkExpect({ expect, ...aim }) {
     oneAim(x);
     if (x.name == null && x.text == null && !x.selector && ['role', 'row', 'column', 'nth'].some((k) => x[k] != null)) throw new SfUiError('BAD_ARGS', `${who} gives role, row, column or nth with no name, text or selector, which aims at the whole component: give one`, { expect });
   }
+  if (related && to.name == null && to.text == null && !['selector', 'lwcApiName', 'inModal', 'frame'].some((k) => to[k])) throw new SfUiError('BAD_ARGS', 'expect.to names no element: give it a name, a text or a selector, or the component, modal or iframe to compare with', { expect });
 }
 
 // Every match held to all the relations, each to the one element at out.to. One with no box, or that CSS hides, holds none.
