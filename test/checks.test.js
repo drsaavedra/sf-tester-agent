@@ -666,6 +666,13 @@ test('an sf_measure expect is a path with a value, or relations with to, each ai
   assert.equal(code({ relations, to }, { lwcApiName: 'card' }), undefined, 'the component itself');
 });
 
+test('a selector with a name, role, text, row or column is refused, whatever the expect', () => {
+  const given = (aim, expect) => { try { checks.checkExpect({ selector: 'td', ...aim, expect }); } catch (e) { return e.code; } };
+  const forms = [undefined, { path: 'count', value: 1 }, { relations: ['leftOf'], to: { name: 'Add' } }];
+  for (const key of ['name', 'role', 'text', 'row', 'column']) assert.deepEqual(forms.map((f) => given({ [key]: 'x' }, f)), ['BAD_ARGS', 'BAD_ARGS', 'BAD_ARGS'], key);
+  assert.deepEqual(forms.map((f) => given({ nth: 2 }, f)), [undefined, undefined, undefined], 'nth stays');
+});
+
 test('a relation is recorded with both boxes, and its key holds the relations and to', async () => {
   const args = (relations, to, more) => ({ name: 'Clear', expect: { relations, to, ...more } });
   const box = rect(0, 100, 50, 40);

@@ -213,8 +213,7 @@ test('layer measure, no org', { timeout: 30_000 }, async (t) => {
     assert.deepEqual([framed.elements[0].visible, framed.inView], [0, 0], 'in an iframe that CSS hides');
   });
 
-  await t.test('a name and a selector together are refused', async () => {
-    await assert.rejects(layer.measure(body, { name: 'Go', selector: 'button' }), { code: 'BAD_ARGS' });
+  await t.test('a page with no aim is refused', async () => {
     await assert.rejects(layer.measure(page), { code: 'BAD_ARGS' });
   });
 });

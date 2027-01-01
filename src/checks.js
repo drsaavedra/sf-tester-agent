@@ -230,14 +230,15 @@ const RELATIONS = {
 };
 const RELATION_PX = 1; // the default tolerance: a browser rounds
 
-// The rules of an sf_measure expect, which a route meets before its first step.
+// The rules of an sf_measure aim and its expect, which a route meets before its first step.
 function checkExpect({ expect, ...aim }) {
+  oneAim(aim); // with any expect or none: a row beside a selector would be left out in silence
   const { path, value, relations, to } = expect ?? {};
   if (!expect) return;
   const related = relations || to;
   if (related ? !relations || !to || path !== undefined || value !== undefined : path === undefined || value === undefined) throw new SfUiError('BAD_ARGS', 'give expect.path with value, or expect.relations with to', { expect });
+  if (related) oneAim(to);
   for (const [who, x] of related ? [['the call', aim], ['expect.to', to]] : []) {
-    oneAim(x);
     if (x.name == null && x.text == null && !x.selector && ['role', 'row', 'column', 'nth'].some((k) => x[k] != null)) throw new SfUiError('BAD_ARGS', `${who} gives role, row, column or nth with no name, text or selector, which aims at the whole component: give one`, { expect });
   }
   if (related && to.name == null && to.text == null && !['selector', 'lwcApiName', 'inModal', 'frame'].some((k) => to[k])) throw new SfUiError('BAD_ARGS', 'expect.to names no element: give it a name, a text or a selector, or the component, modal or iframe to compare with', { expect });

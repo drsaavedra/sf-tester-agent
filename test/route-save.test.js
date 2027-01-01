@@ -229,6 +229,7 @@ test('a layout relation decides a scenario, is captured with its to, and is chec
     assert.deepEqual([body.code, body.evidence?.step, body.ran], ['BAD_ARGS', 1, undefined], JSON.stringify(body));
   }
   assert.equal((await call('sf_measure', { name: 'Clear', expect: { relations: ['leftOf'] } })).body.code, 'BAD_ARGS', 'a direct call meets the same rules');
+  assert.equal((await call('sf_measure', { selector: 'td', row: 'Ada Park' })).body.code, 'BAD_ARGS', 'a row beside a selector, with no expect');
 });
 test('sf_login_as and sf_start drop the page the last scenario left', { timeout: 30_000 }, async (t) => {
   const { call } = await serve(t);
