@@ -1625,6 +1625,8 @@ Some codes have cases that their message in the table does not show:
   - `to` takes the keys that aim the element, and `selector`. Without a place of its own, the tool looks for it where the element is. No key names the
     page around an iframe, a component or a modal. To compare with an element there, swap the two aims and use the opposite relation: aim the
     call at the element on the page, and `to` at the one inside. A `selector` cannot then compare each match, because `to` is one element.
+    Keep the `recordId` in the call when `to` gives an `lwcApiName`: `to` has no such key, and the tool looks for the component on that record. A component
+    that you opened with no record cannot be `to` by its `lwcApiName`.
   - A `to` with a `frame` and no element in it is `BAD_ARGS`, because the box would be that of the page inside. To compare with the iframe itself, give
     its selector: `"to": { "selector": "iframe[title='Report Viewer']" }`.
   - When more than one element matches `to`, the answer is `AMBIGUOUS`: give `nth`. When `to` is the element itself, or names no element and no
