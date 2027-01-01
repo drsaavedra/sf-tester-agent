@@ -165,6 +165,26 @@ test('compare refuses what a modal of Lightning covers, and takes what is in it,
   assert.equal((await prototype.compare(page.frameLocator('iframe').locator('body'), elements)).passed.length, 1, 'what is in a frame is not told from here');
 });
 
+test('a dialog that the page hides from assistive tech has controls that are unread, not missing, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const write = folder(t);
+  const at = (name, html) => ({ path: write(name, html), viewport: { width: 1000, height: 700 } });
+  const hold = async (proto, hidden, run = new Map()) => {
+    await page.setContent(`<div class="viewport" ${hidden ? 'aria-hidden="true"' : ''}><div role="dialog" aria-label="New"><h2>New crew</h2><p>Add a person</p><button>Save</button></div></div>`);
+    const out = await prototype.hold(run, page.context().browser(), await lib.modal.find({ page }, { inModal: true }), proto).catch((e) => ({ code: e.code, message: e.message, ...e.evidence }));
+    return { ...out, noCheck: prototype.report(run)[0]?.noCheck?.ids };
+  };
+  const proto = at('new.html', '<h2>New crew</h2><p>Add a person</p><button>Save</button>');
+  assert.deepEqual(await hold(proto, false), { compared: 3, passed: 3, noCheck: undefined }, 'control: one that is not hidden');
+  const r = await hold(proto, true);
+  assert.deepEqual([r.code, r.compared, r.passed, Object.entries(r.unread).map(([id, what]) => [id, Object.keys(what)]), r.told, r.noCheck], [undefined, 2, 2, [['heading:New crew', ['role']], ['button:Save', ['presence']]], undefined, ['button:Save']]);
+  assert.match(r.unread['button:Save'].presence, /^<div class="viewport"> hides the dialog/);
+  const gone = await hold(at('gone.html', '<p>Add a person</p><p>And a role</p><button>Save</button>'), true);
+  assert.deepEqual([gone.code, gone.failed.map((x) => x.id)], ['PROTOTYPE_MISMATCH', ['text:And a role']], 'control: a text that is missing still fails');
+  const none = await hold(at('save.html', '<button>Save</button>'), true);
+  assert.deepEqual([none.code, /^NOT_FOUND: nothing was compared/.test(none.message), none.noCheck], ['NOT_FOUND', true, ['button:Save']]);
+});
+
 test('a press that loads the file again leaves the state it brought, and the answer says so, no org', { timeout: 30_000 }, async (t) => {
   const { read } = await reader(t);
   const state = `<p id="s">Old</p><script>const go = () => { document.querySelector('#s').textContent = 'New'; };</script>`;

@@ -546,15 +546,17 @@ async function against(scope, elements, { ignore = [], only }, keep) {
   const fail = (e, what, expected, page, extra) => { failures.set(e, { ...failures.get(e), [what]: { expected, page, ...extra } }); };
   const told = (e, what, said) => { (notes[e.id] ??= {})[what] = said; };
   const unread = (e, what, why) => { (gaps[e.id] ??= {})[what] = why; };
+  const hides = scope.hiddenBy && `${scope.hiddenBy} hides the dialog from assistive tech, so no control or heading of it can be read: check it with sf_wait`;
   for (const e of asked) {
     const q = pairs.get(e);
+    if (!q && hides && e.kind !== 'text') { unread(e, 'presence', hides); continue; }
     if (!q) {
       const other = instead.get(e);
       if (other) fail(e, 'label', e.label, other.label); else fail(e, 'presence', 'shown', 'not shown');
       continue;
     }
     const [role, its] = [e, q].map((x) => x.role ?? x.kind);
-    if (role !== its) told(e, 'role', its);
+    if (role !== its) { if (hides) unread(e, 'role', hides); else told(e, 'role', its); }
     const count = (all) => all.filter((x) => (x.role ?? x.kind) === role && x.label === e.label).length;
     if (count(theirs) > count(elements)) told(e, 'count', count(theirs));
     // What is chosen in a list is what the field holds, not the design.
@@ -575,11 +577,13 @@ async function against(scope, elements, { ignore = [], only }, keep) {
   const mineOf = new Map([...counted].map(([p, q]) => [q, p]));
   for (const [e, expected] of moved(counted, asked, told, unread)) fail(e, 'position', expected, neighbours(counted.get(e), [...mineOf.keys()]).map(([r, q]) => `${r} ${mineOf.get(q).id}`));
 
-  const answer = { passed: [...asked].filter((e) => !failures.has(e)).map((e) => e.id), ...(ignored.size && { ignored: Object.fromEntries(ignored) }), ...(Object.keys(notes).length && { told: notes }), ...(Object.keys(gaps).length && { unread: gaps }) };
+  const held = [...asked].filter((e) => !gaps[e.id]?.presence); // one that no one could look for did not pass
+  if (!held.length) throw new SfUiError('NOT_FOUND', `nothing was compared: ${hides}`, { unread: [...asked].map((e) => e.id) });
+  const answer = { passed: held.filter((e) => !failures.has(e)).map((e) => e.id), ...(ignored.size && { ignored: Object.fromEntries(ignored) }), ...(Object.keys(notes).length && { told: notes }), ...(Object.keys(gaps).length && { unread: gaps }) };
   if (!failures.size) return answer;
   const failed = [...asked].filter((e) => failures.has(e)).map((e) => ({ id: e.id, ...failures.get(e) }));
   const said = failed.slice(0, 5).map(({ id, ...what }) => `${id} (${Object.entries(what).map(([k, v]) => (k === 'presence' ? 'not shown' : `${k} ${JSON.stringify(v.page)}, not ${JSON.stringify(v.expected)}`)).join('; ')})`);
-  throw new SfUiError('PROTOTYPE_MISMATCH', `${failed.length} of ${asked.size} elements differ from the prototype: ${said.join(', ')}${failed.length > 5 ? ` and ${failed.length - 5} more` : ''}`, { failed, ...answer });
+  throw new SfUiError('PROTOTYPE_MISMATCH', `${failed.length} of ${held.length} elements differ from the prototype: ${said.join(', ')}${failed.length > 5 ? ` and ${failed.length - 5} more` : ''}`, { failed, ...answer });
 }
 
 // sf_prototype over read and compare. run: the prototypes of one test run, a Map of each file in one state at one page size to
