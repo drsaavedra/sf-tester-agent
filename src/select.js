@@ -63,7 +63,7 @@ const TOOLS = {
   'src/discover.js': ['sf_open_record', 'sf_actions', 'sf_form_model', 'sf_object_context'],
   'src/files.js': ['sf_upload_file'],
   'src/form.js': ['sf_edit_record', 'sf_create_record', 'sf_edit_inline', 'sf_set_fields', 'sf_save', 'sf_cancel'],
-  'src/drag.js': ['sf_drag', 'sf_measure'], // check holds the to of both
+  'src/drag.js': ['sf_drag', 'expect.to'], // check holds the to of both: a layout expect without one never meets it
   'src/go.js': ['sf_go', 'sf_open_record'],
   'src/layer.js': ['sf_on_top', 'sf_measure', '.frame'],
   'src/list.js': ['sf_list'],
@@ -158,7 +158,7 @@ function select(files, before, after, labels = {}, packages = []) {
   }
   fixture.ids = now.filter((e) => hits.has(e.id)).map((e) => e.id);
   if (wide.from.length) wide.ids = smoke(now);
-  tools.ids = now.filter((e) => stepsOf(e).some((s) => stepping.has(s.tool) || [s.args, s.args?.to, s.args?.expect?.to].some((a) => Object.entries(a || {}).some(([k, v]) => v && stepping.has(`.${k}`))))).map((e) => e.id);
+  tools.ids = now.filter((e) => stepsOf(e).some((s) => stepping.has(s.tool) || (s.args?.expect?.to && stepping.has('expect.to')) || [s.args, s.args?.to, s.args?.expect?.to].some((a) => Object.entries(a || {}).some(([k, v]) => v && stepping.has(`.${k}`))))).map((e) => e.id);
   const all = new Set([catalogue, fixture, wide, tools].flatMap((r) => r.ids));
   return { reasons: [catalogue, fixture, wide, tools], ids: now.filter((e) => all.has(e.id)).map((e) => e.id) };
 }

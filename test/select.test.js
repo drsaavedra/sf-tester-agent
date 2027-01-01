@@ -168,6 +168,8 @@ test('a tool module also selects the routes with a step it runs, and every src f
   const BESIDE = { combinations: [...NOW.combinations, entry('b@rec', 'record page', 'Beside Add', [{ tool: 'sf_measure', args: { text: 'Clear', expect: { relations: ['leftOf'], to: { name: 'Add', inModal: true } } } }])], candidates: [] };
   assert.deepEqual(by(run(['src/modal.js'], BESIDE, BESIDE)).tools, ['b@rec'], 'a layout check against an element in a modal');
   assert.deepEqual(by(run(['src/drag.js'], BESIDE, BESIDE)).tools, ['b@rec'], 'a layout check, whose to drag.js checks');
+  const SIZED = { combinations: [...NOW.combinations, entry('s@rec', 'record page', 'Save is 32 px high', [{ tool: 'sf_measure', args: { name: 'Save', expect: { path: 'elements.0.rect.height', value: 32 } } }])], candidates: [] };
+  assert.deepEqual(by(run(['src/drag.js'], SIZED, SIZED)).tools, [], 'a layout check of one element never runs drag.js');
   const FRAME = { combinations: [...NOW.combinations, entry('f@rec', 'record page', 'Read the report', [{ tool: 'sf_wait', args: { frame: 'iframe' } }])], candidates: [] };
   assert.deepEqual(by(run(['src/layer.js'], FRAME, FRAME)).tools, ['f@rec'], 'a step inside an iframe runs layer.js');
   const TIDY = { combinations: [...NOW.combinations, { ...entry('t@list', 'list view', 'Add a filter', [{ tool: 'sf_click', args: {} }]), cleanup: [{ tool: 'sf_list', args: { action: 'removeFilter' } }] }], candidates: [] };
@@ -179,8 +181,8 @@ test('a tool module also selects the routes with a step it runs, and every src f
   const known = Object.values(require('../src/tool-limits').CLASSES).flat();
   const params = require('node:fs').readFileSync(`${__dirname}/../src/server.js`, 'utf8').match(/const scopeOf = async \(s, \{([^}]*)\}/);
   assert.ok(params, 'server.js declares const scopeOf = async (s, { ... })');
-  const scope = params[1].split(',').map((k) => `.${k.trim()}`);
-  assert.deepEqual(Object.values(TOOLS).flat().filter((t) => !known.includes(t) && !scope.includes(t)), [], 'every mapped tool exists, and every argument is one scopeOf reads');
+  const scope = ['expect.to', ...params[1].split(',').map((k) => `.${k.trim()}`)];
+  assert.deepEqual(Object.values(TOOLS).flat().filter((t) => !known.includes(t) && !scope.includes(t)), [], 'every mapped tool exists, and every argument is one scopeOf reads, or a layout check\'s to');
 });
 
 test('the smoke slice takes a container\'s first route without sideEffects, and a sideEffects one only when it is all there is', () => {
