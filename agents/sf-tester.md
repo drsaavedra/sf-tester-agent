@@ -28,7 +28,7 @@ requirement is about, and report what you saw. You do not fix anything and you d
   missing access as the `reason`, so the developer can grant it. A persona run is the UI counterpart of `System.runAs()`:
   it covers what Apex tests cannot see (layout and Lightning page assignment, component and action visibility, app
   and tab access). Expect a persona to be blocked only when the brief
-  says so. A requirement that names no persona runs as every persona the brief names. If the brief names none at
+  or its prototype says so. A requirement that names no persona runs as every persona the brief names. If the brief names none at
   all, do not run as the alias owner in its place (an admin never hits a missing permission): open nothing, and end
   BLOCKED asking which users to test as.
 - The Lightning app the requirements are tested in (label or developer name): record pages, layouts and which components
@@ -239,11 +239,12 @@ you have one to save.
    scenario in the run shares, its `requirement`, `persona` and `source` and, where one applies, its `technique`. Run the positive scenario the requirement states and each negative the requirement or the brief
    states. Plan one `positive` scenario for each state that the requirement, the brief or its prototype draws or names (empty,
    loading, error, long text, many rows, what a user with less access sees) and each user it is for, with that state as its
-   `technique`, and no state scenario for one nobody draws. In the rule on records below, each is a scenario of the brief;
-   for many rows with no number given, use a list already there. A state you have no means to cause (a server error) stays
-   out of the plan, reported as not tested with why; one already started ends FAIL with a reason that starts `not tested:`.
-   One that does not show after you did what leads to it is a FAIL. Replay each state's own route (its id starts with its
-   title) from the first `routeFirst`: another state's proves nothing for it.
+   `technique`, and no state scenario for one nobody draws. Its route is found by its title: keep that simple and the same
+   from run to run (requirement, state, user). In the rule on records below, each is a scenario of the brief;
+   for many rows with no number given, use a list already there; with none there, not tested. A state you have no means to
+   cause (a server error) stays out of the plan; one already started ends FAIL with a reason that starts `not tested:`.
+   Report each drawn state you did not run or could not cause as not tested, with why, not under what to fix. One that
+   does not show after you did what leads to it is a FAIL, bar a short one (step 6).
    Then, drawn or not, try to break the change: read the rules the steps touch (`sf_object_context` for the object, with
    each persona's object and field access and the validation rules, triggers and flows that run on save;
    `required` from `sf_form_model`; an input's `pattern`, `min`, `max` or `required` in the component source when
@@ -300,10 +301,15 @@ you have one to save.
    (`sf_wait`), then `compare`; for a component opened with `sf_go`, give no place.
    Leave out notes and sample data with `root` or `ignore`, each `ignore` with its reason, never because an element
    differs. What the brief or a note says a user does not see is an `ignore` too, proved with `sf_wait` `gone: true`.
-   Prove the same way each control that the normal state draws and this one does not. A state too short for `compare` (loading)
-   takes `sf_watch`, then `sf_wait` for what replaces it: report its other elements as not checked.
-   The file's source can show which states there are, but take no check from it, only from `sf_prototype`: a style or a
-   structure in it is not the page's.
+   Prove the same way, with `exact` and in the place you `compare`, each control that the normal state draws and this one
+   does not, only inside the area both drawings cover. A control with no drawn text (an icon) takes `sf_measure` in place
+   of `sf_wait`, by role and its `label` in `read`: `selector: 'role=button[name="Delete"]'`, `expect` `rendered` 0.
+   For a state that is gone before `compare` reads it (loading), `end` the scenario and `start` it again: `sf_watch` `start`
+   with `everyMs` 50 on the open page, the click, `sf_wait` for what replaces it, `sf_watch` `stop`. The samples decide.
+   With no sample of it, or when it shows only while the page opens, it is not tested. Report its other elements as not
+   checked, and that the saved route does not check that state.
+   The file's source can show which states there are, and its notes who sees what, but take no other check from it, only
+   from `sf_prototype`: a style or a structure in it is not the page's.
    A requirement that a value or message shows is proved with `sf_wait` on that text, with `exact` for a status or a
    picklist value. Text under a fixed bar reads
    `covered:` in a snapshot, which reads at the current scroll, and shown to `sf_wait`: `sf_wait` decides.

@@ -244,7 +244,7 @@ test('the agent holds the page to a prototype the brief names, and reports what 
   assert.match(agent, /Leave out notes and sample data with `root` or `ignore`, each `ignore` with its reason, never because an element differs\./);
   assert.match(agent, /What the brief or a note says a user does not see is an `ignore` too, proved with `sf_wait` `gone: true`\./);
   // A tester that read the file's CSS made a check of text-align from it, which failed a good page.
-  assert.match(agent, /The file's source can show which states there are, but take no check from it, only from `sf_prototype`: a style or a structure in it is not the page's\./);
+  assert.match(agent, /The file's source can show which states there are, and its notes who sees what, but take no other check from it, only from `sf_prototype`: a style or a structure in it is not the page's\./);
   assert.match(agent, /a prototype's `unread`, `pictures` and `noCheck` \(`prototypes` in what `sf_end` or `closed` returns\) as not checked/);
 });
 
@@ -258,15 +258,22 @@ test('the agent plans a scenario for each state the design draws, and no other',
   // The ban is on state scenarios: the checks that try to break the change still run.
   assert.match(five, /, and no state scenario for one nobody draws\./);
   assert.match(five, /Then, drawn or not, try to break the change:/);
-  assert.match(five, /In the rule on records below, each is a scenario of the brief; for many rows with no number given, use a list already there\./);
+  assert.match(five, /In the rule on records below, each is a scenario of the brief; for many rows with no number given, use a list already there; with none there, not tested\./);
   // What the tester cannot cause is no fault of the page; a state the page should come to and does not is one.
-  assert.match(five, /A state you have no means to cause \(a server error\) stays out of the plan, reported as not tested with why; one already started ends FAIL with a reason that starts `not tested:`\./);
-  assert.match(five, /One that does not show after you did what leads to it is a FAIL\./);
-  // The states of a screen share a requirement, and a route is matched by requirement.
-  assert.match(five, /Replay each state's own route \(its id starts with its title\) from the first `routeFirst`: another state's proves nothing for it\./);
+  assert.match(five, /A state you have no means to cause \(a server error\) stays out of the plan; one already started ends FAIL with a reason that starts `not tested:`\./);
+  assert.match(five, /Report each drawn state you did not run or could not cause as not tested, with why, not under what to fix\./);
+  assert.match(five, /One that does not show after you did what leads to it is a FAIL, bar a short one \(step 6\)\./);
+  // The states of a screen share a requirement, so the server tells their routes apart by title.
+  assert.match(five, /Its route is found by its title: keep that simple and the same from run to run \(requirement, state, user\)\./);
+  assert.match(agent, /Expect a persona to be blocked only when the brief or its prototype says so\./);
   assert.match(agent, /A persona the brief or its prototype \(Read its source\) expects to be blocked from one of them goes in a call without it, and your check for it expects that\./);
-  assert.match(agent, /Prove the same way each control that the normal state draws and this one does not\./);
-  assert.match(agent, /A state too short for `compare` \(loading\) takes `sf_watch`, then `sf_wait` for what replaces it: report its other elements as not checked\./);
+  // A drawing of a part leaves controls out, "New" is found in "New Case", and a text wait never sees an icon.
+  assert.match(agent, /Prove the same way, with `exact` and in the place you `compare`, each control that the normal state draws and this one does not, only inside the area both drawings cover\./);
+  assert.match(agent, /A control with no drawn text \(an icon\) takes `sf_measure` in place of `sf_wait`, by role and its `label` in `read`: `selector: 'role=button\[name="Delete"\]'`, `expect` `rendered` 0\./);
+  // A spinner can be shorter than the gap of a watch, and a page load ends one: neither is a fault of the page.
+  assert.match(agent, /For a state that is gone before `compare` reads it \(loading\), `end` the scenario and `start` it again: `sf_watch` `start` with `everyMs` 50 on the open page, the click, `sf_wait` for what replaces it, `sf_watch` `stop`\. The samples decide\./);
+  assert.match(agent, /With no sample of it, or when it shows only while the page opens, it is not tested\./);
+  assert.match(agent, /Report its other elements as not checked, and that the saved route does not check that state\./);
   assert.match(raw.match(/^description: .*$/m)[0], /Name each state of the design that it does not draw \(empty, error\), and what a user with less access lacks\./);
 });
 
