@@ -207,7 +207,9 @@ test('the agent ends a scenario before sf_start or sf_login_as', () => {
 test('the agent tests a display density only when asked, one scenario each, and puts the user\'s own back', () => {
   const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
   assert.match(agent, /Only when the requirement, the brief or its prototype names a display density \(Comfy or Compact\), plan one scenario for each density it names, and say in the row which one it ran at\./);
-  assert.match(agent, /open the scenario's page, `sf_click` `View profile` \(again if no menu opens\), then the density under Density Options \(the current one is disabled\), then `Refresh Now`, which saves it, and read it back with `sf_whoami`\./);
+  assert.match(agent, /open the scenario's page, `sf_click` `View profile` \(again if no menu opens\), then the density under Density Options \(the current one is disabled\), then `Refresh Now`, which saves it\./);
+  // Read at once, the density is the old one; right after the dialog left, it can be null.
+  assert.match(agent, /`sf_wait` for `Refresh Now` with `gone: true`, then read it back with `sf_whoami`; null means that the page still loads, so read it again\./);
   assert.match(agent, /Put the user's own back the same way before `end`, also on a FAIL or when the run stops early;/);
   assert.match(agent, /if you cannot \(`BUDGET_SPENT`\), the report names the user and the density to put back\./);
 });

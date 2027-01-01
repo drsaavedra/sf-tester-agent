@@ -308,7 +308,8 @@ route to run, `sf_save_route` when you have one to save.
    Only when the requirement, the brief or its prototype names a display density (Comfy or Compact), plan one scenario
    for each density it names, and say in the row which one it ran at. `sf_whoami` gives the user's own as `density`. To
    test at the other, open the scenario's page, `sf_click` `View profile` (again if no menu opens), then the density under
-   Density Options (the current one is disabled), then `Refresh Now`, which saves it, and read it back with `sf_whoami`.
+   Density Options (the current one is disabled), then `Refresh Now`, which saves it. `sf_wait` for `Refresh Now` with
+   `gone: true`, then read it back with `sf_whoami`; null means that the page still loads, so read it again.
    Put the user's own back the same way before `end`, also on a FAIL or when the run stops early; if you cannot
    (`BUDGET_SPENT`), the report names the user and the density to put back.
    For something that changes over time (a progress bar, a spinner, a result event), `sf_watch start` before the

@@ -1613,6 +1613,11 @@ Some codes have cases that their message in the table does not show:
 - `FIELD_NOT_SHOWN` from `sf_assert_field` with `shows`: the one field on the page with the label is a different field, for example `Contact.Rating` in a panel of
   a related record. `shows` gives its object and its name, also in the check in `sf_scenario`. Open the tab that holds the correct field first. A field without a name on the page is read.
 - `visible` of `sf_measure` and `sf_on_top` is 0 for an element that CSS hides with `visibility` or `content-visibility`. `inView` of `sf_measure` does not count it.
+- `density` in the result of `sf_measure` and `sf_on_top` is the display density of the page: `Comfy` or `Compact`. Each user has a display density, thus two
+  users can see two layouts of the same page. `MEASURE_MISMATCH` gives it in the evidence. `sf_whoami` gives it for the first page of the session.
+  - `density` is `null` when the page does not tell it: a page that is not Lightning, or a page that did not load fully. `null` does not mean `Comfy`.
+  - No tool sets the density. A user changes it in the user menu (`View profile`), and `Refresh Now` saves it and loads the page again. Immediately after
+    that click, `density` can be the old value. Do an `sf_wait` for `Refresh Now` with `gone: true`, then read `sf_whoami`. If `density` is `null`, read it again.
 - `sf_measure` with a `selector` takes no `name`, `role`, `text`, `row` or `column`: the answer is `BAD_ARGS`. It reads each match, thus it also refuses `nth` without `relations`. Match 2 is `elements.1` in `expect.path`.
   A saved route with such a step also stops with `BAD_ARGS`, before its first step. Earlier versions ignored these keys, thus remove them from the step.
   An empty `selector`, or a call that names no element, component, modal or iframe, is also `BAD_ARGS`, before the first step of a route.
@@ -1713,6 +1718,9 @@ Two records are the same check when all of these are the same:
 - The user, in `user`. An `sf_api` read with `as: "admin"` has the owner of the org alias as its user.
 - The page size, in `viewport`, when the check reads the page. An `sf_wait` in a popup has the size of the first page. After `sf_viewport` resizes a popup
   that opened with its own size, a wait in it has the size of the popup and `popup: true`, thus it is a different check. An `sf_api` check and an `sf_assert_field` with `via: "api"` have no `viewport`.
+
+The record of an `sf_measure` or an `sf_on_top` check also has `density`, the display density of the page, or `null`. It is not in the list above. Thus a
+pass at `Compact` removes a FAIL of the same check at `Comfy`. Use one scenario for each density.
 
 The `kind` of a scenario does not change while the scenario is open. A `plan` that changes it gives `BAD_ARGS`, and the tool applies nothing of that call.
 An open scenario that no plan named is positive. End the scenario, plan it with the other `kind`, then start it again.
