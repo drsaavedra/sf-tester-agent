@@ -1556,6 +1556,18 @@ test('a name or a ratio equal to an earlier reading of the same aim is marked we
   assert.deepEqual(end.body.checks.map((c) => [c.pass, c.weak]), [[true, true], [true, true], [true, undefined], [true, undefined]], JSON.stringify(end.body));
 });
 
+test('a name that a press gave makes an equal expect weak for any aim, but not one the press was aimed by', { timeout: 30_000 }, async (t) => {
+  const { call } = await serve(t);
+  const hold = (value, selector = 'x') => ['sf_measure', { selector, expect: { path: 'elements.0.control.name', value } }];
+  const marks = async (title, ...calls) => (await run(call, title, 'PASS', calls)).body.checks.filter((c) => c.tool === 'sf_measure').map((c) => [c.pass, c.weak, c.reason]);
+  const press = (to, more) => ['sf_press', { key: 'Tab', to, ...more }];
+  const copied = [true, true, 'expect copied from a reading in this run'];
+  assert.deepEqual(await marks('Copied', press({ selector: '#save' }), hold('Save'), hold('Save', 'y')), [copied, copied]);
+  assert.deepEqual(await marks('Stated', press({ name: 'Save' }), hold('Save')), [[true, undefined, undefined]]);
+  assert.deepEqual(await marks('Before', hold('Save'), press({ selector: '#save' })), [[true, undefined, undefined]], 'control: the last scenario\'s press is no reading of this one');
+  assert.deepEqual(await marks('Missed', press({ selector: '#out' }), hold('Save')), [copied], 'an error gives the name too');
+});
+
 test('a style equal to an earlier reading of the same aim is marked weak, a keyword too; a differing style or another string is not', { timeout: 30_000 }, async (t) => {
   const { call } = await serve(t);
   const styles = ['background-color', 'position'];

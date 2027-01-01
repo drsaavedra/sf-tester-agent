@@ -266,9 +266,10 @@ lib.layer.measure = async (scope, { styles = [], selector, control, contrast } =
   ...(styles.length ? { styles: Object.fromEntries(styles.map((s) => [s, STUB_STYLES[s] ?? ''])) } : {}) }] });
 // Tab never gets to "Out"; the focus on "Bare" does not show, and on "Ticking" it cannot be told.
 lib.act.tabTo = async (page, scope, { key, to, shows: asked }) => {
-  if (to.name === 'Out') throw new lib.SfUiError('NOT_REACHED', 'stub', { presses: 9, stops: ['link "Home"'] });
+  const control = { role: 'button', name: to.name ?? 'Save', named: true, disabled: false };
+  if (to.name === 'Out' || to.selector === '#out') throw new lib.SfUiError('NOT_REACHED', 'stub', { presses: 9, stops: ['link "Home"'], control });
   const shows = { Bare: { focusShows: false }, Ticking: { focusShows: null, unknown: 'the page keeps changing around it' } }[to.name] ?? { focusShows: true };
-  return { presses: 3, control: { role: 'button', name: to.name, named: true, disabled: false }, ...(asked && shows), given: { key, to } };
+  return { presses: 3, control, ...(asked && shows), given: { key, to } };
 };
 // Two boxes side by side, the first 40 px high and named as it was aimed; "Low" sits under the other. given: what the tool passed on.
 lib.layer.relate = async (scope, aim, toScope, to) => {

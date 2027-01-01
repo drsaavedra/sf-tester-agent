@@ -188,17 +188,20 @@ const recorded = (ledgers, idOf, tool, handler, ranAs) => async (args, extra = {
   let out, err;
   try { out = await handler(args, extra); } catch (e) { err = e; }
   const rec = led && !extra.signal?.aborted && led.checks === list && map(tool, args, out, err);
+  const look = (aim, seen) => { led.readings.push({ tool, aim, out: seen }); if (led.readings.length > READINGS_KEPT) led.readings.shift(); };
   if (rec) {
     Object.assign(rec, ran?.());
     if (rec.weak) led.copies.add(args); // names the call to its captured step
     // A px number, a style string, a name or a contrast ratio equal to an earlier reading of the same aim was copied from it. Only those are flagged:
     // any other value (a true, a null, a count, a share, a tag) is a shape a requirement states.
     const aim = LAYOUT.includes(tool) && JSON.stringify(pick(args, AIM));
-    if (aim && args.expect && copiable(args.expect) && led.readings.some((r) => r.tool === tool && r.aim === aim && at(r.out, args.expect.path) === args.expect.value)) { Object.assign(rec, { weak: true, reason: 'expect copied from a reading in this run' }); led.copies.add(args); } // copies names the call to its captured step
+    if (aim && args.expect && copiable(args.expect) && led.readings.some((r) => (r.tool === tool && r.aim === aim && at(r.out, args.expect.path) === args.expect.value) || pressed(r, args.expect))) { Object.assign(rec, { weak: true, reason: 'expect copied from a reading in this run' }); led.copies.add(args); } // copies names the call to its captured step
     record(led.checks, rec); led.used = Date.now();
+    // The name that a press gave is a reading too, unless the press was aimed by it: then the run had it before.
+    const { control } = (tool === 'sf_press' && (out ?? err.evidence)) || {};
+    if (control?.named && control.name !== args.to.name && led.readings === readings) look(null, { control });
   } else if (led && led.readings === readings && LAYOUT.includes(tool) && !args.expect && out && !err && !extra.signal?.aborted) { // a look the client cancelled was never seen
-    led.readings.push({ tool, aim: JSON.stringify(pick(args, AIM)), out });
-    if (led.readings.length > READINGS_KEPT) led.readings.shift();
+    look(JSON.stringify(pick(args, AIM)), out);
   }
   if (err) throw err;
   return out;
@@ -209,6 +212,9 @@ const PX = ['x', 'y', 'width', 'height', 'left', 'top', 'right', 'bottom'];
 const isPx = (path) => PX.includes(path.split('.').at(-1));
 // A value a run can copy from a reading: a px number, a computed style string, an accessible name or a contrast ratio.
 const copiable = ({ path, value }) => (typeof value === 'number' && isPx(path)) || /\.(control\.name|contrast\.ratio)$/.test(path) || (typeof value === 'string' && path.split('.').at(-2) === 'styles');
+
+// Whether a reading is the name that an sf_press gave, and the expect has that name: by value, since a press aims in a way of its own.
+const pressed = ({ tool, out }, { path, value }) => tool === 'sf_press' && /\.control\.name$/.test(path) && out.control.name === value;
 
 // The reading a path is in that sf_measure takes only when asked: control, contrast, or undefined.
 const told = (path = '') => path.match(/^elements\.\d+\.(control|contrast)(?:\.|$)/)?.[1];
