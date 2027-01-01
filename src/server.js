@@ -247,7 +247,7 @@ const captured = (name, run) => async (args, extra = {}) => {
     const [idAt, recordId] = name === 'sf_go' ? [] // it shows a record and makes none
       : typeof shown.recordId === 'string' ? ['recordId', shown.recordId]
       : typeof shown.result?.recordId === 'string' ? ['result.recordId', shown.result.recordId] : [];
-    // A layout check reads px at the size live now, so the step keeps it for the route to set before the check.
+    // A layout check, or an sf_press with to, depends on the size live now, so the step keeps it for the route to set before the check.
     const viewport = checks.sized(name, args) && state.s ? { ...lib.session.viewportOf(state.s) } : undefined;
     // needs: the page back goes to, or the window it closes, which the route must have opened.
     // What it typed in a password box is never kept: the saved step has a placeholder with no value.
@@ -764,7 +764,7 @@ async function saveRun(led, title, steps, weak, from) {
     if (!rest[0] || !isEntry(rest[0])) return no('NO_ENTRY');
     // The route's own check comes after its page opens.
     if (!checked(rest)) return no('NO_CHECK');
-    // A layout check reads px: unless a step of the route sets the viewport before it, the route sets the size the first check ran at
+    // A layout check, or an sf_press with to, depends on the page size: unless a step of the route sets the viewport before it, the route sets the size the first check ran at
     // (no browser is read at save time) after its page opens.
     const gauge = rest.findIndex((x) => checks.sized(x.tool, x.args));
     const sized = gauge < 0 || rest.slice(0, gauge).some((x) => x.tool === 'sf_viewport') ? rest : [rest[0], { tool: 'sf_viewport', args: { ...(rest[gauge].viewport ?? lib.session.VIEWPORT) } }, ...rest.slice(1)];

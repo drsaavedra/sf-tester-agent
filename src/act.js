@@ -776,11 +776,11 @@ async function tabTo(page, scope, { key, to: { selector, nth, ...by }, shows, ti
 
 // Whether the control with the focus is drawn otherwise than without it: pictures of its box, with the focus, without and with it
 // again, so what only the first leave changed (an error under a required box) is no sign of focus. It has the focus again at the end.
-// With no other sign, the cursor in a box a user types in is one (WCAG 2.4.7): read from the page, since it blinks out of a picture.
 const RING_PX = 8; // how far round the box a ring is looked for
 const STILL_MS = 2_000;
 // Selected text is no ring: Tab selects what a box holds.
 const PICTURE = { animations: 'disabled', caret: 'hide', timeout: 10_000, style: '::selection { background: transparent !important; color: inherit !important }' };
+// The cursor in a box a user types in is a sign of focus too (WCAG 2.4.7): read from the page, since it blinks out of a picture.
 const hasCursor = (e) => {
   const typedIn = e.isContentEditable ? !e.parentElement?.isContentEditable : e.matches(':read-write') && !/^(date|datetime-local|month|time|week)$/.test(e.type); // a date box marks its part instead
   const clear = /^rgba\(.*, 0\)$|\/ 0\)$/.test(getComputedStyle(e).caretColor);
