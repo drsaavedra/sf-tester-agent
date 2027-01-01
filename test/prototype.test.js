@@ -829,6 +829,29 @@ test('compare leaves nothing of the page behind, no org', { timeout: 30_000 }, a
   assert.ok(after - before < 200, `${before} nodes, then ${after}`);
 });
 
+test('a compare reads again when the page draws an element anew in the middle of it, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const { elements } = await prototype.read(page.context().browser(), { path: folder(t)('go.html', '<h1>Crew</h1><button>Go</button>') });
+  // Each of the first times that a read collects the button, the page puts a new one in its place right after.
+  const open = (times) => page.setContent(`<h1>Crew</h1><button>Go</button><script>
+    window.reads = 0;
+    window.was ??= Element.prototype.matches; // the window stays from one content to the next
+    Element.prototype.matches = function (q) {
+      if (this.localName === 'button' && q.includes('summary') && (window.reads += 1) <= ${times}) setTimeout(() => this.replaceWith(this.cloneNode(true)));
+      return window.was.call(this, q);
+    };
+  </script>`);
+  const reads = () => page.evaluate(() => window.reads);
+  await open(0);
+  assert.deepEqual([(await prototype.compare(page.locator('body'), elements)).passed.length, await reads()], [2, 1], 'control: one read of a page that stays');
+  await open(1);
+  assert.deepEqual([(await prototype.compare(page.locator('body'), elements)).passed.length, await reads()], [2, 2]);
+  await open(1e9);
+  const from = Date.now();
+  await assert.rejects(prototype.compare(page.locator('body'), elements, { timeout: 1_500 }), (e) => e.code === 'NOT_FOUND' && e.evidence.detached === true && /^NOT_FOUND: an element left the page while it was read: compare again$/.test(e.message));
+  assert.ok(Date.now() - from >= 1_000 && Date.now() - from < 4_000 && await reads() > 2, 'until its deadline');
+});
+
 test('on a run: a short answer, and what no compare reached, no org', { timeout: 90_000 }, async (t) => {
   const page = await localPage(t);
   const browser = page.context().browser();

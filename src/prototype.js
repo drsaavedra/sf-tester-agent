@@ -584,8 +584,22 @@ function moved(pairs, asked, told, unread) {
 // Holds what read returned (elements) to what scope (a locator) draws. ignore: [{ ids, reason }], what is not the design. only: the ids to hold now. Returns
 // { passed, ignored, told, unread, notCompared }, or throws PROTOTYPE_MISMATCH with these and failed: [{ id, <what>: { expected, page } }]. told is no
 // failure. notCompared: how many elements are in neither passed nor failed, since something that a step can change kept them from being read.
-const compare = (scope, elements, { timeout = READ_MS, ...options } = {}) => byDeadline(holding((keep) => against(scope, elements, options, keep)), Date.now() + timeout, 'the page')
-  .catch(timedOut('nothing was compared (wait until the page answers, or compare one component of it)'));
+// Lightning can draw a component anew in the middle of a read: all of it is then read again, with nothing kept, until the deadline.
+function compare(scope, elements, { timeout = READ_MS, ...options } = {}) {
+  const until = Date.now() + timeout;
+  let left; // the error of the last read that an element left
+  const again = async () => {
+    for (;;) {
+      try { return await holding((keep) => against(scope, elements, options, keep)); } catch (e) {
+        if (!e.evidence?.detached) throw e;
+        left = new SfUiError(e.code, 'an element left the page while it was read: compare again', e.evidence);
+        if (Date.now() >= until) throw left;
+      }
+    }
+  };
+  return byDeadline(again(), until, 'the page').catch((e) => { throw left && e.name === 'TimeoutError' ? left : e; })
+    .catch(timedOut('nothing was compared (wait until the page answers, or compare one component of it)'));
+}
 async function against(scope, elements, { ignore = [], only }, keep) {
   const ids = new Set(elements.map((e) => e.id));
   const ignored = new Map(ignore.flatMap((x) => x.ids.map((id) => [id, x.reason])));
