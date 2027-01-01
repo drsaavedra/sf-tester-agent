@@ -128,9 +128,9 @@ test('the contrast of a text over what is under it, no org', { timeout: 120_000 
 
   await t.test('a disabled control has no minimum', async () => {
     const off = { ratio: 1.6, ok: true, exempt: 'disabled' };
-    await set('<button id="a" disabled>Save</button><div role="button" id="b" aria-disabled="true"><span>Save</span></div><label id="c">Save<input disabled></label><fieldset disabled><button id="d">Save</button><p id="e">Save</p></fieldset><button id="f">Save</button>',
+    await set('<button id="a" disabled>Save</button><div role="button" id="b" aria-disabled="true"><span>Save</span></div><label id="c">Save<input disabled></label><fieldset disabled><button id="d">Save</button><p id="e">Save</p></fieldset><button id="f">Save</button><label id="g">Save<input aria-disabled="true"></label>',
       '* { color: #ccc !important; background: #fff !important }');
-    for (const id of ['a', 'b', 'c', 'd']) assert.deepEqual(await one(page, `#${id}`), { ...off, text: 'Save' }, id);
+    for (const id of ['a', 'b', 'c', 'd', 'g']) assert.deepEqual(await one(page, `#${id}`), { ...off, text: 'Save' }, id);
     for (const id of ['e', 'f']) assert.equal((await one(page, `#${id}`)).ok, false, id);
     await set('<div id="t"><button disabled>Off</button> <b>Plain</b></div>', 'button { color: #ccc }');
     assert.deepEqual(await one(page), { ratio: 21, needs: 4.5, ok: true, text: 'Plain' }, 'the text beside it is judged');

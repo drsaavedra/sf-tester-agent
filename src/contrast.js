@@ -225,7 +225,8 @@ async function contrastOf(el) {
     }
 
     // An inactive control has no minimum, and neither has its label.
-    const inactive = (n) => chain(n).some((a) => a.matches(':disabled:not(fieldset), [aria-disabled="true"]') || (a.localName === 'label' && a.control?.matches(':disabled')));
+    const OFF = ':disabled:not(fieldset), [aria-disabled="true"]';
+    const inactive = (n) => chain(n).some((a) => a.matches(OFF) || (a.localName === 'label' && a.control?.matches(OFF)));
 
     // The lowest contrast along a line, where the page is now. off: some of it is outside the window.
     const along = (line) => {
