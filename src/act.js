@@ -816,15 +816,17 @@ async function focusShows(page, { frame, at }) {
     return frame.evaluate(([a, b]) => a === b, [at, await active(frame)]);
   };
   let on = await look();
+  for (const end = Date.now() + STILL_MS; !on && Date.now() < end; on = await look()) await new Promise((r) => { setTimeout(r, 100); }); // a skip link can slide in
+  if (!on) return { focusShows: false, offPage: true };
   for (let tries = 0; tries < 3; tries += 1) {
-    if (!on) return { focusShows: false }; // it is in no part of the page that a user sees
     if (!on.png) return cannot(why);
     if (await turn(false)) return cannot('the page gives the focus back to it, so it was not seen without');
     const off = await picture(on.clip);
     if (!await turn(true)) return cannot('it did not take the focus back after it lost it, so the focus is elsewhere now');
     const again = await look();
-    if (!off || (again && !again.png)) return cannot(why);
-    if (again && JSON.stringify(again.clip) === JSON.stringify(on.clip)) {
+    if (!again) return cannot('it left the window when it lost the focus, and did not come back with it');
+    if (!off || !again.png) return cannot(why);
+    if (JSON.stringify(again.clip) === JSON.stringify(on.clip)) {
       if (again.png.equals(off)) return await at.evaluate(hasCursor) ? { focusShows: true, shownBy: 'text cursor' } : { focusShows: false };
       if (again.png.equals(on.png)) return { focusShows: true };
     }

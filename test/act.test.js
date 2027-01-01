@@ -2597,6 +2597,20 @@ test('press Tab takes no picture and no focus away unless asked, and a picture t
   }
 });
 
+test('press Tab says that the control is off the page, and not so for one that slides in or leaves with the focus, no org', { timeout: 60_000 }, async (t) => {
+  const { open, to, here } = await reachOn(t);
+  const look = async (css, html) => { await open(`<style>#save { position: fixed; left: 20px; ${css} }</style>${html}`); const { focusShows, offPage, unknown } = await to({ selector: '#save' }, 'Tab', true); return [focusShows, offPage, unknown]; };
+  const link = '<a id="save" href="#">Save</a>';
+  assert.deepEqual(await look('top: -60px', link), [false, true, undefined]);
+  const [slid, off] = await look('top: -60px } #save:focus { top: 20px; transition: top .4s', link);
+  assert.deepEqual([slid === false, off], [false, undefined], 'seen once it came in');
+  // Left once, it goes below the window and stays there.
+  const [shows, away, why] = await look('top: 20px } #save.low { top: 5000px', '<button id="save" onblur="this.className = \'low\'">Save</button>');
+  assert.deepEqual([shows, away], [null, undefined]);
+  assert.match(why, /^it left the window when it lost the focus/);
+  assert.equal(await here(), 'save');
+});
+
 test('press Tab takes the text cursor for a sign of focus where one is drawn and a user types, and names it, no org', { timeout: 60_000 }, async (t) => {
   const { open, to } = await reachOn(t);
   const box = '[aria-label=Name]';

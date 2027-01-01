@@ -1446,7 +1446,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `FIELD_VALUE_MISMATCH` | 1 | `assert.js` | {apiName} expected {...} |
 | `FILTER_NOT_FOUND` | 1 | `list.js` | the list view holds no filter "{field} {operator} {value}" |
 | `FILTER_NOT_SAVED` | 1 | `list.js` | the list view holds {...} filters "{field} {operator} {value}", not {n} |
-| `FOCUS_NOT_SHOWN` | 1 | `checks.js` | Tab reached {which}, but it shows no text cursor and is drawn the same with the focus and without it, selected text aside |
+| `FOCUS_NOT_SHOWN` | 1 | `checks.js` | Tab reached {which}, but {...} |
 | `FORM_BEHIND` | 1 | `form.js` | the form for {...} is in the tab "{tab}", behind the one that shows: press it with sf_click role tab, then go on |
 | `FORM_CLOSED` | 3 | `form.js` | the edit form for {f.recordId, else "the new record"} is no longer open |
 | `FORM_COVERED` | 1 | `form.js` | the form for {...} is under the dialog {...}: finish or close that dialog first |
@@ -1677,12 +1677,13 @@ Some codes have cases that their message in the table does not show:
   - A `text` in `to` is for the control that holds it, as in `sf_measure` with `control`. That control must have the focus, not a different control in it.
   - With `focusShows: true` in the call, the tool also checks that the focus shows, and the answer has `focusShows: true`. The tool compares pictures of the control, and of 8 px around it,
     with the focus and without it. A focus that does not show gives `FOCUS_NOT_SHOWN`.
+    When the control with the focus is off the page, for example a skip link that stays above the top, the evidence has `offPage: true`.
   - A text box can show its focus only by its text cursor, and WCAG 2.4.7 accepts that. `focusShows` is then `true`, with `shownBy: "text cursor"`.
   - To make the pictures, the tool takes the focus away from the control and gives it back, by script. Thus the blur and focus handlers of the page run, and an inline edit can save or close.
     An error that shows after the call can come from the tool. Without `focusShows: true`, the tool makes no pictures and the focus stays on the control.
 - `NOT_REACHED` from `sf_press`: the focus did not get to the control in 200 presses. The tool stops before that when the focus comes back to an earlier control, or stays in one place for 10 presses.
   `stops` gives the last controls that had the focus. In a tab set or a radio group, Tab reaches only one item, and the arrow keys reach the others. Thus give the selected tab as `to`, and then press the arrow keys.
-- `CANNOT_TELL` from `sf_measure` or `sf_press`: the tool could not measure the contrast, or could not tell if the focus shows, for example because the page continues to change or a picture failed. It is not a pass and not a fail: report it as not measured. Its check record has
+- `CANNOT_TELL` from `sf_measure` or `sf_press`: the tool could not measure the contrast, or could not tell if the focus shows, for example because the page continues to change, a picture failed, or the control left the window. It is not a pass and not a fail: report it as not measured. Its check record has
   `pass: null` and `weak: true`. It does not remove an earlier FAIL. A saved route that gets it stops there and fails.
   After a `CANNOT_TELL` from `sf_press`, the focus is on the control. Thus the saved route of a PASS keeps that press, without `focusShows`, and the next key goes to the same control.
 - `TARGET_MOVED` from `sf_measure` with `relations`: one of the two elements continued to move for 5 s, thus the tool did not read the two boxes together.
