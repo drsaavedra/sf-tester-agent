@@ -13,6 +13,7 @@ async function contrastOf(els) {
   const unsure = (why) => { throw Object.assign(new Error(why), { unsure: true }); };
   const holderOf = (n) => { do n = up(n); while (n && n.nodeType !== 1); return n; }; // the parent as drawn
   const kids = (n) => (n.shadowRoot ? [...n.shadowRoot.childNodes] : n.localName === 'slot' && n.assignedNodes().length ? n.assignedNodes() : [...n.childNodes]);
+  const drawnIn = (n) => [n, ...kids(n).filter((k) => k.nodeType === 1).flatMap(drawnIn)]; // through shadow roots and slots
   const html = document.documentElement;
   const { body } = document;
 
@@ -54,13 +55,13 @@ async function contrastOf(els) {
     let near; // whether the point's answer hangs on its exact place, and not only on its layers
     const holds = (b, x, y) => x >= b.left && x <= b.right && y >= b.top && y <= b.bottom;
 
-    // A painting ::before or ::after that is placed over the point: whether the text is over it is not known. A strip along an edge (a tab's line) is not at the text.
-    const pseudoAt = (n, x, y) => {
+    // The painting ::before and ::after of n that have a place of their own, each with its box, or null when that is not known.
+    const pseudosOf = (n) => {
+      const out = [];
       for (const name of ['::before', '::after']) {
         const c = getComputedStyle(n, name);
         if (['none', 'normal'].includes(c.content) || c.display === 'none' || c.visibility !== 'visible' || Number(c.opacity) === 0 || !['absolute', 'fixed'].includes(c.position) || !shown(n)) continue;
         if (!rgba(c.backgroundColor)[3] && c.backgroundImage === 'none' && !c.content.includes('url(')) continue;
-        near = true;
         const px = (...names) => names.reduce((sum, k) => sum + (parseFloat(c[k]) || 0), 0);
         const r = n.getBoundingClientRect();
         const left = r.left + n.clientLeft - n.scrollLeft + px('left', 'marginLeft');
@@ -69,7 +70,15 @@ async function contrastOf(els) {
         const right = left + px('width') + (outer ? px('paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth') : 0);
         const bottom = top + px('height') + (outer ? px('paddingTop', 'paddingBottom', 'borderTopWidth', 'borderBottomWidth') : 0);
         const placed = c.position === 'absolute' && css(n).position !== 'static' && css(n).display !== 'inline' && [c.transform, c.translate, c.rotate, c.scale].every((v) => v === 'none');
-        if (!placed || holds({ left, right, top, bottom }, x, y)) unsure(`a ${name}`);
+        out.push({ name, box: placed ? { left, right, top, bottom } : null });
+      }
+      return out;
+    };
+    // One that is over the point: whether the text is over it is not known. A strip along an edge (a tab's line) is not at the text.
+    const pseudoAt = (n, x, y) => {
+      for (const { name, box } of pseudosOf(n)) {
+        near = true;
+        if (!box || holds(box, x, y)) unsure(`a ${name}`);
       }
     };
     // An inset shadow paints over its element's background, from the edge as far as it reaches.
@@ -138,8 +147,8 @@ async function contrastOf(els) {
     };
     const groupsOf = (n) => { const list = over(n); const why = list.map((a) => effect(a).why).find(Boolean); if (why) unsure(why); return list; };
 
-    // The contrast of a colour drawn by box at a point; null where the page does not draw box there (an overflow cuts it).
-    const at = (box, colour, x, y, layers) => {
+    // The contrast of a colour drawn by box at a point; null where the page does not draw box there (an overflow cuts it). asleep: the inert elements there.
+    const at = (box, colour, x, y, layers, asleep) => {
       const k = layers.indexOf(box);
       const modal = holders(box).find((n) => n.matches(':modal'));
       // Behind an open dialog nothing takes a hit, and the dialog is not there.
@@ -161,7 +170,7 @@ async function contrastOf(els) {
         if (fill[3] === 1 && !over(n).length) { solid = n; break; }
       }
       if (modal && !(solid && holders(solid).includes(modal))) unsure('the page behind its dialog');
-      if (inert.some((n) => (!solid || holders(n).includes(solid)) && paintsAt(n, x, y))) unsure('a part of the page that is inert');
+      if (asleep.some((n) => (!solid || holders(n).includes(solid)) && paintsAt(n, x, y))) unsure('a part of the page that is inert');
       if (!solid) {
         const { colour: fill, why } = fillOf(canvasOf);
         if (why) unsure(why);
@@ -217,11 +226,19 @@ async function contrastOf(els) {
     const OFF = ':disabled:not(fieldset), [aria-disabled="true"]';
     const inactive = (n) => holders(n).some((a) => a.matches(OFF) || (a.localName === 'label' && a.control?.matches(OFF)));
 
+    // The inert elements that can be at a line, which no hit names: each with its boxes, or null for everywhere (a ::before can be out of them).
+    const asleepAt = (r) => inert.flatMap((n) => {
+      const [boxes, own] = [[...n.getClientRects()], pseudosOf(n).map((p) => p.box)];
+      const meets = [...boxes, ...own].some((b) => !b || (b.left <= r.right && b.right >= r.left && b.top <= r.bottom && b.bottom >= r.top));
+      return meets ? [{ n, boxes: own.length ? null : boxes }] : [];
+    });
+    const same = (a, b) => a.length === b.length && a.every((n, k) => n === b[k]);
+
     // The lowest contrast along a line, where the page is now. off: some of it is outside the window.
     const along = (line) => {
       const r = line.rect();
       const out = { ratio: null, why: null, off: false };
-      let last = null; // the point before, whose answer is also that of a point with the same layers
+      let last = null; // the point before, whose answer is also that of a point with the same layers and inert elements
       if (!r || r.width <= 1 || r.height <= 1) return out;
       try {
         if (line.why) unsure(line.why);
@@ -232,16 +249,18 @@ async function contrastOf(els) {
         const count = Math.min(MAX_ACROSS, Math.ceil(r.width / STEP));
         const reach = Math.min(r.bottom - r.top, parseFloat(c.fontSize)) / 4; // the letters are at the middle of a box, however high it is
         const rows = Math.max(1, Math.ceil(reach / STEP));
+        const beside = asleepAt(r);
         for (let i = 0; i < count * (2 * rows + 1); i++) {
           const x = r.left + (r.width * ((i % count) + 0.5)) / count;
           const y = (r.top + r.bottom) / 2 + reach * (Math.floor(i / count) / rows - 1);
           if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) { out.off = true; continue; }
           const layers = layersAt(x, y);
-          if (last && !near && layers.length === last.length && layers.every((n, k) => n === last[k])) continue;
+          const asleep = beside.filter(({ boxes }) => !boxes || boxes.some((b) => holds(b, x, y))).map(({ n }) => n);
+          if (last && !near && same(layers, last.layers) && same(asleep, last.asleep)) continue;
           near = false;
-          last = layers;
+          last = { layers, asleep };
           try {
-            const ratio = at(line.box, [red, green, blue, a * (line.fade ?? 1)], x, y, layers);
+            const ratio = at(line.box, [red, green, blue, a * (line.fade ?? 1)], x, y, layers, asleep);
             if (ratio !== null) out.ratio = Math.min(out.ratio ?? Infinity, ratio);
           } catch (e) { if (!e.unsure) throw e; out.why ??= e.message; }
         }
@@ -299,7 +318,7 @@ async function contrastOf(els) {
     const roots = [document];
     for (const r of roots) for (const n of r.querySelectorAll('*')) if (n.shadowRoot) roots.push(n.shadowRoot);
     const all = (selector) => roots.flatMap((r) => [...r.querySelectorAll(selector)]);
-    const page = { modals: all(':modal'), inert: all('[inert]').flatMap((n) => [n, ...n.querySelectorAll('*')]).filter((n) => getComputedStyle(n).visibility === 'visible' && n.checkVisibility()) };
+    const page = { modals: all(':modal'), inert: [...new Set(all('[inert]').flatMap(drawnIn))].filter((n) => getComputedStyle(n).visibility === 'visible' && n.checkVisibility()) };
     // A layer that takes no clicks still paints, so for the read, which is over before the page runs again, every layer takes them.
     const sheet = new CSSStyleSheet();
     sheet.replaceSync('@layer { *, ::before, ::after { pointer-events: auto !important } }');

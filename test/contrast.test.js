@@ -208,6 +208,23 @@ test('the contrast of a text over what is under it, no org', { timeout: 120_000 
     assert.equal((await one(page)).unknown, 'an inset shadow');
   });
 
+  await t.test('an inert part is not known only where it is, in any shadow root', async () => {
+    const on = (layer) => `<div style="position:relative">${layer}<p id="t" style="position:relative;margin:0;white-space:nowrap;color:#ccc">${'Words '.repeat(20)}</p></div>`;
+    for (const side of ['left', 'right']) {
+      await set(on(`<div inert style="position:absolute;${side}:0;width:100px;top:0;height:18px;background:#fff"></div>`), '#t { width: max-content }');
+      assert.equal((await one(page)).ratio, 1.6, `a fail beside one at the ${side}`);
+    }
+    await set(on('<div inert><x-a></x-a></div>').replace('#ccc', '#000'));
+    await page.evaluate(() => {
+      const root = document.querySelector('x-a').attachShadow({ mode: 'open' });
+      root.innerHTML = '<x-b></x-b>';
+      root.firstChild.attachShadow({ mode: 'open' }).innerHTML = '<i style="position:absolute;inset:0;background:#000"></i>';
+    });
+    assert.equal((await one(page)).unknown, 'a part of the page that is inert', 'in a shadow root inside another');
+    await set(on('<div inert style="position:absolute;top:-90px;height:9px;width:9px"></div>').replace('#ccc', '#000'), '[inert]::after { content: ""; position: absolute; left: 0; top: 90px; width: 99px; height: 18px; background: #000 }');
+    assert.equal((await one(page)).unknown, 'a ::after', 'one that runs out of its box');
+  });
+
   await t.test('what is there and does not touch the text leaves the reading as it is', async () => {
     const tidy = [
       ['a strip along the edge', '<p id="t" style="position:relative">Words</p>', '#t::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: #000 }'],
@@ -298,4 +315,14 @@ test('the contrast of a text over what is under it, no org', { timeout: 120_000 
     await page.locator('#t').evaluate((e) => e.remove());
     await assert.rejects(contrast.read(els), { code: 'NOT_FOUND', evidence: { detached: true } });
   });
+});
+
+test('the contrast of 50 texts beside 300 inert elements takes no long time, no org', { timeout: 60_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.setContent(`<div inert>${'<div><b>Off</b> </div>'.repeat(150)}</div>${`<p>${'Words '.repeat(20)}</p>`.repeat(50)}`);
+  const from = performance.now();
+  const got = await Promise.race([readIn(page, 'p'), new Promise((ok) => { setTimeout(ok, 3_000, 'not read in 3 s').unref(); })]);
+  assert.notEqual(got, 'not read in 3 s');
+  t.diagnostic(`${Math.round(performance.now() - from)} ms`);
+  assert.deepEqual([got.length, got.every((c) => c.ok)], [50, true]);
 });
