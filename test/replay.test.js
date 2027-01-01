@@ -478,6 +478,7 @@ test('the replay ceiling adds a validate\'s time only for a verify step whose ch
   assert.equal(replay.routeCeiling([{ tool: 'sf_open_record', args: {} }]), UI, 'control: no verify step');
   const wait = (timeoutMs) => ({ tool: 'sf_wait', args: { text: 'x', ...(timeoutMs !== undefined && { timeoutMs }) } });
   assert.equal(replay.routeCeiling([wait(120_000), wait(120_000), wait(120_000), wait(), wait(0)]), UI + 390_000, 'every wait can run out in turn, one with no timeoutMs at its 30 s');
+  assert.equal(replay.routeCeiling([{ tool: 'sf_wait', args: { text: 'x', timeoutMs: 10_000, stays: true } }]), UI + 16_000, 'a stays looks on for 3 s, 6 s on a slow page');
   // recordAccess checks wait at the same time: the longest timeoutMs and the last read each count once.
   const RA = (timeoutMs) => ({ kind: 'recordAccess', ...(timeoutMs !== undefined && { timeoutMs }) });
   assert.equal(replay.routeCeiling([v({ checks: [RA(120_000), RA(120_000), RA(), RA('soon')] })]), UI + 120_000 + 30_000, 'two waiting checks');

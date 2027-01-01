@@ -315,6 +315,16 @@ test('sf_wait looks on the page it was asked about and in a window that opened, 
   assert.ok(never.code === 'TIMEOUT' && spent < 4_300, `the window's part ends with the wait: ${spent} ms ${JSON.stringify(never)}`);
 });
 
+test('sf_wait with stays looks on the page it was asked about, not in a window that opens', { timeout: 60_000 }, async (t) => {
+  const call = await server(t);
+  await call('sf_click', { name: 'Export' });
+  const other = await call('sf_wait', { text: 'Close me', stays: true, timeoutMs: 7_000 }); // the window shows it by 2 s, and on to 5 s
+  assert.equal(other.code, 'TIMEOUT', JSON.stringify(other));
+  await call('sf_open_tab', { tab: 'First' });
+  const here = await call('sf_wait', { text: 'First', stays: true });
+  assert.deepEqual([here.code, here.on], [undefined, undefined], `control: a text of this page ${JSON.stringify(here)}`);
+});
+
 test('the last look of a window counts when the wait on the first page has just ended', async () => {
   const page = (url) => ({ url: () => url, isClosed: () => false, evaluate: async () => true });
   const [first, second] = [page('first'), page('second')];

@@ -1245,12 +1245,33 @@ test('an empty Table that says "No items to display." is not an empty Split View
   assert.equal(await nav.displayOf(page, "Today's Agenda"), 'Table');
 });
 
-test('two URLs of one page have one key: a record by its id, a list by its object and view, else the path', () => {
-  const key = (path) => nav.pageKey(`https://x.lightning.force.com${path}`);
-  const id = '001000000000001AAA';
-  assert.equal(key(`/lightning/r/${id}/view`), key(`/lightning/r/Account/${id}/view?ws=%2Flightning%2Fpage%2Fhome`));
-  assert.notEqual(key(`/lightning/r/${id}/view`), key(`/lightning/r/Account/${id}/related/Cases/view`));
-  assert.equal(key('/lightning/o/Case/list?filterName=All&0.source=x'), key('/lightning/o/Case/list?filterName=All'));
-  assert.notEqual(key('/lightning/o/Case/list?filterName=All'), key('/lightning/o/Case/list?filterName=Mine'));
-  assert.equal(key('/lightning/n/First?c__x=1'), key('/lightning/n/First'));
+test('two addresses are one page: of one record, of one object, or of one path', () => {
+  const same = (...pair) => nav.samePage(...pair.map((path) => `https://x.lightning.force.com${path}`));
+  const [one, two] = ['001000000000001AAA', '001000000000002AAA'];
+  const list = (view) => `/lightning/o/Case/list?filterName=${view}`;
+  const over = (path, back) => `${path}?count=1&backgroundContext=${encodeURIComponent(back)}`;
+  for (const [a, b, want] of [
+    [`/lightning/r/${one}/view`, `/lightning/r/Account/${one}/view?ws=%2Flightning%2Fpage%2Fhome`, true],
+    [`/lightning/r/Account/${one}/edit`, `/lightning/r/Account/${one.slice(0, 15)}`, true],
+    [`/lightning/r/Account/${one}/clone?count=1`, `/lightning/r/Account/${one}/view`, true],
+    [`/lightning/r/Account/${one}/view`, `/lightning/r/Account/${two}/view`, false],
+    [`/lightning/r/Account/${one}/view`, `/lightning/r/Account/${one}/related/Cases/view`, false],
+    [`/lightning/r/Account/${one}/related/Contacts/view`, `/lightning/r/Account/${one}/related/Cases/view`, false],
+    [`/lightning/r/Account/${one}/related/Cases/view`, `/lightning/r/Account/${one}/related/Cases/view?x=1`, true],
+    ['/lightning/o/Case/home', list('__Recent'), true],
+    ['/lightning/o/Case/new', '/lightning/o/Case/list', true],
+    ['/lightning/n/standard-Case', '/lightning/o/Case/home', true],
+    ['/lightning/o/Case/home', '/lightning/o/Contact/home', false],
+    [`${list('All')}&0.source=x`, list('All'), true],
+    [list('All'), list('Mine'), false],
+    [list('AllOpenAccounts'), list('Mine'), false], // a name of 15 letters is no Id
+    [list('00B000000000001AAA'), list('00B000000000002AAA'), false],
+    [list('00B000000000001AAA'), list('00B000000000001'), true],
+    [list('All'), list('00B000000000001AAA'), true],
+    [over('/lightning/o/Contact/new', `/lightning/r/Account/${one}/view`), `/lightning/r/Account/${one}/view`, true],
+    [over('/lightning/o/Contact/new', list('All')), list('All'), true],
+    [over('/lightning/o/Contact/new', list('All')), list('Mine'), false],
+    ['/lightning/n/First?c__x=1', '/lightning/n/First', true],
+    ['/lightning/n/First', '/lightning/n/Second', false],
+  ]) assert.deepEqual([same(a, b), same(b, a)], [want, want], `${a} and ${b}`);
 });

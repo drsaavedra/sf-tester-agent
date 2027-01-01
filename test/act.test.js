@@ -10,7 +10,14 @@ const path = require('node:path');
 const { session, act, modal, api, lwc, nav, AT } = require('..');
 const { auth, env, skip, record, probe, account, stamp, localPage, startSession } = require('./helpers');
 // A scope as a wait asks it: one read that marks the copies of a text, then their count and the cover of each.
-const copiesOf = ({ count, nth }) => { let find; const shown = { or: () => shown, locator: () => shown, count: () => count(find), nth }; return { count: async () => 1, evaluate: async (_, a) => { [find] = a; }, locator: () => shown }; };
+const copiesOf = ({ count, nth }) => { let find; const shown = { or: () => shown, locator: () => shown, count: () => count(find), nth }; return { count: async () => 1, evaluate: async (_, a) => { [find] = a; return { copies: 0, held: 0 }; }, locator: () => shown }; };
+// A page whose every setContent is a page of its own, on which no wait saw a text yet.
+const freshPage = async (t) => {
+  const page = await localPage(t);
+  const draw = page.setContent.bind(page);
+  page.setContent = async (html) => { await draw(html); act.forgetTexts(page); };
+  return page;
+};
 const windows = require('../src/window');
 
 test('act', { skip, timeout: 300_000 }, async (t) => {
@@ -1538,28 +1545,29 @@ test('waitFor any returns the first condition that holds, and toasts', { timeout
   // Per-text count scripts, one count per condition per poll. The first condition to hold wins, the lower index on the
   // same poll; a lower gone whose first zero is that poll gets one poll to confirm, and seen is never later than first held.
   await t.test('the first condition to hold wins, a gone confirmed a poll late keeps its tie, and waits stop one poll late', { timeout: 10_000 }, async () => {
-    const per = (scripts, calls = {}) => { const n = {}; return { page: () => ({ context: () => ({}), evaluate: async () => 1 }), ariaSnapshot: async () => '',
+    const per = (scripts, calls = {}) => { const n = {}; return { page: () => ({ context: () => ({}), evaluate: async () => 1 }), ariaSnapshot: async () => '', elementHandle: async () => null,
       ...copiesOf({ nth: () => ({ evaluate: async () => ({ covered: [], checked: 0 }) }), count: async (find) => { const x = Object.keys(scripts).find((k) => k.search(find) >= 0); n[x] = (n[x] || 0) + 1; (calls[x] ||= []).push(Date.now()); const c = scripts[x]; return c[n[x] - 1] ?? c.at(-1); } }) }; };
     const pick = async (scripts, any, calls) => (await act.waitFor(per(scripts, calls), { any, timeout: 2_000 }));
     const [A, B, C, D, E] = [{ text: 'A', gone: true }, { text: 'B', gone: true }, { text: 'C' }, { text: 'D', gone: true }, { text: 'E' }];
-    // a tie: A's first zero and C on poll 0, A confirms on poll 1, so A wins with seen at poll 0
-    assert.deepEqual((await pick({ A: [0, 0], C: [1, 1] }, [A, C])).matched, { index: 0, ...A });
+    // A gone starts from 1 where it must hold: only a text that was there is gone at once.
+    // a tie: A's first zero and C on poll 1, A confirms on poll 2, so A wins with seen at poll 1
+    assert.deepEqual((await pick({ A: [1, 0, 0], C: [0, 1, 1] }, [A, C])).matched, { index: 0, ...A });
     // A does not confirm, so C wins, with seen at its first poll, not the second
     const calls = {};
     const c = await pick({ A: [0, 1], C: [1, 1] }, [A, C], calls);
     assert.deepEqual(c.matched, { index: 1, ...C });
     assert.ok(Date.parse(c[AT].seen) < calls.C[1], 'seen is the poll C first held');
-    // C held on poll 0; D confirms on poll 1 with seen poll 0 but a higher index, E holds only from poll 1: C still wins
-    assert.deepEqual((await pick({ A: [0, 1], C: [1, 0], D: [0, 0] }, [A, C, D])).matched, { index: 1, ...C });
+    // C held on poll 1; D confirms on poll 2 with seen poll 1 but a higher index: C still wins, as over E, which holds a poll after it
+    assert.deepEqual((await pick({ A: [1, 0, 1], C: [0, 1, 0], D: [1, 0, 0] }, [A, C, D])).matched, { index: 1, ...C });
     assert.deepEqual((await pick({ A: [0, 1], C: [1, 0], E: [1] }, [A, C, E])).matched, { index: 1, ...C });
-    // D's zeros start on poll 0 and confirm on poll 1; C at a lower index only shows on poll 1, so D held first and wins
-    assert.deepEqual((await pick({ C: [0, 1], D: [0, 0] }, [C, D])).matched, { index: 1, ...D });
+    // D's zeros start on poll 1 and confirm on poll 2; C at a lower index only shows on poll 2, so D held first and wins
+    assert.deepEqual((await pick({ C: [0, 0, 1], D: [1, 0, 0] }, [C, D])).matched, { index: 1, ...D });
     // B's first zero comes after C held, so C wins at once, not when B confirms
     const t1 = Date.now();
     assert.deepEqual((await pick({ A: [0, 1], B: [1, 0, 0], C: [1] }, [A, B, C])).matched, { index: 2, ...C });
     assert.ok(Date.now() - t1 < 1_000, `returned after ${Date.now() - t1} ms`);
     // two gones pending either side of C: A (lower) confirms and wins; a gone pending only above C does not hold it
-    assert.deepEqual((await pick({ A: [0, 0], C: [1], B: [0, 0] }, [A, C, B])).matched, { index: 0, ...A });
+    assert.deepEqual((await pick({ A: [1, 0, 0], C: [0, 1], B: [1, 0, 0] }, [A, C, B])).matched, { index: 0, ...A });
     const k3 = {};
     assert.deepEqual((await pick({ C: [1], B: [0, 0] }, [C, B], k3)).matched, { index: 0, ...C });
     assert.equal(k3.B.length, 1, 'a gone above C held it a poll');
@@ -1569,7 +1577,15 @@ test('waitFor any returns the first condition that holds, and toasts', { timeout
     await assert.rejects(act.waitFor(per({ C: [0] }, k4), { any: [C], timeout: 0 }), { code: 'TIMEOUT' });
     assert.equal(k4.C.length, 1, 'a plain miss got an extra poll');
     // a lower gone pending on the deadline winner's poll still gets its confirming poll
-    assert.deepEqual((await act.waitFor(per({ A: [0, 0], C: [1] }), { any: [A, C], timeout: 0 })).matched, { index: 0, ...A });
+    assert.deepEqual((await act.waitFor(per({ A: [1, 0, 0], C: [0, 1] }), { any: [A, C], timeout: 50 })).matched, { index: 0, ...A });
+    // a gone whose text never came is still looked for, so C wins when it shows meanwhile, or beside it at the deadline
+    assert.deepEqual((await pick({ A: [0], C: [0, 0, 0, 1] }, [A, C])).matched, { index: 1, ...C });
+    const beside = await act.waitFor(per({ A: [0], C: [1] }), { any: [A, C], timeout: 0 });
+    assert.deepEqual([beside.matched, beside.cutShort], [{ index: 1, ...C }, undefined]);
+    // B's first zero, on the last poll, keeps C for a poll that does not come: C held, and A was only looked for
+    const kept = await act.waitFor(per({ A: [0], B: [1, 0], C: [0, 1] }), { any: [A, B, C], timeout: 0 });
+    assert.deepEqual([kept.matched, kept.cutShort], [{ index: 2, ...C }, undefined]);
+    await assert.rejects(act.waitFor(per({ A: [0, 0, 1] }), { any: [A], timeout: 150 }), { code: 'TIMEOUT' }, 'it shows on the last poll');
     assert.deepEqual((await act.waitFor(per({ A: [1, 0], C: [0, 1], B: [0, 1] }), { any: [A, C, B], timeout: 0 })).matched, { index: 1, ...C });
     // the same condition object twice is two conditions: one zero confirms neither
     await assert.rejects(act.waitFor(per({ A: [0, 0, 1] }), { any: [A, A], timeout: 300 }), { code: 'TIMEOUT' }); // A is read twice a poll
@@ -2716,7 +2732,7 @@ test('waitFor does not take text on an off-stage carousel slide as shown, no org
 
 // No org: a label and its value in two block elements (F-fixtures-16), which the snapshot prints as one text line.
 test('waitFor sees a text that spans two block elements, as the snapshot prints it, no org', { timeout: 30_000 }, async (t) => {
-  const page = await localPage(t);
+  const page = await freshPage(t);
   const code = (p) => p.then(() => null, (x) => x?.code ?? String(x));
   const body = page.locator('body');
   await page.setContent('<main><div><div>Stage</div><div>Working</div></div><p>Other text</p></main>');
@@ -2729,14 +2745,14 @@ test('waitFor sees a text that spans two block elements, as the snapshot prints 
   assert.equal(await code(act.waitFor(body, { text: 'Stage Working', timeout: 500 })), 'TIMEOUT');
   await page.setContent('<main><div><div>Stage</div><div style="display:none">Working</div></div></main>');
   assert.equal(await code(act.waitFor(body, { text: 'Stage Working', timeout: 500 })), 'TIMEOUT');
-  assert.equal((await act.waitFor(body, { text: 'Stage Working', gone: true, timeout: 500 })).neverSeen, true);
+  assert.equal((await act.waitFor(body, { text: 'Stage Working', gone: true, timeout: 500 })).cutShort, true);
   await page.setContent('<main><div style="height:0;overflow:hidden"><div>Stage</div><div>Working</div></div></main>');
   assert.equal(await code(act.waitFor(body, { text: 'Stage Working', timeout: 500 })), 'TIMEOUT');
 });
 
 // No org: a page text matches whole words, so a value is not proved by a longer word that holds it.
 test('waitFor matches a page text on word edges, any case, no org', { timeout: 30_000 }, async (t) => {
-  const page = await localPage(t);
+  const page = await freshPage(t);
   const body = page.locator('body');
   const look = (opts, at = body) => act.waitFor(at, { timeout: 0, ...opts }).then((r) => r, (x) => x?.code ?? String(x));
   const read = async (html, text, at) => { await page.setContent(html); const r = await look({ text }, at); return r.found ?? r; };
@@ -2756,18 +2772,18 @@ test('waitFor matches a page text on word edges, any case, no org', { timeout: 3
   });
   await t.test('gone matches the same way', async () => {
     await page.setContent('<main><p>Inactive</p></main>');
-    assert.equal((await look({ text: 'Active', gone: true })).neverSeen, true);
+    assert.equal((await look({ text: 'Active', gone: true })).cutShort, true);
     assert.equal(await look({ text: 'Inactive', gone: true }), 'TIMEOUT');
     // The action took "Inactive" away, which is no sighting of "Active".
     await act.armToasts(page);
     await page.locator('p').evaluate((e) => new Promise((ok) => { setTimeout(() => { e.remove(); ok(); }, 100); }));
-    assert.equal((await look({ text: 'Active', gone: true })).neverSeen, true);
-    assert.equal((await look({ text: 'Inactive', gone: true })).neverSeen, undefined, 'control');
+    assert.equal((await look({ text: 'Active', gone: true })).cutShort, true);
+    assert.equal((await look({ text: 'Inactive', gone: true })).cutShort, undefined, 'control');
     for (const [html, text, never] of [['<button>X</button><span id="go">Saving</span>', 'Saving'], ['<span style="margin-right:9px">3</span><span id="go">Saving</span>', 'Saving'], ['In<span id="go">active</span>', 'active', true], ['<details><summary>More</summary><span id="go">Saving</span></details>', 'Saving', true]]) {
       await page.setContent(`<main><div>${html}</div></main>`);
       await act.armToasts(page);
       await page.locator('#go').evaluate((e) => new Promise((ok) => { setTimeout(() => { e.remove(); ok(); }, 100); }));
-      assert.equal((await look({ text, gone: true })).neverSeen, never, html);
+      assert.equal((await look({ text, gone: true })).cutShort, never, html);
     }
   });
   await t.test('a script with no space between words has no edge, on the side that ends in it', async () => {
@@ -2806,7 +2822,7 @@ test('waitFor matches a page text on word edges, any case, no org', { timeout: 3
     for (const [html, text] of [['<span>In</span><span>active</span>', 'active'], ['In<b>active</b>', 'active'], ['<b>Active</b>ly', 'Active'], ['In<mark style="padding:.1875em">active</mark>', 'active'], ['In<i style="display:contents;margin-left:9px">active</i>', 'active'], ['In<i>\u200b</i><b>active</b>', 'active'], ['In<i style="font-size:0">x</i><b>active</b>', 'active'], ['5<sup>2</sup>', '5'], ['Name<br>Ada', 'NameAda'],
       ['Ac<mark style="padding:0 2px">me</mark>', 'me'], ['Ac<mark style="padding:0 5px;margin:0 -5px">me</mark>', 'me'], [`${turn('rotate(90deg)')}In<b>active</b></div>`, 'active'], ['<div style="writing-mode:vertical-rl">In<b>active</b></div>', 'active'], ['<div style="width:9px;overflow-wrap:anywhere">In<b>active</b></div>', 'active']]) {
       assert.equal(await read(`<main><p>${html}</p></main>`, text), 'TIMEOUT', `"${text}" in ${html}`);
-      assert.equal((await look({ text, gone: true })).neverSeen, true, `gone "${text}" in ${html}`);
+      assert.equal((await look({ text, gone: true })).cutShort, true, `gone "${text}" in ${html}`);
     }
     for (const [html, text, found] of [['<span style="margin-right:8px">3</span>Loading', 'Loading', '3 Loading'], ['<span style="margin-right:2px;font-size:13px">3</span><span>Loading</span>', 'Loading', 'Loading'], ['<b style="margin-right:3px">Total</b><span>5 items</span>', '5 items', '5 items'],
       [`${turn('rotate(90deg)')}3<b style="padding-left:9px">Loading</b></div>`, 'Loading', 'Loading'], ['Ac<mark style="padding:0 2px">me</mark>', 'Acme', 'Acme'], [`3<img src="${dot}" width="16" height="16">Loading`, 'Loading', '3 Loading'],
@@ -2848,7 +2864,7 @@ test('waitFor matches a page text on word edges, any case, no org', { timeout: 3
       assert.equal(await read(`<main><p>${html}</p></main>`, text), html, `"${text}" in "${html}"`);
     }
     await page.setContent('<main><p>2.5</p></main>');
-    assert.equal((await look({ text: '5', gone: true })).neverSeen, true);
+    assert.equal((await look({ text: '5', gone: true })).cutShort, true);
     await page.setContent('<main><p>31.12.2026</p></main>');
     assert.equal(await look({ text: '2026', gone: true }), 'TIMEOUT');
   });
@@ -2910,7 +2926,7 @@ test('waitFor with exact matches the whole text of an element, in the case given
       await page.setContent(`<main>${html}<p>Other</p></main>`);
       await act.armToasts(page);
       await page.locator('#go').evaluate((e) => new Promise((ok) => { setTimeout(() => { e.remove(); ok(); }, 100); }));
-      return (await look({ text, gone: true })).neverSeen;
+      return (await look({ text, gone: true })).cutShort;
     };
     assert.equal(await leave('<p id="go">Not Approved</p>', 'Approved'), true);
     assert.equal(await leave('<p id="go">APPROVED</p>', 'Approved'), true, 'another letter case');
@@ -2926,7 +2942,449 @@ test('waitFor with exact matches the whole text of an element, in the case given
   });
 });
 
-// No org: found tells "Not Approved" from "Approved"; it is short, and never what a box holds.
+// No org: a text that only a box holds shows to a user, so a wait finds it, and a gone waits until no box holds it. Not a password's.
+test('waitFor reads what an input or a textarea holds, never a password, no org', { timeout: 120_000 }, async (t) => {
+  const page = await localPage(t);
+  const body = page.locator('body');
+  const look = (opts, at = body) => act.waitFor(at, { timeout: 0, ...opts }).then((r) => r, (x) => x?.code ?? String(x));
+  // Each page is one of its own, on which no wait saw the text yet.
+  const open = async (html, before) => { await page.setContent(`<main>${html}</main>`); act.forgetTexts(page); if (before) await page.evaluate(before); };
+  const both = async (html, before, text = 'Acme Corp') => { await open(html, before); const r = await look({ text }); return [r.found ?? r, r.inBox, await look({ text, gone: true })]; };
+  const type = (value) => `document.querySelector('input, textarea').value = ${JSON.stringify(value)}`;
+  for (const [what, html, before] of [
+    ['a disabled input, as a lookup after a save', '<input disabled>', type('Acme Corp')],
+    ['a read-only one', '<input readonly value="Acme Corp">'],
+    ...['search', 'tel', 'url', 'email'].map((x) => [`type ${x}`, `<input type="${x}" value="Acme Corp">`]),
+    ['a textarea', '<textarea></textarea>', type('Acme Corp')],
+    ['a textarea with a text of its own', '<textarea>Acme Corp</textarea>'],
+    ['in a shadow root', '<x-f></x-f>', () => { document.querySelector('x-f').attachShadow({ mode: 'open' }).innerHTML = '<input value="Acme Corp">'; }],
+    ['below the fold', '<div style="height:4000px"></div><input value="Acme Corp">'],
+    ['right of its scroller', '<div style="width:200px;overflow:auto"><div style="width:3000px"><input style="margin-left:2000px" value="Acme Corp"></div></div>'],
+    ['at opacity 0, as any text', '<input style="opacity:0" value="Acme Corp">'],
+  ]) await t.test(what, async () => assert.deepEqual(await both(html, before), ['Acme Corp', true, 'TIMEOUT']));
+  for (const [what, html, before] of [
+    ['a password', '<input type="password" value="Acme Corp">'],
+    ['a password whose dots the page takes off', '<input type="password" style="-webkit-text-security:none" value="Acme Corp">'],
+    ['a password that a press switched to show', '<input data-sf-ui-password value="Acme Corp">'],
+    ['a text that CSS draws as dots', '<input style="-webkit-text-security:disc" value="Acme Corp">'],
+    ['a type that draws no text', '<input type="hidden" value="Acme Corp"><input type="checkbox" value="Acme Corp"><input type="radio" value="Acme Corp">'],
+    ['a placeholder', '<input placeholder="Acme Corp">'],
+    ['no display', '<input style="display:none" value="Acme Corp">'],
+    ['visibility hidden', '<input style="visibility:hidden" value="Acme Corp">'],
+    ['a collapsed box', '<div style="height:0;overflow:hidden"><input value="Acme Corp"></div>'],
+    ['left of the page', '<input style="position:absolute;left:-9999px" value="Acme Corp">'],
+    ['a 1x1 assistive box', '<span style="position:absolute;width:1px;height:1px;overflow:hidden"><input value="Acme Corp"></span>'],
+    ['a closed details', '<details><summary>More</summary><input value="Acme Corp"></details>'],
+    ['the first text of a textarea that holds another now', '<textarea>Acme Corp</textarea>', type('Other')],
+  ]) await t.test(`not ${what}`, async () => { const [shown, , gone] = await both(html, before); assert.deepEqual([shown, gone.cutShort], ['TIMEOUT', true]); });
+  await t.test('word edges and exact are those of a page text', async () => {
+    await open('<input value="Not Active"><input type="number" value="12.5"><textarea>two\nlines</textarea>');
+    const found = async (text, exact) => { const r = await look({ text, ...(exact && { exact }) }); return r.found ?? r; };
+    assert.deepEqual([await found('active'), await found('Act'), await found('Active', true), await found('not active', true), await found('Not Active', true)], ['Not Active', 'TIMEOUT', 'TIMEOUT', 'TIMEOUT', 'Not Active']);
+    assert.deepEqual([await found('12.5'), await found('12'), await found('two lines', true), await found('two', true)], ['12.5', 'TIMEOUT', 'two lines', 'TIMEOUT']);
+  });
+  await t.test('exact is in the letters that CSS draws in the box', async () => {
+    const found = async (text) => { const r = await look({ text, exact: true }); return r.found ?? r; };
+    for (const [as, value, drawn] of [['uppercase', 'abc-1', 'ABC-1'], ['lowercase', 'ABC-1', 'abc-1'], ['capitalize', 'not active', 'Not Active']]) {
+      await open(`<input disabled style="text-transform:${as}" value="${value}">`);
+      assert.deepEqual([await found(drawn), await found(value)], [drawn, 'TIMEOUT'], as);
+    }
+  });
+  await t.test('a box joins no text beside it, nor parts one', async () => {
+    await open('<label>Name <input value="Acme"></label><p>Pay <input value="5" size="2"> EUR</p>');
+    assert.deepEqual([await look({ text: 'Name Acme' }), (await look({ text: 'Acme' })).inBox], ['TIMEOUT', true]);
+  });
+  await t.test('a label with the first text of a textarea that holds another now is not shown', async () => {
+    await open('<label>Note <textarea>Acme Corp</textarea></label>');
+    assert.equal((await look({ text: 'Note Acme Corp' })).inBox, undefined, 'control: while it holds it');
+    await page.evaluate(type('Other'));
+    assert.equal(await look({ text: 'Note Acme Corp' }), 'TIMEOUT');
+  });
+  await t.test('a covered box is covered', async () => {
+    await open('<div style="position:relative;width:200px"><input value="Acme Corp"><div class="lid" style="position:absolute;inset:0;background:#fff"></div></div>');
+    assert.equal(await look({ text: 'Acme Corp', timeout: 300 }), 'TEXT_COVERED');
+    assert.equal(await look({ text: 'Acme Corp', gone: true }), 'TIMEOUT', 'covered is not gone');
+  });
+  await t.test('a page text wins over a box before it, so inBox says that only a box shows it', async () => {
+    await open('<input value="Acme Corp"><p>Acme Corp Ltd</p>');
+    const r = await look({ text: 'Acme Corp' });
+    assert.deepEqual([r.found, r.inBox], ['Acme Corp Ltd', undefined]);
+    await open('<input value="Acme Corp"><p style="height:0;overflow:hidden">Acme Corp Ltd</p>');
+    const any = await look({ any: [{ text: 'Nowhere' }, { text: 'Acme Corp' }] });
+    assert.deepEqual([any.matched, any.found, any.inBox], [{ index: 1, text: 'Acme Corp' }, 'Acme Corp', true]);
+  });
+  await t.test('with stays, inBox is of the last look', async () => {
+    await open('<input value="Acme Corp"><p></p>', () => { setTimeout(() => { document.querySelector('p').textContent = 'Acme Corp Ltd'; }, 1_000); });
+    const r = await look({ text: 'Acme Corp', stays: true });
+    assert.deepEqual([r.found, r.inBox], ['Acme Corp Ltd', undefined]);
+  });
+  await t.test('a gone waits until the box holds it no more, and a value that comes late fails it', async () => {
+    const wait = async (was, then, ms) => {
+      await open(`<input value="${was}">`);
+      await page.evaluate(([v, after]) => { setTimeout(() => { document.querySelector('input').value = v; }, after); }, [then, ms]);
+      const from = Date.now();
+      const r = await look({ text: 'Acme Corp', gone: true, timeout: 4_000 });
+      return [r.neverSeen ?? r.code ?? r, Date.now() - from];
+    };
+    const [left, ms] = await wait('Acme Corp', '', 1_000);
+    assert.ok(typeof left === 'object' && ms >= 900 && ms < 2_900, `${JSON.stringify(left)} after ${ms} ms`);
+    assert.equal((await wait('', 'Acme Corp', 1_000))[0], 'TIMEOUT');
+  });
+  await t.test('a read of a box that holds another text by then is none of it', async () => {
+    await open('<input value="Other">');
+    const r = await page.locator('input').evaluate(require('../src/layer').read, { covered: true, want: /Acme/ });
+    assert.deepEqual([r.hidden, r.said], [true, undefined]);
+  });
+});
+
+// No org: a name typed in a form shows in its box after a save that failed too, so a box that the session typed in counts only once it is locked.
+test('waitFor reads no box that the session typed in while it can be edited, no org', { timeout: 120_000 }, async (t) => {
+  const page = await localPage(t);
+  const look = (opts) => act.waitFor(page.locator('body'), { timeout: 0, text: 'Acme Corp', ...opts }).then((r) => r, (x) => x?.code ?? String(x));
+  // A document of its own each time, not setContent, which drops the listener. onSave runs at the press on Save.
+  const open = (box, onSave = '') => page.goto(`data:text/html,${encodeURIComponent(`<main>${box}<button>Save</button><p></p></main><script>
+    const box = document.querySelector('input, textarea'); const p = document.querySelector('p');
+    document.querySelector('button').onclick = () => { ${onSave} };</script>`)}`);
+  const box = () => page.locator('input, textarea').first();
+  const byFill = () => act.fill(page, { name: 'Name', value: 'Acme Corp' });
+  const byKeys = async () => { await box().focus(); await page.keyboard.type('Acme Corp'); };
+  const INPUT = '<label>Name <input></label>';
+  const AREA = '<label>Name <textarea></textarea></label>';
+  for (const [what, html, type] of [['an input, by fill', INPUT, byFill], ['an input, key by key', INPUT, byKeys], ['a textarea, by fill', AREA, byFill], ['a textarea, key by key', AREA, byKeys],
+    ['a textarea whose page copies the value to its text', '<label>Name <textarea oninput="this.defaultValue = this.value"></textarea></label>', byFill],
+    ['a page that stops the event', '<label>Name <input oninput="event.stopImmediatePropagation()"></label>', byFill]]) {
+    await t.test(`${what}: the save fails`, async () => {
+      await open(html, "p.textContent = 'Review the errors'");
+      await type();
+      await act.click(page, { name: 'Save' });
+      assert.equal(await box().inputValue(), 'Acme Corp', 'control: the box still holds it');
+      assert.equal((await look({ text: 'Review the errors' })).found, 'Review the errors', 'control: the save failed');
+      assert.deepEqual([await look({ timeout: 300 }), await look({ exact: true }), await look({ text: 'Name Acme Corp' })], ['TIMEOUT', 'TIMEOUT', 'TIMEOUT']);
+      assert.equal((await look({ gone: true })).cutShort, true, 'a gone does not wait for the box');
+    });
+  }
+  await t.test('in a shadow root, and in a frame', async () => {
+    await open('<x-f></x-f><iframe srcdoc="<input>"></iframe>');
+    await page.evaluate(() => { document.querySelector('x-f').attachShadow({ mode: 'open' }).innerHTML = '<input>'; });
+    const inner = page.frameLocator('iframe').locator('body');
+    for (const [at, scope] of [[page.locator('x-f input'), page.locator('body')], [inner.locator('input'), inner]]) {
+      const wait = () => act.waitFor(scope, { text: 'Acme Corp', timeout: 0 }).then((r) => r.inBox, (x) => x.code);
+      await at.evaluate((e) => { e.value = 'Acme Corp'; });
+      assert.equal(await wait(), true, 'control: the page filled it');
+      await at.fill('Acme Corp');
+      assert.equal(await wait(), 'TIMEOUT');
+    }
+  });
+  await t.test('a box beside it that the page filled still counts', async () => {
+    await open(`${INPUT}<input aria-label="Copy">`, "document.querySelector('[aria-label=Copy]').value = box.value");
+    await byFill();
+    assert.equal(await look(), 'TIMEOUT');
+    await act.click(page, { name: 'Save' });
+    assert.equal((await look()).inBox, true);
+  });
+  const later = (then) => `setTimeout(() => { ${then} }, 1000)`;
+  for (const [what, then, inBox, html = INPUT] of [
+    ['the page shows the text', "p.textContent = 'Acme Corp Ltd'", undefined],
+    ['the box turns disabled', 'box.disabled = true', true],
+    ['its fieldset turns disabled', "document.querySelector('fieldset').disabled = true", true, `<fieldset>${INPUT}</fieldset>`],
+    ['the box turns read only', 'box.readOnly = true', true],
+    ['a textarea turns read only', 'box.readOnly = true', true, AREA],
+    ['a new box is drawn', "const n = document.createElement('input'); n.value = box.value; box.replaceWith(n)", true],
+  ]) {
+    await t.test(`typed, then ${what}`, async () => {
+      await open(html, later(then));
+      await byFill();
+      const from = Date.now(); // before the press, so the page's second began after it
+      await act.click(page, { name: 'Save' });
+      const r = await look({ timeout: 5_000 });
+      assert.deepEqual([r.found, r.inBox, r.maybeUnsaved], [inBox ? 'Acme Corp' : 'Acme Corp Ltd', inBox, inBox], JSON.stringify(r));
+      assert.ok(Date.now() - from >= 1_000, `after ${Date.now() - from} ms`);
+    });
+  }
+  await t.test('an input event of no element, or with an empty path as synthetic shadow can give, throws nothing in the page', async () => {
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await open(INPUT);
+    await page.evaluate(() => { window.dispatchEvent(new Event('input')); Event.prototype.composedPath = () => []; box.dispatchEvent(new Event('input', { bubbles: true })); setTimeout(() => { throw new Error('control'); }); });
+    await page.waitForTimeout(200);
+    assert.deepEqual(errors, ['control']);
+  });
+  await t.test('a rich text box is no such box: its text is the page\'s, and it gets no mark', async () => {
+    await open('<div contenteditable role="textbox" aria-label="Name"></div>');
+    await page.locator('[contenteditable]').fill('Acme Corp');
+    const r = await look();
+    assert.deepEqual([r.found, r.inBox, await page.locator('[contenteditable]').evaluate((e) => e.sfUiTyped)], ['Acme Corp', undefined, undefined]);
+  });
+  const filled = (then, html = INPUT) => open(html, then).then(() => page.evaluate(() => { box.value = 'Acme Corp'; }));
+  await t.test('what the page filled is saved only as far as nobody can edit it', async () => {
+    for (const [what, then, html, unsaved] of [['editable', '', INPUT, true], ['disabled', 'box.disabled = true', INPUT], ['read only', 'box.readOnly = true', INPUT], ['a read-only textarea', 'box.readOnly = true', AREA],
+      ['a read-only combobox, which takes a pick', 'box.readOnly = true', '<label>Name <input role="combobox"></label>', true]]) {
+      await filled(then, html);
+      await act.click(page, { name: 'Save' });
+      const r = await look();
+      assert.deepEqual([r.found, r.inBox, r.maybeUnsaved], ['Acme Corp', true, unsaved], what);
+    }
+    await filled('', `${INPUT}<input disabled value="Acme Corp Ltd">`);
+    const r = await look();
+    assert.deepEqual([r.found, r.inBox, r.maybeUnsaved], ['Acme Corp Ltd', true, undefined], 'a locked box beside it proves more');
+  });
+  await t.test('a box that may be unsaved ends a wait only after 3 s without something better', async () => {
+    const timed = async (then, opts) => {
+      await filled('');
+      const from = Date.now(); // before the page's second begins
+      await page.evaluate((x) => { setTimeout(() => eval(x), 1_000); }, then);
+      const r = await look({ timeout: 6_000, ...opts });
+      return [r.found ?? r, r.maybeUnsaved, Math.floor((Date.now() - from) / 1_000), r.cutShort].slice(0, r.cutShort ? 4 : 3);
+    };
+    assert.deepEqual(await timed(''), ['Acme Corp', true, 3], 'nothing better');
+    assert.deepEqual(await timed('', { timeout: 1_000 }), ['Acme Corp', true, 1], 'a shorter time limit');
+    assert.deepEqual(await timed("p.textContent = 'Acme Corp Ltd'"), ['Acme Corp Ltd', undefined, 1], 'the page draws it');
+    assert.deepEqual(await timed('box.disabled = true'), ['Acme Corp', undefined, 1], 'the box that the page filled is locked');
+    await filled('');
+    const from = Date.now();
+    await page.evaluate(() => { setTimeout(() => { p.textContent = 'Saved'; }, 1_000); });
+    const any = await look({ text: undefined, any: [{ text: 'Acme Corp' }, { text: 'Saved' }], timeout: 6_000 });
+    assert.deepEqual([any.matched?.index, any.inBox, Date.now() - from < 2_900], [1, undefined, true], JSON.stringify(any));
+  });
+  await t.test('a save that is refused opens its form again, so the box it locked for a moment proves nothing', async () => {
+    await open(INPUT, 'box.disabled = true; setTimeout(() => { box.disabled = false; }, 1000)');
+    await byFill();
+    await act.click(page, { name: 'Save' });
+    assert.equal(await look({ timeout: 4_000 }), 'TIMEOUT');
+  });
+  await t.test('a value that the page sets with an input event of its own is as one typed', async () => {
+    await open(INPUT);
+    await page.evaluate(() => { box.value = 'Acme Corp'; box.dispatchEvent(new Event('input', { bubbles: true })); });
+    assert.equal(await look(), 'TIMEOUT');
+  });
+  await t.test('what is typed in a password box is not kept, also when the page shows it with no press', async () => {
+    await open('<label>Name <input type="password"></label>');
+    await page.locator('input').fill('Acme Corp');
+    await page.evaluate(() => { box.type = 'text'; });
+    assert.deepEqual([await look(), await box().evaluate((e) => [e.value, e.sfUiTyped])], ['TIMEOUT', ['Acme Corp', undefined]]);
+  });
+  await t.test('a box that is typed in between the count and the read is hidden, not shown', async () => {
+    await open(INPUT);
+    await byFill();
+    const r = await box().evaluate(require('../src/layer').read, { covered: true, want: /Acme/ });
+    assert.deepEqual([r.hidden, r.said, r.box], [true, undefined, undefined]);
+  });
+});
+
+// No org: neither a pass nor a gone rests on a box that the session typed in and that is open to edits.
+test('what a wait and a gone take from a typed box, by what it holds and where else the text was, no org', { timeout: 120_000 }, async (t) => {
+  const page = await localPage(t);
+  // typed: in the box Name. onSave: what the page does at Save. read: the next action
+  // reads the page after Save. seen: a text that a wait looks for then, before the page does then.
+  const ask = async ({ html = '<label>Name <input></label>', typed = 'Acme', onSave = '', read, seen, then = '', ...cond }) => {
+    await page.goto(`data:text/html,${encodeURIComponent(`<main>${html}<button>Save</button><p></p></main><script>const box = document.querySelector('input'); const p = document.querySelector('p');
+      document.querySelector('button').onclick = () => { ${onSave} };</script>`)}`);
+    act.forgetTexts(page);
+    await act.armToasts(page);
+    await page.locator('input').fill(typed); // a combobox too
+    await act.click(page, { name: 'Save' });
+    if (read) await act.armToasts(page);
+    if (seen) await act.waitFor(page, { text: seen, timeout: 0 });
+    await page.evaluate((x) => { (0, eval)(x); }, then);
+    const from = Date.now();
+    const r = await act.waitFor(page, { timeout: 1_000, ...cond }).catch((e) => e);
+    if (r.code) return `${r.code}${/only a box that this session typed in holds/.test(r.message) ? ', typed box' : ''}`;
+    return `${['cutShort', 'neverSeen', 'maybeUnsaved'].filter((k) => r[k]).join(' ') || 'pass'}${Date.now() - from < 900 ? ' at once' : ''}`;
+  };
+  const gone = true;
+  const rows = [
+    ['as typed, to show', { text: 'Acme' }, 'TIMEOUT, typed box'],
+    ['as typed, gone: a search box keeps its term', { html: '<label>Name <input></label><b>Acme</b>', onSave: "document.querySelector('b').remove()", text: 'Acme', gone }, 'pass at once'],
+    ['the page words the amount, to show', { typed: '1000', onSave: "box.value = '1,000.00'", text: '1,000.00' }, 'TIMEOUT, typed box'],
+    ['the page words the amount, gone: a user reads it', { typed: '1000', onSave: "box.value = '1,000.00'", text: '1,000.00', gone }, 'TIMEOUT'],
+    ['the old value is put back, gone', { html: '<label>Name <input value="Old Corp"></label>', typed: 'New Corp', onSave: "box.value = 'Old Corp'", text: 'Old Corp', gone }, 'TIMEOUT'],
+    ['a lookup pick, to show', { html: '<label>Name <input role="combobox"></label>', onSave: "box.value = 'Acme Corp Ltd'; box.readOnly = true", text: 'Acme Corp Ltd' }, 'TIMEOUT, typed box'],
+    ['the next record in the same box, to show', { onSave: "box.value = 'Beta'", text: 'Beta' }, 'TIMEOUT, typed box'],
+    ['in no box, to show', { onSave: "box.value = 'Beta'", text: 'Gamma' }, 'TIMEOUT'],
+    ['what the page wrote was read, gone', { onSave: "box.value = 'Beta'", read: true, then: "box.value = 'Acme'", text: 'Beta', gone }, 'pass at once'],
+    ['a row that a wait saw left beside a search box, gone', { onSave: "p.textContent = 'Acme'", seen: 'Acme', then: "p.textContent = ''", text: 'Acme', gone }, 'pass at once'],
+    ['a wait saw it in the locked box, which opened again, gone', { onSave: 'box.disabled = true', seen: 'Acme', then: 'box.disabled = false', text: 'Acme', gone }, 'cutShort'],
+    ['a wait saw it, and the page still has it, cut off, gone', { typed: 'Beta', onSave: "p.textContent = 'Acme'", seen: 'Acme', then: "p.style.cssText = 'height:0;margin:0;overflow:hidden'", text: 'Acme', gone }, 'cutShort'],
+  ];
+  const got = [];
+  for (const [what, args] of rows) got.push([what, await ask(args)]);
+  assert.deepEqual(got, rows.map(([what, , want]) => [what, want]));
+});
+
+// No org: a box that the page filled and that is open to edits is held for 3 s, as what it was when it first showed the text.
+test('a box held for 3 s keeps its first sight, its place in any and its mark, no org', { timeout: 120_000 }, async (t) => {
+  const page = await localPage(t);
+  const ask = async ({ then = '', late = '', ...cond }) => { // then: what the page does after 1 s, late: after 2 s
+    await page.setContent('<main><label>Name <input value="Acme Corp"></label></main>');
+    act.forgetTexts(page);
+    const from = Date.now();
+    await page.evaluate((all) => all.forEach((x, i) => setTimeout(() => eval(x), (i + 1) * 1_000)), [then, late]);
+    const r = await act.waitFor(page, { timeout: 5_000, ...cond }).catch((e) => e);
+    if (r.code) return `${r.code}${r.evidence.afterMs === undefined ? '' : ` after ${Math.round(r.evidence.afterMs / 1_000)} s`}`;
+    return `${r.matched?.index ?? ''} ${r.maybeUnsaved ? 'weak' : 'full'}, seen at ${Math.floor((Date.parse(r[AT].seen) - from) / 1_000)} s`.trim();
+  };
+  // Saving is away on one poll only, the one on which the 3 s of the box end; then it shows again, and the box is empty.
+  const redraw = async () => {
+    const t0 = Date.now();
+    let swap = 0;
+    const count = (find) => {
+      if ('Saving'.search(find) < 0) return Number(swap < 2);
+      if (Date.now() - t0 >= 3_005) swap += 1;
+      return Number(swap !== 1);
+    };
+    const nth = () => ({ evaluate: async () => ({ covered: [], checked: 1, box: true, maybeUnsaved: true, said: 'Acme Corp' }) });
+    const scope = { page: () => ({ context: () => ({}), evaluate: async () => 1 }), ariaSnapshot: async () => '', elementHandle: async () => null, ...copiesOf({ count: async (find) => count(find), nth }) };
+    const r = await act.waitFor(scope, { any: [{ text: 'Saving', gone: true }, { text: 'Acme Corp' }], timeout: 5_000 }).catch((e) => e);
+    return r.code ?? `${r.matched.index} ${r.maybeUnsaved ? 'weak' : 'full'}, ${r.found}`;
+  };
+  const rows = [
+    ['stays, and the page empties it', () => ask({ text: 'Acme Corp', stays: true, then: "document.querySelector('input').value = ''" }), 'TEXT_LEFT after 1 s'],
+    ['beside a gone whose text never showed', () => ask({ any: [{ text: 'Acme Corp' }, { text: 'Loading', gone: true }] }), '0 weak, seen at 0 s'],
+    ['alone', () => ask({ text: 'Acme Corp' }), 'weak, seen at 0 s'],
+    ['away for a second', () => ask({ text: 'Acme Corp', then: "document.querySelector('input').value = ''", late: "document.querySelector('input').value = 'Acme Corp'" }), 'weak, seen at 2 s'],
+    ['held for a poll while a gone confirms, then away', redraw, '1 weak, Acme Corp'],
+  ];
+  const got = [];
+  for (const [what, run] of rows) got.push([what, await run()]);
+  assert.deepEqual(got, rows.map(([what, , want]) => [what, want]));
+});
+
+// No org, no browser: a page too busy for any cover read passes the text in its DOM; one that only boxes hold is possibly not saved.
+test('a text in boxes alone whose cover no read reached is possibly not saved, no org', { timeout: 30_000 }, async () => {
+  const wait = async (read, first = null, timeout = 0) => { // first: what the first cover read says
+    const scope = { page: () => ({ context: () => ({}), evaluate: async () => 1 }), ariaSnapshot: async () => '', ...copiesOf({ count: async () => 1, nth: () => ({ evaluate: async () => { const r = first; first = null; return r; } }) }), evaluate: async () => read };
+    const r = await act.waitFor(scope, { text: 'x', timeout });
+    return [r.coverUnchecked, r.inBox, r.maybeUnsaved, r.found];
+  };
+  assert.deepEqual(await wait({ copies: 1, held: 1 }), [true, true, true, undefined]);
+  assert.deepEqual(await wait({ copies: 2, held: 1 }), [true, undefined, undefined, undefined], 'control: the page draws it too');
+  const box = { covered: [], checked: 1, box: true, maybeUnsaved: true, said: 'x' };
+  assert.deepEqual(await wait({ copies: 1, held: 0 }, box, 300), [true, undefined, undefined, undefined], 'the box of an earlier poll is not what shows it now');
+});
+
+// No org: a page too busy for a cover read, whose textarea holds the text as its value and as the text node in it.
+test('a textarea whose cover no read reached is one copy in a box, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.setContent('<main><textarea>Acme Corp</textarea></main>');
+  await page.evaluate(() => { document.querySelector('textarea').getClientRects = () => { for (const end = Date.now() + 800; Date.now() < end;); return []; }; }); // the cover read is late
+  const r = await act.waitFor(page, { text: 'Acme Corp', timeout: 0 });
+  assert.deepEqual([r.coverUnchecked, r.inBox, r.maybeUnsaved], [true, true, true], JSON.stringify(r));
+});
+
+// No org: what a box held is read before an action as the page's text is, so a gone of it knows that it was there. Not a password's.
+test('waitFor gone knows a text that a box held before the action, never a password, no org', { timeout: 60_000 }, async (t) => {
+  const page = await localPage(t);
+  const html = `<c-card><input value="Acme Corp"><textarea></textarea><input type="password" value="hunter2"></c-card>
+    <input id="side" value="Beside it"><button onclick="document.querySelector('c-card').textContent = 'Saved'; document.getElementById('side').remove()">Save</button>`;
+  const gone = async (text, more) => { const r = await act.waitFor(page.locator('c-card'), { text, gone: true, timeout: 0, ...more }); return [r.cutShort, r.neverSeen]; };
+  await page.setContent(html);
+  await page.evaluate(() => { document.querySelector('textarea').value = 'two\nlines'; });
+  await act.click(page, { name: 'Save' });
+  for (const [text, more] of [['Acme Corp'], ['Acme Corp', { exact: true }], ['two lines', { exact: true }]]) assert.deepEqual(await gone(text, more), [undefined, undefined], text);
+  assert.deepEqual(await gone('hunter2'), [true, true]);
+  assert.deepEqual(await gone('two', { exact: true }), [true, true], 'exact is all that the box held');
+  assert.deepEqual(await gone('Beside it'), [true, undefined], 'read, but it did not leave the part');
+  // A box outside the part that the wait reads shows the text too.
+  const fresh = await localPage(t, page.context().browser());
+  const shut = (value) => `<div style="height:0;overflow:hidden"><input value="${value}"></div>`;
+  for (const [card, beside, text, never, more] of [
+    ['', '<input value="Side words">', 'Side words'],
+    ['', '<input value="Side words">', 'Side wrods', true],
+    ['', '<input style="visibility:hidden" value="Hidden words">', 'Hidden words', true],
+    [shut('Twice Twice'), '', 'Twice', true],
+    ['<input value="Not Active">', '<p>Active</p>', 'Active', undefined, { exact: true }],
+  ]) {
+    await fresh.setContent(`<c-card>Card${card}</c-card>${beside}`);
+    assert.equal((await act.waitFor(fresh.locator('c-card'), { text, gone: true, timeout: 0, ...more })).neverSeen, never, `${text} beside ${beside}`);
+  }
+});
+
+// No org: typing in a box takes its text out of what a wait reads, but the user still sees it there, so it did not leave.
+test('waitFor gone does not take a text for one that left when its box was only typed in, no org', { timeout: 90_000 }, async (t) => {
+  const page = await localPage(t);
+  const open = async (form, onSave = '') => { await page.goto(`data:text/html,${encodeURIComponent(`<main><c-form>${form}</c-form><button onclick="${onSave}">Save</button></main>`)}`); act.forgetTexts(page); };
+  const gone = async (text, more, scope = page) => (await act.waitFor(scope, { text, gone: true, timeout: 1_000, ...more })).cutShort;
+  const fill = async (name, value) => { await act.armToasts(page); await act.fill(page, { name, value }); }; // as the tool does
+  const NAME = '<label>Name <input value="Acme Corp"></label>';
+  for (const [value, cut] of [['Acme Corp Ltd', true], ['Acme Corp', true], ['Beta', undefined]]) {
+    for (const scope of [page, page.locator('c-form')]) {
+      await open(NAME);
+      await fill('Name', value);
+      assert.equal(await gone('Acme Corp', {}, scope), cut, `the box holds ${value}`);
+    }
+  }
+  await open('<label>Name <textarea>Acme Corp</textarea></label>');
+  await fill('Name', 'Acme Corp Ltd');
+  assert.equal(await gone('Acme Corp'), true, 'a textarea that the page drew with its text is one copy, not two');
+  await open(NAME);
+  await fill('Name', 'Acme Corp Ltd');
+  const from = Date.now();
+  assert.equal(await gone('Acme Corp', { timeout: undefined }), undefined);
+  assert.ok(Date.now() - from >= 3_000, `the whole look, not ${Date.now() - from} ms`);
+  await open('<label>Search <input></label><p>Acme Corp</p>', "document.querySelector('p').remove()");
+  await fill('Search', 'Acme Corp');
+  await act.click(page, { name: 'Save' });
+  assert.equal(await gone('Acme Corp'), undefined, 'the row left, beside a search box that holds its name');
+  await open('<label>Name <input></label>', "document.querySelector('label').remove()");
+  await fill('Name', 'Acme Corp');
+  await act.click(page, { name: 'Save' });
+  assert.equal(await gone('Acme Corp'), true, 'a typed box that left showed no text of the page');
+  // The form locks its box while the save runs, so a wait sees the text there; the save is refused and the box shows it on.
+  await open('<label>Name <input></label>', "document.querySelector('input').disabled = true");
+  await fill('Name', 'Acme');
+  await act.armToasts(page);
+  await act.click(page, { name: 'Save' });
+  assert.equal((await act.waitFor(page, { text: 'Acme', timeout: 0 })).inBox, true, 'control: a wait saw it in the locked box');
+  await page.evaluate(() => { document.querySelector('input').disabled = false; });
+  assert.equal(await gone('Acme'), true, 'the box still shows it');
+});
+
+// No org: a spinner that comes after the action is in no text read before it, but the wait that saw it knows that it was there.
+test('waitFor gone passes at once for a text that a wait saw since the last action, no org', { timeout: 60_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.setContent(`<main><c-one></c-one><c-two></c-two><button onclick="document.querySelector('c-one').textContent = 'Saving'">Save</button><button>Next</button></main>`);
+  const gone = async (scope = page) => (await act.waitFor(scope, { text: 'Saving', gone: true, timeout: 1_000 })).cutShort;
+  const [one, two] = ['c-one', 'c-two'].map((x) => page.locator(x));
+  const save = async (scope) => {
+    await act.click(page, { name: 'Save' });
+    if (scope) await act.waitFor(scope, { text: 'Saving', timeout: 1_000 });
+    await page.evaluate(() => { document.querySelector('c-one').textContent = ''; });
+  };
+  await save();
+  assert.equal(await gone(), true, 'control: no wait saw it');
+  await save(page);
+  assert.deepEqual([await gone(), await gone(two)], [undefined, true], 'seen on the page, not in that component');
+  await save(one);
+  assert.deepEqual([await gone(), await gone(one), await gone(two)], [undefined, undefined, true]);
+  await act.click(page, { name: 'Next' });
+  assert.equal(await gone(), true, 'seen before the last action');
+  await save(page);
+  act.forgetTexts(page);
+  assert.equal(await gone(), true, 'seen on the page before');
+  await page.setContent('<main><iframe id="a" srcdoc="<p>Saving</p>"></iframe><iframe id="b" srcdoc="<p>Idle</p>"></iframe></main>');
+  const [a, b] = ['#a', '#b'].map((x) => page.frameLocator(x).locator('body'));
+  await act.waitFor(a, { text: 'Saving', timeout: 5_000 });
+  await a.evaluate((e) => { e.textContent = ''; });
+  assert.deepEqual([await gone(a), await gone(b)], [undefined, true], 'seen in one frame, not in the other');
+});
+
+// No org, no browser: count gives the copies of a text at each poll; a promise that never answers is a page that is busy.
+test('a gone whose last poll the page blocked keeps the look of the poll before, no org', { timeout: 30_000 }, async () => {
+  const wait = (count, opts) => {
+    const from = Date.now();
+    const scope = { page: () => ({ context: () => ({}), evaluate: async () => 1 }), ariaSnapshot: async () => '', ...copiesOf({ count: (find) => count(Date.now() - from, find), nth: () => ({ evaluate: async () => ({ covered: [], checked: 1 }) }) }) };
+    return act.waitFor(scope, { timeout: 800, ...opts }).then((r) => [r.cutShort, r.matched?.index], (e) => e.code);
+  };
+  const busy = new Promise(() => {});
+  const gone = { text: 'x', gone: true };
+  assert.deepEqual(await wait(async (ms) => (ms < 500 ? 0 : busy), gone), [true, undefined]);
+  assert.equal(await wait(async (ms) => (ms < 500 ? 1 : busy), gone), 'TIMEOUT', 'control: it was there on the poll before');
+  const any = [gone, { text: 'y' }];
+  assert.deepEqual(await wait(async (ms, find) => (ms < 500 ? 0 : 'y'.search(find) < 0 ? 0 : busy), { any }), [true, 0]);
+  assert.equal(await wait(async (ms, find) => (ms < 500 ? 0 : 'y'.search(find) < 0 ? 1 : busy), { any }), 'TIMEOUT', 'the last poll read it, and it showed');
+});
+
+// No org: found tells "Not Approved" from "Approved"; it is short, and never what a password box holds.
 test('waitFor says the text of the element that matched, cut short, never a password, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   const body = page.locator('body');
@@ -2971,7 +3429,7 @@ test('waitFor still takes an assistive label at the edge of an overflow:hidden b
 
 // No org: the host is visible and the box around its slot is not, so its own text is not shown, covered or not.
 test('waitFor does not take a component\'s own text in a hidden slot box as shown, no org', { timeout: 30_000 }, async (t) => {
-  const page = await localPage(t);
+  const page = await freshPage(t);
   const body = page.locator('body');
   const show = async (style, over = '', other = '', top = 0) => {
     await page.setContent(`<div style="position:relative;margin-top:${top}px"><x-f style="display:block;min-height:20px">Saved words here</x-f>${over}</div>`);
@@ -2984,7 +3442,7 @@ test('waitFor does not take a component\'s own text in a hidden slot box as show
   for (const [style, over, other, top] of [['visibility:hidden', ''], ['visibility:hidden', '<i style="position:absolute;inset:0;background:#fff"></i>'], ['display:none', ''], ['visibility:hidden', '', '<h2>Head</h2>'], ['visibility:hidden', '', '<h2>Head</h2>', 3000]]) {
     await show(style, over, other, top);
     assert.equal(await code(act.waitFor(body, { text: 'Saved words here', timeout: 500 })), 'TIMEOUT', over);
-    assert.equal((await act.waitFor(body, { text: 'Saved words here', gone: true, timeout: 500 })).neverSeen, true, over);
+    assert.equal((await act.waitFor(body, { text: 'Saved words here', gone: true, timeout: 500 })).cutShort, true, over);
   }
 });
 
@@ -3075,7 +3533,7 @@ test('waitFor takes text at opacity 0, or beside hidden text, as shown, no org',
   });
 });
 
-// No org: a gone wait's lost read is no sighting, so text collapsed on every read that returned is still neverSeen.
+// No org: a gone wait's lost read is no sighting, so text collapsed on every read that returned is still no sighting.
 test('a gone wait does not count a lost read as seeing the text, no org', { timeout: 30_000 }, async () => {
   let reads = 0;
   const lost = () => new Promise((_, no) => setTimeout(no, 20, Object.assign(new Error('Timeout'), { name: 'TimeoutError' })));
@@ -3227,13 +3685,13 @@ test('modal.close of a dialog whose page navigates as it closes answers closed',
 });
 
 // No org: a text that the click itself took away was there, though no poll of the wait after it could see it.
-test('waitFor gone gives no neverSeen for a text the action before it took away', { timeout: 60_000 }, async (t) => {
+test('waitFor gone does not look on for a text the action before it took away', { timeout: 60_000 }, async (t) => {
   const page = await localPage(t);
   await page.goto(`data:text/html,${encodeURIComponent(`<main><p>Draft kept</p><p>Draft kept</p><p id="s">Still   here</p><p id="h" style="display:none">Hidden words</p><div id="n"></div><div style="height:0;overflow:hidden">Folded words</div><iframe srcdoc="<p>Framed words</p>"></iframe>
     <button onclick="document.querySelector('p').remove()">One</button><button onclick="for (const e of document.querySelectorAll('p, iframe')) e.remove(); n.remove()">All</button></main>
     <script>n.attachShadow({ mode: 'open' }).innerHTML = '<p>Shadow words</p>'</script>`)}`);
   await page.frameLocator('iframe').getByText('Framed words').waitFor();
-  const gone = async (text) => (await act.waitFor(page, { text, gone: true, timeout: 1_000 })).neverSeen;
+  const gone = async (text) => (await act.waitFor(page, { text, gone: true, timeout: 1_000 })).cutShort;
   assert.equal(await gone('Hidden words'), true, 'control: no action yet');
   await act.click(page, { name: 'All' });
   for (const text of ['draft kept', 'Still here', 'Shadow words', 'Framed words']) assert.equal(await gone(text), undefined, text);
@@ -3242,14 +3700,14 @@ test('waitFor gone gives no neverSeen for a text the action before it took away'
   assert.equal(await gone('Still here'), true, 'gone since an earlier action');
 });
 
-test('waitFor gone says neverSeen for a text that was only on the page before, or outside the part it reads', { timeout: 60_000 }, async (t) => {
+test('waitFor gone looks on for a text that was only on the page before, or outside the part it reads', { timeout: 60_000 }, async (t) => {
   const page = await localPage(t);
   const html = `<main><p>Draft</p><c-one><p>Status: Draft</p></c-one><c-two></c-two><c-three></c-three><div role="dialog" aria-label="Edit"><p>Edit me</p></div><iframe srcdoc="<p>Framed words</p>"></iframe>
     <button onclick="for (const e of document.querySelectorAll('p')) e.remove(); document.querySelector('c-two').shadowRoot.innerHTML = ''; document.querySelector('c-three').outerHTML = '<c-three>New</c-three>'">Save</button></main>
     <script>document.querySelector('c-two').attachShadow({ mode: 'open' }).innerHTML = '<div><b>Shadow words</b></div>'; document.querySelector('c-three').innerHTML = 'Old three'</script>`;
   await page.route('http://org.test/**', (r) => r.fulfill({ contentType: 'text/html', body: r.request().url().endsWith('/b') ? '<main>Record B</main>' : html }));
   await page.goto('http://org.test/a');
-  const gone = async (scope, text) => (await act.waitFor(scope, { text, gone: true, timeout: 1_000 })).neverSeen;
+  const gone = async (scope, text) => (await act.waitFor(scope, { text, gone: true, timeout: 1_000 })).cutShort;
   await act.click(page, { name: 'Save' });
   const [one, two, three, dialog] = ['c-one', 'c-two', 'c-three', '[role=dialog]'].map((x) => page.locator(x));
   for (const [scope, text] of [[page, 'Draft'], [one, 'Draft'], [two, 'Shadow words'], [three, 'Old three'], [dialog, 'Edit me']]) assert.equal(await gone(scope, text), undefined, `${text} left the part read`);
@@ -3266,14 +3724,256 @@ test('waitFor gone says neverSeen for a text that was only on the page before, o
   assert.equal(await gone(page, 'Draft'), true, 'only on the page before');
 });
 
-test('waitFor gone in a standard component gives no neverSeen for a text the action before it took away', { timeout: 30_000 }, async (t) => {
+test('waitFor gone in a standard component does not look on for a text the action before it took away', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
   for (const tag of ['lst-related-list', 'runtime_sales_path-assistant', 'c-one']) {
     await page.setContent(`<main><${tag}><p>Draft</p></${tag}><button onclick="document.querySelector('p').remove()">Save</button></main>`);
     await act.click(page, { name: 'Save' });
-    const gone = async (text) => (await act.waitFor(page.locator(tag), { text, gone: true, timeout: 1_000 })).neverSeen;
+    const gone = async (text) => (await act.waitFor(page.locator(tag), { text, gone: true, timeout: 1_000 })).cutShort;
     assert.deepEqual([await gone('Draft'), await gone('Typo')], [undefined, true], tag);
   }
+});
+
+// No org: a card that opens a moment after the action is no absence, so a gone looks for a text that was not there for 3 s.
+test('waitFor gone looks 3 s for a text that was not there, no org', { timeout: 90_000 }, async (t) => {
+  const page = await localPage(t);
+  // Card shows showMs after the page is set, and leaves at hideMs; undefined is never.
+  const wait = async ({ showMs, hideMs, ...opts }) => {
+    await page.setContent('<main><p id="p"></p><button onclick="this.remove()">Gone card</button></main>');
+    act.forgetTexts(page); // a page of its own, on which no wait saw the card yet
+    await page.evaluate(([show, hide]) => {
+      if (show !== undefined) setTimeout(() => { document.getElementById('p').textContent = 'Late card'; }, show);
+      if (hide !== undefined) setTimeout(() => { document.getElementById('p').textContent = ''; }, hide);
+    }, [showMs, hideMs]);
+    const from = Date.now();
+    const r = await act.waitFor(page.locator('body'), opts).then((x) => x, (e) => { if (e.code !== 'TIMEOUT') throw e; return e; });
+    return { code: r.code, neverSeen: r.neverSeen, cutShort: r.cutShort, index: r.matched?.index, ms: Date.now() - from };
+  };
+  const card = { text: 'Late card', gone: true };
+  await t.test('one that shows after 1 s and stays fails it, alone and inside any', async () => {
+    assert.equal((await wait({ showMs: 1_000, ...card, timeout: 4_000 })).code, 'TIMEOUT');
+    assert.equal((await wait({ showMs: 1_000, any: [{ text: 'never there' }, card], timeout: 4_000 })).code, 'TIMEOUT');
+  });
+  await t.test('one that shows and leaves again passes once it has left', async () => {
+    const r = await wait({ showMs: 700, hideMs: 1_500, ...card, timeout: 10_000 });
+    assert.deepEqual([r.code, r.neverSeen, r.cutShort], [undefined, undefined, undefined]);
+    assert.ok(r.ms >= 1_400 && r.ms < 2_900, `took ${r.ms} ms`);
+  });
+  await t.test('one that never shows passes after 3 s, also when that is the time limit', async () => {
+    for (const timeout of [undefined, 3_000]) {
+      const r = await wait({ ...card, ...(timeout && { timeout }) });
+      assert.deepEqual([r.code, r.cutShort], [undefined, undefined], `limit ${timeout}`);
+      assert.ok(r.ms >= 3_000 && r.ms < 6_000, `took ${r.ms} ms`);
+    }
+  });
+  await t.test('a read that began before the 3 s were over does not end them', async () => {
+    const from = Date.now();
+    let slow = 0; // the one read that begins after 2.5 s, answers 1 s later, and is the last with no text
+    const count = async () => { if (slow) return 1; if (Date.now() - from < 2_500) return 0; slow += 1; await new Promise((r) => { setTimeout(r, 1_000); }); return 0; };
+    const scope = { page: () => ({ context: () => ({}), evaluate: async () => 1 }), ariaSnapshot: async () => '', ...copiesOf({ count, nth: () => ({ evaluate: async () => ({ covered: [], checked: 1 }) }) }) };
+    await assert.rejects(act.waitFor(scope, { ...card, timeout: 4_000 }), { code: 'TIMEOUT' });
+    assert.equal(slow, 1, 'control: the slow read ran');
+  });
+  await t.test('a shorter time limit says that it cut the look short, and 0 still checks once', async () => {
+    for (const [timeout, most] of [[500, 2_000], [0, 1_500]]) {
+      const r = await wait({ ...card, timeout });
+      assert.deepEqual([r.code, r.cutShort], [undefined, true], `limit ${timeout}`);
+      assert.ok(r.ms < most, `took ${r.ms} ms`);
+    }
+    const inAny = await wait({ any: [{ text: 'never there' }, card], timeout: 500 });
+    assert.deepEqual([inAny.index, inAny.cutShort], [1, true]);
+  });
+  await t.test('another condition of any wins meanwhile', async () => {
+    const r = await wait({ showMs: 1_000, any: [{ text: 'never there', gone: true }, { text: 'Late card' }], timeout: 10_000 });
+    assert.deepEqual([r.index, r.cutShort], [1, undefined]);
+    assert.ok(r.ms < 2_900, `took ${r.ms} ms`);
+  });
+  await t.test('a text that the last action took away passes at once, with no mark', async () => {
+    await wait({ ...card, timeout: 0 });
+    await act.click(page, { name: 'Gone card' });
+    const from = Date.now();
+    const r = await act.waitFor(page.locator('body'), { text: 'Gone card', gone: true });
+    assert.deepEqual([r.neverSeen, r.cutShort], [undefined, undefined]);
+    assert.ok(Date.now() - from < 2_500, `took ${Date.now() - from} ms`);
+  });
+});
+
+// No org: "still here" after an action is proved only by a text that shows on for 3 s, so one that a slow page takes away fails.
+test('waitFor stays holds only for a text that shows on for 3 s, no org', { timeout: 90_000 }, async (t) => {
+  const page = await localPage(t);
+  // Each step is [ms after the page is set, script]; b is the text's own box.
+  const wait = async (steps, opts, html = '<main><div id="b"><p>On the board</p></div></main>') => {
+    await page.setContent(html);
+    await page.evaluate((all) => { for (const [ms, js] of all) setTimeout(() => { const b = document.getElementById('b'); eval(js); window.didAt = Date.now(); }, ms); }, steps);
+    const from = Date.now();
+    const r = await act.waitFor(page.locator('body'), { text: 'On the board', stays: true, ...opts }).then((x) => x, (e) => { if (!['TIMEOUT', 'TEXT_LEFT'].includes(e.code)) throw e; return e; });
+    return { r, ms: Date.now() - from };
+  };
+  const took = (ms, least, most) => assert.ok(ms >= least && ms < most, `took ${ms} ms`);
+  await t.test('one that leaves after 1 s fails, and the error says when', async () => {
+    const { r, ms } = await wait([[1_000, 'b.remove()']]);
+    const didAt = await page.evaluate(() => window.didAt);
+    assert.equal(r.code, 'TEXT_LEFT');
+    assert.match(r.message, /"On the board" showed, but left after \d+ ms/);
+    assert.ok(Date.parse(r.evidence.left) >= didAt - 150 && Date.parse(r.evidence.left) < didAt + 600, JSON.stringify([didAt, r.evidence]));
+    assert.equal(r.evidence.afterMs, Date.parse(r.evidence.left) - Date.parse(r.evidence.seen));
+    took(ms, 900, 2_500);
+    assert.equal((await act.waitFor(page, { text: 'On the board', gone: true, timeout: 0 })).neverSeen, undefined, 'a later gone knows it');
+  });
+  await t.test('one that stays passes after 3 s, also when the time limit is shorter or 0', async () => {
+    for (const timeout of [undefined, 500, 0]) {
+      const { r, ms } = await wait([], { timeout });
+      assert.deepEqual([r.code, r.found, r.coverUnchecked], [undefined, 'On the board', undefined], `limit ${timeout}`);
+      took(ms, 3_000, 5_000);
+    }
+  });
+  await t.test('one that shows late is looked at for 3 s from then', async () => {
+    const late = "b.innerHTML = '<p>On the board</p>'";
+    const empty = '<main><div id="b"></div></main>';
+    took((await wait([[1_000, late]], { timeout: 2_000 }, empty)).ms, 3_900, 6_000);
+    assert.equal((await wait([[1_000, late], [3_500, 'b.remove()']], { timeout: 2_000 }, empty)).r.code, 'TEXT_LEFT');
+  });
+  await t.test('one that leaves and comes back, is hidden, or gets a longer text with exact, has left', async () => {
+    assert.equal((await wait([[500, "b.style.display = 'none'"], [1_200, "b.style.display = ''"]])).r.code, 'TEXT_LEFT');
+    assert.equal((await wait([[500, "b.style.cssText = 'height:0;overflow:hidden'"]])).r.code, 'TEXT_LEFT');
+    const longer = [[500, "b.firstChild.textContent = 'Not On the board'"]];
+    const { r } = await wait(longer, { exact: true });
+    assert.deepEqual([r.code, r.evidence.exact], ['TEXT_LEFT', true]);
+    assert.equal((await wait(longer)).r.found, 'Not On the board', 'control: without exact it is still there');
+  });
+  await t.test('one that a layer covers does not show on, and the error names the layer', async () => {
+    const { r } = await wait([[700, "document.body.insertAdjacentHTML('beforeend', '<div role=\"dialog\" aria-label=\"Over\" style=\"position:fixed;inset:0;background:#fff\"></div>')"]]);
+    assert.equal(r.code, 'TEXT_LEFT');
+    assert.match(r.message, /showed, but div \(Over\) covered it after \d+ ms/);
+    assert.equal(r.evidence.coveredBy.label, 'Over');
+  });
+  await t.test('one that never shows is a TIMEOUT at the time limit', async () => {
+    const { r, ms } = await wait([], { text: 'never there', timeout: 500 });
+    assert.equal(r.code, 'TIMEOUT');
+    took(ms, 500, 2_000);
+  });
+  await t.test('one in a dialog is looked for in that dialog, also when another opens beside it', async () => {
+    const box = (label, body) => `<div role="dialog" aria-label="${label}">${body}</div>`;
+    const stays = async (js) => {
+      await page.setContent(box('Form', 'On the board'));
+      const m = await modal.find({ page }, { timeout: 2_000 });
+      await page.evaluate((x) => { setTimeout(() => eval(x), 700); }, js);
+      return act.waitFor(m, { text: 'On the board', stays: true }).then(() => 'held', (e) => e);
+    };
+    assert.equal(await stays(`document.body.insertAdjacentHTML('beforeend', '${box('Panel', 'Pick')}')`), 'held');
+    const from = Date.now();
+    const closed = await stays("document.querySelector('[role=dialog]').outerHTML = '<main>Back on the page</main>'");
+    assert.equal(closed.code, 'TEXT_LEFT', 'its dialog closes');
+    assert.match(closed.evidence.snapshot, /Back on the page/, 'the page, as the dialog is gone');
+    took(Date.now() - from, 700, 3_000);
+  });
+  await t.test('it goes with one text only', async () => {
+    for (const args of [{ text: 'x', gone: true }, { any: [{ text: 'x' }] }]) await assert.rejects(act.waitFor(page, { ...args, stays: true, timeout: 0 }), { code: 'BAD_ARGS', message: /stays is for one text that shows/ });
+  });
+});
+
+// No org, no browser: count and doc give, per poll of the text, its copies and the document that each count ran in.
+test('waitFor stays takes one poll without the text for no leaving, nor one it cannot tell, no org', { timeout: 60_000 }, async () => {
+  const wait = async ({ count = () => 1, doc = () => 1, read = () => ({ covered: [], checked: 1 }) }) => {
+    let [poll, reads] = [0, 0];
+    const scope = { page: () => ({ context: () => ({}), url: () => 'http://org.test/', evaluate: async () => doc((reads += 1)) }), ariaSnapshot: async () => '',
+      ...copiesOf({ count: async () => count((poll += 1)), nth: () => ({ evaluate: async () => read(poll) }) }) };
+    const from = Date.now();
+    const r = await act.waitFor(scope, { text: 'x', stays: true, timeout: 500 }).then((x) => x.coverUnchecked ?? 'held', (e) => e.code);
+    return [r, Date.now() - from];
+  };
+  const layer = { covered: [{ text: 'x', top: { tag: 'div' } }], checked: 1 };
+  const shown = { covered: [], checked: 1 };
+  const but = (...lost) => (n) => Number(!lost.includes(n)); // one copy on every poll but these
+  let slow = 0;
+  const t0 = Date.now();
+  await Promise.all([
+    ['each second poll lost', { count: (n) => n % 2 }, 'held'],
+    ['two in a row', { count: but(3, 4) }, 'TEXT_LEFT'],
+    // The document is read before each count, and again after a 0.
+    ['two 0s counted across a swap, then one', { count: but(3, 4, 5), doc: (n) => Math.min(n, 6) }, 'held'],
+    ['one 0 counted across a swap, then two', { count: but(3, 4, 5), doc: (n) => Math.min(n, 4) }, 'TEXT_LEFT'],
+    ['no document answered', { count: but(3, 4), doc: () => null }, 'held'],
+    ['covered once, then a read that was lost', { read: (n) => (n === 3 ? layer : n === 4 ? null : shown) }, 'held'],
+    ['a 0 counted across a swap, then covered twice', { count: but(3), doc: (n) => n, read: (n) => ([4, 5].includes(n) ? layer : shown) }, 'TEXT_LEFT'],
+    ['lost, then in the page with its cover unread, then lost', { count: but(3, 5), read: (n) => (n === 4 ? null : shown) }, 'held'],
+    ['no cover read until the time limit, then each one', { read: () => (Date.now() - t0 < 700 ? null : shown) }, 'held', 3_000],
+    ['covered twice', { read: (n) => ([3, 4].includes(n) ? layer : shown) }, 'TEXT_LEFT'],
+    // A cover that no read reaches is said, as on a wait without stays, and looked for until 6 s.
+    ['no cover read at all', { read: () => null }, true, 5_900],
+    ['no cover read after the first', { read: (n) => (n > 1 ? null : shown) }, true, 5_900],
+    ['a page that stops answering', { count: (n) => (n < 3 ? 1 : new Promise(() => {})) }, 'TIMEOUT', 5_900],
+    ['once without it, then no answer', { count: (n) => (n < 3 ? 1 : n === 3 ? 0 : new Promise(() => {})) }, 'TIMEOUT', 5_900],
+    ['no cover read, then no answer', { count: (n) => (n < 3 ? 1 : new Promise(() => {})), read: (n) => (n > 1 ? null : shown) }, 'TIMEOUT', 5_900],
+    ['no cover read, no answer at the time limit, then none', { count: (n) => (n === 1 ? 1 : n === 2 ? new Promise(() => {}) : 0), read: () => null }, 'TEXT_LEFT'],
+    ['a read that began before the 3 s were over, then none', { count: async () => { if (slow) return 0; if (Date.now() - t0 < 2_500) return 1; slow += 1; await new Promise((r) => { setTimeout(r, 1_000); }); return 1; } }, 'TEXT_LEFT', 3_000],
+  ].map(async ([name, page, want, least = 0]) => {
+    const [r, ms] = await wait(page);
+    assert.equal(r, want, name);
+    assert.ok(ms >= least && ms < 8_000, `${name}: took ${ms} ms`);
+  }));
+  assert.equal(slow, 1, 'control: the slow read ran');
+});
+
+// No org, no browser: the text shows from the first count to lastMs after it; a count answers takes(ms) later.
+test('waitFor stays asks once more when the 3 s are over, and that look decides, no org', { timeout: 30_000 }, async () => {
+  const wait = async (lastMs, takes) => {
+    let from;
+    const count = async () => { from ??= Date.now(); const ms = Date.now() - from; await new Promise((r) => { setTimeout(r, takes(ms)); }); return Number(ms < lastMs); };
+    const scope = { page: () => ({ context: () => ({}), url: () => 'http://org.test/', evaluate: async () => 1 }), ariaSnapshot: async () => '', ...copiesOf({ count, nth: () => ({ evaluate: async () => ({ covered: [], checked: 1 }) }) }) };
+    return act.waitFor(scope, { text: 'x', stays: true }).then(() => 'held', (e) => e);
+  };
+  // Seen at 150 ms, so the 3 s are over at 3,150 ms; a look each 250 ms alone would miss that moment.
+  const [late, slow] = await Promise.all([wait(3_210, () => 150), wait(3_300, (ms) => (ms > 2_700 && ms < 3_300 ? 1_000 : 0))]);
+  assert.equal(late, 'held', `it left after the 3 s: ${late.message}`);
+  assert.deepEqual([slow.code, slow.evidence?.afterMs, Date.parse(slow.evidence?.left) - Date.parse(slow.evidence?.seen)], ['TEXT_LEFT', 3_000, 3_000], 'a look that began too early tells nothing of the end');
+});
+
+test('waitFor stays fails for a text that shows on, but on another page, no org', { timeout: 60_000 }, async (t) => {
+  const page = await localPage(t);
+  await page.route('http://org.test/**', (r) => r.fulfill({ contentType: 'text/html', body: '<main><p>On the board</p></main>' }));
+  const at = (id, tail = 'view') => `http://org.test/lightning/r/Account/${id}/${tail}`;
+  const [one, two] = ['001000000000001AAA', '001000000000002AAA'];
+  const stays = async (start, js, on = page) => {
+    await on.goto(start);
+    await on.evaluate((x) => { setTimeout(() => eval(x), 700); }, js);
+    return act.waitFor(on, { text: 'On the board', stays: true }).then(() => 'held', (e) => e);
+  };
+  for (const [start, js, to] of [[at(one), `history.pushState(null, '', '${at(two)}')`, at(two)], [at(one), `location.href = '${at(two)}'`, at(two)], ['http://org.test/lightning/n/One', "history.pushState(null, '', '/lightning/n/Two')", 'http://org.test/lightning/n/Two']]) {
+    const e = await stays(start, js);
+    assert.deepEqual([e.code, e.evidence?.movedTo], ['TEXT_LEFT', to], js);
+    assert.ok(e.message.includes(`showed, but the page moved to ${to} after `) && e.evidence.afterMs >= 300 && e.evidence.afterMs < 2_000, e.message);
+  }
+  assert.equal(await stays(at(one), 'location.reload()'), 'held', 'the same page again');
+  assert.equal(await stays(at(one, 'edit'), `history.pushState(null, '', '${at(one)}')`), 'held', 'its edit dialog closed');
+  // Each on a page of its own, all at once: an address that Lightning writes anew, or a dialog that closes, is the same page.
+  await page.context().route('http://org.test/**', (r) => r.fulfill({ contentType: 'text/html', body: '<main><p>On the board</p></main>' }));
+  const over = (path, back) => `${path}?count=1&backgroundContext=${encodeURIComponent(back)}`;
+  const [list, record] = ['/lightning/o/Account/list', `/lightning/r/Account/${one}/view`];
+  const moved = await Promise.all([
+    ['/lightning/o/Account/home', `${list}?filterName=__Recent`, 'held'],
+    [list, `${list}?filterName=__Recent`, 'held'],
+    [`${list}?filterName=AllAccounts`, `${list}?filterName=00B000000000001AAA`, 'held'],
+    ['/lightning/n/standard-Account', '/lightning/o/Account/home', 'held'],
+    ['/lightning/o/Account/new', list, 'held'],
+    [over('/lightning/o/Contact/new', record), record, 'held'],
+    [over('/lightning/o/Contact/new', `${list}?filterName=__Recent`), list, 'held'],
+    [over(`/lightning/r/Account/${one}/edit`, list), list, 'held'],
+    [`/lightning/r/Account/${one}/clone?count=1`, record, 'held'],
+    [over('/lightning/o/Contact/new', '/lightning/n/One?c__tab=1'), '/lightning/n/One', 'held'],
+    [over('/lightning/o/Contact/new', record), `/lightning/r/Account/${two}/view`],
+    [list, '/lightning/o/Contact/list'],
+    [`${list}?filterName=All`, `${list}?filterName=Mine`],
+    [record, `/lightning/r/Account/${one}/related/Contacts/view`],
+    [list, record],
+    ['/lightning/cmp/c__One', '/lightning/cmp/c__Two'],
+    ['/lightning/setup/SetupOneHome/home', '/lightning/setup/ManageUsers/home'],
+  ].map(async ([from, to, held]) => {
+    const on = await page.context().newPage();
+    const r = await stays(`http://org.test${from}`, `history.pushState(null, '', '${to}')`, on);
+    return [from, to, r.code ?? r, held ?? 'TEXT_LEFT'];
+  }));
+  assert.deepEqual(moved.filter(([, , got, want]) => got !== want), []);
 });
 
 // No org: gone keeps its pass for text that never showed, and says so with neverSeen; text that left has none.
@@ -3291,7 +3991,7 @@ test('waitFor gone marks neverSeen when the text was at no time on the page, no 
   await page.evaluate(() => setTimeout(() => { document.getElementById('acc').style.height = '0'; }, 300));
   const shut = await act.waitFor(page.locator('body'), { text: 'Details', gone: true, timeout: 2_000 });
   assert.equal(shut.neverSeen, undefined, 'it showed, then the box collapsed');
-  assert.equal((await act.waitFor(page.locator('body'), { text: 'Details', gone: true, timeout: 1_000 })).neverSeen, true);
+  assert.equal((await act.waitFor(page.locator('body'), { text: 'Details', gone: true, timeout: 1_000 })).cutShort, true);
   await page.setContent(`<main><div style="height:0;overflow:hidden">${'<p>Row</p>'.repeat(10)}</div><p>Row</p></main>`);
   assert.equal((await act.waitFor(page.locator('body'), { text: 'Row', gone: true, timeout: 1_000 }).then(() => null, (x) => x))?.code, 'TIMEOUT', 'an 11th copy shows');
   // Eleven copies all collapsed, one removed later: the 11th was never read, so it is no sighting either.
@@ -3317,6 +4017,152 @@ async function toastPage(...raised) {
   raised.forEach((x) => context.raise(x));
   return { context: () => context, ariaSnapshot: async () => 'page' };
 }
+// No org: a mistyped text is one that the session read nowhere, so a gone of it says neverSeen, and a gone of any text that it read does not.
+test('waitFor gone says neverSeen only for a text that the session has not read, no org', { timeout: 60_000 }, async (t) => {
+  const page = await localPage(t);
+  const mark = async (text, { on = page, ...more } = {}) => { const r = await act.waitFor(on, { text, gone: true, timeout: 0, ...more }); return r.neverSeen ?? r.neverSeenSince; };
+  await page.setContent(`<main><p>Not Approved</p><p>Draft</p><iframe srcdoc="<p>Framed words</p>"></iframe><input aria-label="Pass" type="password" value="hunter2">
+    <button onclick="for (const e of document.querySelectorAll('p, iframe')) e.remove(); document.querySelector('input').type = 'text'">Save</button><button>Next</button></main>`);
+  await page.frameLocator('iframe').getByText('Framed words').waitFor();
+  assert.equal(await mark('Drfat'), true, 'control: nothing read yet');
+  await act.click(page, { name: 'Save' });
+  await act.click(page, { name: 'Next' });
+  await page.setContent('<main>Another page</main>');
+  act.forgetTexts(page);
+  for (const text of ['Draft', 'Framed words', 'Approved']) assert.equal(await mark(text), undefined, `${text}: before an earlier action, on a page that is gone`);
+  for (const text of ['Drfat', 'hunter2']) assert.equal(await mark(text), true, text);
+  assert.deepEqual([await mark('Not Approved', { exact: true }), await mark('Approved', { exact: true })], [undefined, true], 'exact is the whole line');
+  const inAny = async (text) => (await act.waitFor(page, { any: [{ text: 'Nowhere' }, { text, gone: true }], timeout: 0 })).neverSeen;
+  assert.deepEqual([await inAny('Draft'), await inAny('Drfat')], [undefined, true]);
+  await t.test('a page that a look left to open a record is read first', async () => {
+    await page.route('http://org.test/**', (r) => r.fulfill({ contentType: 'text/html', body: `<main>Record ${r.request().url().slice(-1)}</main>` }));
+    await page.goto('http://org.test/a');
+    await windows.visit({ page }, 'http://org.test/b');
+    assert.deepEqual([await mark('Record a'), await mark('Recrod a')], [undefined, true]);
+  });
+  await t.test('each open window is read before the others close, not only the one in front', async () => {
+    const over = await page.context().newPage();
+    await page.setContent('<main>Draft 42</main>');
+    await over.setContent('<main>Popup 42</main>');
+    const s = { page: over, windows: [page, over], context: page.context(), arriving: [], left: [] };
+    await windows.home(s);
+    assert.deepEqual([s.page === page, over.isClosed()], [true, true], 'control');
+    await page.setContent('<main>Next</main>');
+    assert.deepEqual([await mark('Draft 42'), await mark('Popup 42'), await mark('Darft 42')], [undefined, undefined, true]);
+  });
+  await t.test('a page that does not answer holds that read for 500 ms at most', async () => {
+    const busy = await page.context().newPage();
+    const held = busy.evaluate(() => { for (const t0 = Date.now(); Date.now() - t0 < 2_000;); });
+    const from = Date.now();
+    await windows.home({ page: busy });
+    const ms = Date.now() - from;
+    assert.ok(ms >= 400 && ms < 1_200, `${ms} ms`);
+    await held;
+  });
+  await t.test('it waits for a page text that is still being read, in any window', async () => {
+    const busy = await page.context().newPage();
+    await busy.setContent('<main>Slow words</main>');
+    const held = busy.evaluate(() => { for (const t0 = Date.now(); Date.now() - t0 < 1_500;); });
+    await act.armToasts(busy);
+    await act.armToasts(page);
+    assert.equal(await mark('Slow words'), undefined);
+    await held;
+  });
+  await t.test('another session has read nothing', async () => {
+    const on = await localPage(t, page.context().browser());
+    assert.equal(await mark('Draft', { on }), true);
+  });
+});
+
+// No org: a wait on a part of the page does not read the rest, so the page is read once more before it says neverSeen.
+test('a gone of a text that the page shows outside the part it reads is not neverSeen, no org', { timeout: 60_000 }, async (t) => {
+  const browser = (await localPage(t)).context().browser();
+  const wait = (page, opts) => act.waitFor(page.locator('c-card'), { timeout: 0, ...opts });
+  const open = async (html) => { // a session of its own, which has read nothing
+    const page = await localPage(t, browser);
+    await page.setContent(html);
+    if (html.includes('iframe')) await page.frameLocator('iframe').getByText('Framed words').waitFor();
+    return page;
+  };
+  const mark = async (html, text, more) => (await wait(await open(html), { text, gone: true, ...more })).neverSeen;
+  const html = '<c-card>Card</c-card><p>Side words</p><p style="display:none">Hidden words</p><iframe srcdoc="<p>Framed words</p>"></iframe>';
+  for (const [text, never, more] of [['Side wrods', true], ['Hidden words', true], ['Side words'], ['Framed words'], ['Side words', undefined, { exact: true }], ['Side', true, { exact: true }]]) {
+    assert.equal(await mark(html, text, more), never, `${text} ${JSON.stringify(more)}`);
+  }
+  const { matched } = await wait(await open(html), { any: [{ text: 'Nowhere' }, { text: 'Side words', gone: true }] });
+  assert.deepEqual([matched.index, matched.neverSeen], [1, undefined]);
+  // A copy that the wait found in its part and judged cut off is in the page's text too, and shows nowhere.
+  const shut = '<c-card>Card<div style="height:0;overflow:hidden"><p>Details</p><p>Details Details</p></div></c-card>';
+  for (const more of [{}, { exact: true }]) {
+    assert.equal(await mark(`${shut}<p>Other</p>`, 'Details', more), true, `only cut off ${JSON.stringify(more)}`);
+    assert.equal(await mark(`${shut}<p>Details</p>`, 'Details', more), undefined, `cut off in the part, shown outside it ${JSON.stringify(more)}`);
+  }
+  const page = await open(html);
+  const gone = async (text) => (await wait(page, { text, gone: true })).neverSeen;
+  assert.equal(await gone('Side words'), undefined);
+  await page.setContent('<c-card>Card</c-card>');
+  assert.deepEqual([await gone('Side words'), await gone('Side wrods')], [undefined, true], 'what that read found is read, also when it has left');
+});
+
+// No org, no browser: the one frame of the page answers each read of its text with said().
+test('the page is read once more only for a neverSeen, and one that does not answer keeps it, no org', { timeout: 30_000 }, async () => {
+  const wait = async (said, text) => {
+    const context = (await toastPage({ title: 'Saved' })).context();
+    let reads = 0;
+    const frame = { evaluate: () => { reads += 1; return said(); } };
+    const r = await act.waitFor({ page: () => ({ context: () => context, frames: () => [frame], evaluate: async () => 1 }), ariaSnapshot: async () => '', ...copiesOf({ count: async () => 0 }) }, { text, gone: true, timeout: 0 });
+    return [r.neverSeen, reads];
+  };
+  assert.deepEqual(await wait(async () => ({ body: 'Side words' }), 'Saved'), [undefined, 0], 'a toast said it: no read');
+  assert.deepEqual(await wait(async () => ({ body: 'Side words' }), 'Side words'), [undefined, 1]);
+  assert.deepEqual(await wait(() => new Promise(() => {}), 'Side words'), [true, 1], 'no answer');
+});
+
+// No org, no browser: r is what the cover read of the one copy answers, null when it was lost; none is a text that is not on the page.
+test('a text that a wait saw, or a toast said, is not neverSeen later, no org', { timeout: 30_000 }, async () => {
+  const wait = (context, r, opts) => act.waitFor({ page: () => ({ context: () => context, evaluate: async () => 1 }), ariaSnapshot: async () => '',
+    ...copiesOf({ count: async () => Number(r !== undefined), nth: () => ({ evaluate: async () => r }) }) }, { timeout: 0, ...opts }).then((x) => x, (e) => e);
+  const [text, said] = ['Loading', 'Loading 3 rows'];
+  const top = { tag: 'div' };
+  for (const [name, r, opts, words, code] of [
+    ['a gone that ran out', { covered: [], checked: 1, said }, { gone: true }, [text, '3 rows'], 'TIMEOUT'],
+    ['a wait that passed', { covered: [], checked: 1, said }, {}, [text, '3 rows']],
+    ['a covered text', { covered: [{ text, top }], checked: 1, said }, {}, [text, '3 rows'], 'TEXT_COVERED'],
+    ['a read that names no text', { covered: [], checked: 1 }, {}, [text]],
+    ['a cover that no read reached', null, {}, [text]],
+  ]) {
+    const { context } = await toastPage().then((p) => ({ context: p.context() }));
+    assert.equal((await wait(context, undefined, { text, gone: true })).neverSeen, true, `${name}: control, before it`);
+    assert.equal((await wait(context, r, { text, ...opts })).code, code, name);
+    for (const x of words) assert.equal((await wait(context, undefined, { text: x, gone: true })).neverSeen, undefined, `${name}: ${x}`);
+    assert.equal((await wait(context, undefined, { text: 'Loadign', gone: true })).neverSeen, true, `${name}: a mistyped one`);
+  }
+  const cut = (await toastPage()).context();
+  await wait(cut, { covered: [], checked: 0, clipped: true }, { text });
+  assert.equal((await wait(cut, undefined, { text, gone: true })).neverSeen, true, 'a text cut off was not seen');
+  const toasts = (await toastPage({ type: 'success', title: 'Saved', message: 'Case 12 is open' })).context();
+  for (const [x, never] of [['Saved', undefined], ['Case 12', undefined], ['Case 13', true]]) assert.equal((await wait(toasts, undefined, { text: x, gone: true })).neverSeen, never, x);
+});
+
+// No org, no browser: 2,000,000 characters are kept, here in toasts of 700,000.
+test('once text was dropped, a gone says since when the session has not read its text, no org', { timeout: 30_000 }, async () => {
+  const context = (await toastPage()).context();
+  const say = async (word) => { const at = [Date.now()]; context.raise({ title: `${word} ${'-'.repeat(700_000)}` }); at.push(Date.now()); await new Promise((r) => { setTimeout(r, 20); }); return at; };
+  const mark = async (text) => { const { neverSeen, neverSeenSince: since } = await act.waitFor({ page: () => ({ context: () => context, evaluate: async () => 1 }), ariaSnapshot: async () => '', ...copiesOf({ count: async () => 0 }) }, { text, gone: true, timeout: 0 }); return neverSeen ?? (since && Date.parse(since)); };
+  await say('Alpha');
+  const beta = await say('Beta');
+  for (let i = 0; i < 3; i += 1) await say('Alpha'); // read again: kept once, and now later than Beta
+  assert.deepEqual([await mark('Alpha'), await mark('Beta'), await mark('Typo')], [undefined, undefined, true], 'control: nothing dropped yet');
+  const alpha = await say('Alpha');
+  const near = (got, [from, to]) => assert.ok(got >= from && got <= to, `${got}, not ${from} to ${to}`);
+  await say('Gamma');
+  assert.deepEqual([await mark('Alpha'), await mark('Gamma')], [undefined, undefined]);
+  for (const text of ['Beta', 'Typo']) near(await mark(text), beta);
+  await say('Delta');
+  assert.deepEqual([await mark('Gamma'), await mark('Delta')], [undefined, undefined]);
+  for (const text of ['Alpha', 'Beta']) near(await mark(text), alpha);
+});
+
 test('a toast condition with a type holds only on a toast of that type, no org', async () => {
   const page = await toastPage({ type: 'error', title: 'Error', message: 'Account could not be saved' });
   const wait = (c) => act.waitFor(page, { any: [c], timeout: 0 }).then((r) => r.matched, (e) => `${e.code}: ${e.message}`);

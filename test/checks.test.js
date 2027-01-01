@@ -59,15 +59,31 @@ test('sf_wait records matched, or null on a timeout; a gone wait carries its tex
   assert.equal(checks.map('sf_wait', { any }, {}).actual, null);
 });
 
+test('a wait with stays is a check of its own, and a text that left fails it with how long it showed', () => {
+  const args = { text: 'On the board', stays: true };
+  const left = checks.map('sf_wait', args, undefined, fail('TEXT_LEFT', { afterMs: 900, seen: 'a', left: 'b' }));
+  assert.deepEqual(left, { tool: 'sf_wait', oracle: 'rendered', expected: args, actual: { afterMs: 900 }, pass: false });
+  const top = { tag: 'div' };
+  assert.deepEqual(checks.map('sf_wait', args, undefined, fail('TEXT_LEFT', { afterMs: 900, coveredBy: top })).actual, { afterMs: 900, coveredBy: top });
+  assert.deepEqual(checks.map('sf_wait', args, undefined, fail('TEXT_LEFT', { afterMs: 900, movedTo: 'http://x/b' })).actual, { afterMs: 900, movedTo: 'http://x/b' });
+  const verdict = (then) => checks.decide([left, checks.map('sf_wait', then, { found: 'On the board' })], 'positive', 'PASS');
+  assert.equal(verdict({ text: 'On the board' }), 'FAIL', 'a text that shows once does not prove that it stays');
+  assert.equal(verdict(args), 'PASS', 'control: the same wait again');
+});
+
 // A pass that no poll saw, or whose cover went unread, says so on its record; the verdict does not read it yet.
-test('a wait\'s check keeps neverSeen and coverUnchecked, also inside any, and they change no verdict', () => {
+test('a wait\'s check keeps neverSeen, neverSeenSince, coverUnchecked and inBox, also inside any, and they change no verdict', () => {
   const gone = { text: 'Busy', gone: true };
   const any = [{ toast: 'Saved' }, gone, { text: 'Done' }];
   for (const [flag, args, out] of [
     ['neverSeen', gone, {}],
     ['neverSeen', { any }, { matched: { index: 1, ...gone } }],
+    ['neverSeenSince', gone, {}],
+    ['neverSeenSince', { any }, { matched: { index: 1, ...gone } }],
     ['coverUnchecked', { text: 'Done' }, { found: 'Done' }],
     ['coverUnchecked', { any }, { matched: { index: 2, text: 'Done' }, found: 'Done' }],
+    ['inBox', { text: 'Done' }, { found: 'Done' }],
+    ['inBox', { any }, { matched: { index: 2, text: 'Done' }, found: 'Done' }],
   ]) {
     const plain = checks.map('sf_wait', args, out);
     const told = checks.map('sf_wait', args, { ...out, [flag]: true });
@@ -78,6 +94,55 @@ test('a wait\'s check keeps neverSeen and coverUnchecked, also inside any, and t
     assert.deepEqual(checks.latest([failed, told]), [told], 'the same check, so its pass still replaces a fail');
     assert.equal(checks.decide([failed, told], 'positive', 'PASS'), 'PASS');
   }
+});
+
+test('a gone wait whose look the time limit cut short is weak, also inside any', () => {
+  const gone = { text: 'Busy', gone: true };
+  for (const [args, out] of [[gone, {}], [{ any: [gone] }, { matched: { index: 0, ...gone } }]]) {
+    assert.equal(checks.weak('PASS', [checks.map('sf_wait', args, { ...out, neverSeen: true })]), false, 'control: a whole look');
+    const cut = checks.map('sf_wait', args, { ...out, neverSeen: true, cutShort: true });
+    assert.deepEqual([cut.pass, cut.weak, cut.reason], [true, true, 'timeoutMs ended the 3 s look for a text that was not there']);
+    assert.equal(checks.weak('PASS', [cut]), true);
+  }
+});
+
+test('a wait that only a box met is weak when what it holds is possibly not saved, also inside any', () => {
+  for (const [args, out] of [[{ text: 'Acme' }, { found: 'Acme' }], [{ any: [{ text: 'Acme' }] }, { matched: { index: 0, text: 'Acme' }, found: 'Acme' }]]) {
+    assert.equal(checks.weak('PASS', [checks.map('sf_wait', args, { ...out, inBox: true })]), false, 'control: a box that the page filled and locked');
+    const held = checks.map('sf_wait', args, { ...out, inBox: true, maybeUnsaved: true });
+    assert.deepEqual([held.pass, held.inBox, held.maybeUnsaved, held.weak, held.reason], [true, true, true, true, 'only a box shows the text, and what it holds is possibly not saved: read it with sf_api or sf_assert_field']);
+    assert.equal(checks.weak('PASS', [held]), true);
+  }
+});
+
+test('a weak pass does not take away an earlier fail of the same check; a later pass that is not weak does', () => {
+  const failed = Object.assign(new Error('x'), { code: 'TIMEOUT', evidence: {} });
+  const gone = { text: 'Busy', gone: true };
+  const toast = { any: [{ toast: 'saved' }] };
+  const px = { tool: 'sf_measure', oracle: 'layout', target: { selector: '.a', path: 'elements.0.width' }, expected: 48 };
+  for (const [name, fail, weak, strong] of [
+    ['a gone wait cut short', checks.map('sf_wait', gone, undefined, failed), checks.map('sf_wait', gone, { cutShort: true }), checks.map('sf_wait', gone, {})],
+    ['met by a box alone', checks.map('sf_wait', { text: 'Acme' }, undefined, failed), checks.map('sf_wait', { text: 'Acme' }, { found: 'Acme', inBox: true, maybeUnsaved: true }), checks.map('sf_wait', { text: 'Acme' }, { found: 'Acme' })],
+    ['met by an untyped error toast', checks.map('sf_wait', toast, undefined, failed), checks.map('sf_wait', toast, { matched: { index: 0, toast: 'saved', type: 'error' } }), checks.map('sf_wait', toast, { matched: { index: 0, toast: 'saved', type: 'success' } })],
+    ['an expect copied from a reading', { ...px, actual: 40, pass: false }, { ...px, actual: 48, pass: true, weak: true }, { ...px, actual: 48, pass: true }],
+  ]) {
+    assert.deepEqual([fail.pass, weak.pass, weak.weak, strong.pass, !!strong.weak], [false, true, true, true, false], `${name}: the records are what they say`);
+    const verdict = (...list) => checks.decide(list, 'positive', 'PASS');
+    assert.equal(verdict(fail, weak), 'FAIL', name);
+    assert.deepEqual(checks.latest([fail, weak]), [fail], `${name}: explain reads the fail`);
+    assert.equal(verdict(fail, weak, strong), 'PASS', `${name}: a pass that proves it stands`);
+    assert.equal(verdict(fail, strong, weak), 'PASS', `${name}: a weak pass after it changes nothing`);
+    assert.equal(verdict(weak), 'PASS', `${name}: a weak pass alone fails nothing`);
+    assert.equal(verdict(weak, fail), 'FAIL', `${name}: the fail came last`);
+  }
+});
+
+test('a weak pass on one copy of a component does not take away the fail of the wait that named none', () => {
+  const failed = Object.assign(new Error('x'), { code: 'TIMEOUT', evidence: {} });
+  const wait = (aim, out, err) => checks.map('sf_wait', { text: 'Busy', gone: true, lwcApiName: 'card', ...aim }, out, err);
+  const verdict = (out) => checks.decide([wait({}, undefined, failed), wait({ lwcNth: 2 }, out)], 'positive', 'PASS');
+  assert.equal(verdict({ cutShort: true }), 'FAIL');
+  assert.equal(verdict({}), 'PASS', 'control: a whole look on that copy');
 });
 
 test('a wait met only by an error toast, through a condition with no type, is weak', () => {

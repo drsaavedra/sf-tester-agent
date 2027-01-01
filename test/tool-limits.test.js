@@ -139,6 +139,8 @@ test('a tool refuses an argument that it does not have, and names it', { timeout
   const ask = async (args) => (await client.callTool({ name: 'sf_wait', arguments: args })).content[0].text;
   assert.match(await ask({ text: 'x', role: 'heading' }), /Unrecognized key: "role"/);
   assert.match(await ask({ text: 'x' }), /^\{"code":"NO_SESSION"/, 'control: the same call without it reaches the tool');
+  assert.match(await ask({ any: [{ text: 'x', stays: true }] }), /Unrecognized key: "stays"/, 'inside a condition of any too');
+  assert.match(await ask({ any: [{ text: 'x', exact: true }] }), /^\{"code":"NO_SESSION"/, 'control: one that a condition has');
   const { tools: listed } = await client.listTools();
   assert.deepEqual(listed.filter((x) => x.inputSchema.additionalProperties !== false).map((x) => x.name), []);
 });
@@ -255,7 +257,7 @@ test('the route tools\' descriptions carry the validity and persona rules', { ti
   assert.match(said('sf_run_route'), /Every step is checked before any runs\..*An sf_verify_checks step leaves out org and since, takes an absolute checksFile or project/s);
   assert.match(said('sf_combinations'), /An sf_verify_checks step's checksFile or project, stored relative to the catalogue's folder, comes absolute/);
   assert.match(said('sf_scenario'), /weak: true on a PASS means that no check proves it/);
-  assert.match(said('sf_scenario'), /literals lists one that could not be swapped, and unread says that a Name could not be read\. Either keeps the route a candidate, as do a persona, a remap and an SF_TESTER_PROMOTE that is not auto\. So does a doubt that note names: an edit saved to a record that no sf_create_record of the route made, or an sf_wait met by an error toast, or given several conditions and met by no success toast, or an sf_save that was blocked, in conflict or unchanged/);
+  assert.match(said('sf_scenario'), /literals lists one that could not be swapped, and unread says that a Name could not be read\. Either keeps the route a candidate, as do a persona, a remap and an SF_TESTER_PROMOTE that is not auto\. So does a doubt that note names: an edit saved to a record that no sf_create_record of the route made, or an sf_wait met by an error toast, or given several conditions and met by no success toast, or an sf_wait with stays that passed only after a TEXT_LEFT, or an sf_save that was blocked, in conflict or unchanged/);
   assert.match(said('sf_verify_checks'), /or no cases for a flow in the project that verify hands off \(screen, scheduled, platform event, update or delete only, or with a scheduled or asynchronous path or a Wait\)/);
   assert.match(said('sf_save_route'), /An sf_verify_checks step leaves out org/);
   assert.match(said('sf_run_route'), /fails the route on any verdict but green/);
@@ -276,8 +278,11 @@ test('sf_wait and sf_save say which passes prove less than they seem to', { time
   assert.match(said('sf_wait'), /Active is not found in Inactive, but Approved is found in Not Approved: read found, the text of the element that matched, or send exact\./);
   assert.match(fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' '), /is proved with `sf_wait` on that text, with `exact` for a status or a picklist value\./);
   assert.match(said('sf_wait'), /coverUnchecked: true on a pass means that not every copy's cover was read in time/);
-  assert.match(said('sf_wait'), /neverSeen: true on a gone pass means that no poll saw it showing/);
-  assert.match(said('sf_scenario'), /compared since start, each with its user and viewport, with the neverSeen or coverUnchecked of an sf_wait\./);
+  assert.match(said('sf_wait'), /For one that was not there it looks until 3 s after it began, as a late card or message can still come; cutShort: true means that timeoutMs ended that look, so the check is weak/);
+  assert.match(said('sf_wait'), /neverSeen: true on a gone pass means that this session never read it: .* and no part of this page shows it now\. .* neverSeenSince, in its place in a long session, means not since that time/);
+  assert.match(said('sf_scenario'), /compared since start, each with its user and viewport, with the neverSeen, neverSeenSince, coverUnchecked, inBox or maybeUnsaved of an sf_wait\. .* or only by a box whose value is possibly not saved, or because timeoutMs cut the look of a gone sf_wait short/);
+  assert.match(said('sf_wait'), /What an input or a textarea holds is text too, never a password, nor a box that this session typed in while it can still be edited: the TIMEOUT then says so, and only a gone counts what the page wrote in it since\. inBox: true means that only a box showed it\. With maybeUnsaved: true, .* and nothing better showed in 3 s, or in timeoutMs when that is shorter: it proves no save and the check is weak, so read the saved value with sf_api or sf_assert_field\./);
+  assert.match(said('sf_wait'), /no page had it just before an action, a page open or a login, and no part of this page shows it now\./);
   assert.match(said('sf_save'), /With no values in the result, nothing was compared with the record: read the field back/);
 });
 

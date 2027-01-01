@@ -5,7 +5,7 @@ const { SfUiError, fetchCoded } = require('./errors');
 const api = require('./api');
 const wait = require('./wait');
 const windows = require('./window');
-const { recordToasts, forgetTexts, newContext } = require('./act');
+const { recordToasts, newContext } = require('./act');
 const { setTimeout: sleep } = require('node:timers/promises');
 
 // The core throws at load on a Node it does not support (below 22.10: webidl.util.markAsUncloneable), so say which
@@ -226,8 +226,7 @@ async function loginAs(s, userId, { deadline = Date.now() + 60_000 } = {}) {
   // A Login As over an active one hangs on servlet.su, and "Log out as" ends the token's session too (L30): an empty
   // cookie jar plus frontdoor makes the page the token owner again, as sf_start does (20 of 20 on an org; no clear: 11 of 12).
   const reset = s.loggedInAs && !owner(s.loggedInAs);
-  await windows.home(s);
-  forgetTexts(s.page);
+  await windows.afresh(s);
   s.loggedInAs = 'unknown'; // a login that fails can leave the page on anyone
   delete s.keyPrefixes; // the objects the last user could see (discover.objectOf), not this one's
   if (reset) {

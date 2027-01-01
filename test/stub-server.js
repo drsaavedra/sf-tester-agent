@@ -14,7 +14,7 @@ if (process.env.STUB_START_MS) lib.session.START_MS = Number(process.env.STUB_ST
 lib.session.aliasUsername = async (alias) => { if (['unresolvable', 'unresolvable-too'].includes(alias)) throw new Error('stub: alias file unreadable'); return ['stub-alias', 'closed-stub', 'shut-stub'].includes(alias) ? 'stub' : alias; };
 lib.session.fromAlias = async (alias) => ({ alias, ...(alias === 'bare' && { accessToken: TOKEN }) }); // bare: a start that fails with the bare token
 let n = 0;
-// alias toasts: a page with a toast list; sf_press arms as the real press does, and key Toast raises a "Saved" toast, key Late one 700 ms later (STUB_LATE: its keys). Its one text is Done (STUB_TEXT: another).
+// alias toasts: a page with a toast list; sf_press arms as the real press does, and key Toast raises a "Saved" toast, key Late one 700 ms later (STUB_LATE: its keys). Its one text is Done (STUB_TEXT: another; STUB_LEAVES: gone so many ms after the first look).
 let raiseToast = () => {};
 const realPress = lib.act.press;
 lib.act.press = async (page, opts) => {
@@ -31,10 +31,12 @@ lib.session.start = async ({ alias }, opts = {}) => {
   if (alias === 'toasts') {
     const context = { exposeFunction: async (n, fn) => { raiseToast = fn; }, addInitScript: async () => {} };
     await lib.act.recordToasts(context);
-    return { alias, browser: {}, tokenUserId: '005stubt', apiVersion: '60.0', accessToken: TOKEN, page: { toasts: true, on: () => {}, isClosed: () => false, url: () => frontdoor, context: () => context, ariaSnapshot: async () => 'page', evaluate: async () => ({ covered: [] }),
+    const doc = { covered: [] }; // one document, whenever it is asked
+    let looked;
+    return { alias, browser: {}, tokenUserId: '005stubt', apiVersion: '60.0', accessToken: TOKEN, page: { toasts: true, on: () => {}, isClosed: () => false, url: () => frontdoor, context: () => context, ariaSnapshot: async () => 'page', evaluate: async () => doc,
       // What sf_wait asks: one read that marks the copies of its text, then their count and the cover of each.
       locator: () => { let n; const shown = { or: () => shown, locator: () => shown, count: async () => n, nth: () => ({ evaluate: async () => ({ checked: 1, covered: [] }) }) };
-        return { count: async () => 1, locator: () => shown, evaluate: async (_, [find, whole]) => { n = Number((process.env.STUB_TEXT || 'Done').search(whole || find) >= 0); } }; } } };
+        return { count: async () => 1, locator: () => shown, evaluate: async (_, [find, whole]) => { looked ??= Date.now(); const ms = Date.now() - looked; n = Number(!(ms >= Number(process.env.STUB_LEAVES || Infinity) && ms < Number(process.env.STUB_BACK || Infinity)) && (process.env.STUB_TEXT || 'Done').search(whole || find) >= 0); return { copies: n, held: 0 }; } }; } } };
   }
   if (alias === 'launch') throw new lib.SfUiError('STUB_LAUNCH', 'stub', { headless: opts.headless }); // the launch options sf_start passed
   // persona: a persona's own alias, whose user lacks View All Data, as session.start reads it.
@@ -91,6 +93,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const none = async () => ({ covered: [] }); // a covered pass that ran and found nothing
 lib.lwc.locate = async (s, recordId, lwcApiName, { nth } = {}) => {
   if (lwcApiName === 'copy') return { host: { locator() { return this; }, ariaSnapshot: async () => 'copy', evaluate: none }, foundBy: { via: 'copy', nth } }; // which copy the tool passed on
+  if (lwcApiName === 'card') return { host: { ...s.page.locator(), page: () => s.page, ariaSnapshot: async () => 'card' }, foundBy: { via: 'card', nth } }; // a part of the page whose text comes and goes
   if (lwcApiName === 'long') return { host: { locator() { return this; }, ariaSnapshot: async () => 'x'.repeat(7000), evaluate: none }, foundBy: { via: 'long' } };
   if (lwcApiName === 'deep') return { host: { locator() { return this; }, ariaSnapshot: async () => '- region "A":\n  - group:\n    - text: x', evaluate: none }, foundBy: { via: 'deep' } };
   if (lwcApiName === 'late') { await sleep(1500); return { host: { locator() { return this; }, ariaSnapshot: async () => 'late', evaluate: none }, foundBy: { via: 'late' } }; }
@@ -211,7 +214,7 @@ lib.nav.openTab = (s, tab, opts) => {
     goto: async (u) => { at = u; s.page.url = () => u; s.page.emit?.('framenavigated', s.page.mainFrame?.()); s.page.emit?.('domcontentloaded', s.page); }, // a reload of the same URL is heard too
     getByRole: (role) => (role === 'main' ? main : { waitFor: async () => {}, isVisible: async () => !at.endsWith('/lightning/n/SfUi_Vf') }),
   };
-  return realOpenTab({ ...s, origin: '', page }, tab, opts);
+  return realOpenTab({ ...s, origin: 'https://x', page }, tab, opts);
 };
 // An object home that a custom page replaces: openList returns main with its warning, as nav does (any other object as before).
 const realOpenList = lib.nav.openList;

@@ -353,6 +353,23 @@ test('a toast whose type no condition can name is saved with no type', { timeout
   assert.deepEqual(saved()[0].route.at(-1).args.any, [{ toast: 'Saved' }]);
 });
 
+test('a saved route keeps stays on a wait, so a text that leaves fails its replay', { timeout: 60_000 }, async (t) => {
+  const { call, saved } = await serve(t, { org: 'toasts' });
+  const args = { text: 'Done', stays: true, timeoutMs: 300 };
+  const end = await run(call, 'Still here', 'PASS', [open, ['sf_wait', args]]);
+  assert.equal(end.body.route.saved, true, JSON.stringify(end.body));
+  assert.deepEqual(end.body.checks[0].expected, { text: 'Done', stays: true });
+  const { route } = saved()[0];
+  assert.deepEqual(route.at(-1), { tool: 'sf_wait', args });
+  const replayOn = async (env) => (await (await serve(t, { org: 'toasts', env })).call('sf_run_route', { steps: route })).body;
+  assert.equal((await replayOn({})).evidence, undefined, 'control: the page that keeps it');
+  assert.equal((await replayOn({ STUB_LEAVES: '1000' })).evidence?.code, 'TEXT_LEFT');
+  for (const bad of [{ text: 'Done', gone: true, stays: true }, { any: [{ text: 'Done' }], stays: true }, { any: [{ text: 'Done', stays: true }] }]) {
+    const r = await call('sf_run_route', { steps: [opened, { tool: 'sf_wait', args: bad }] });
+    assert.deepEqual([r.body.code, r.body.evidence?.step], ['BAD_ARGS', 1], JSON.stringify(r.body));
+  }
+});
+
 test('a PASS whose only check an untyped error toast met is weak and saves no route; one that names the error is not', { timeout: 30_000 }, async (t) => {
   const { call } = await serve(t, { org: 'toasts', env: { STUB_LATE: JSON.stringify({ type: 'error', title: 'Could not be saved' }) } });
   const ends = async (title, cond) => (await run(call, title, 'PASS', [open, ['sf_press', { key: 'Late' }], ['sf_wait', { any: [cond], timeoutMs: 1_500 }]])).body;
@@ -2206,6 +2223,30 @@ test('end save: under auto, a route whose wait matched an error toast, or one of
     const note = reason && `kept a candidate, as a replay may fail or prove nothing: step 2 sf_wait ${reason}`;
     assert.deepEqual([out.saved, out.promoted, out.note], [true, !reason, note], JSON.stringify([toast, any, out]));
     assert.deepEqual(lists(file)[reason ? 1 : 0], [[idOf('Waits'), reason ? 'candidate' : 'tested']]);
+  }
+});
+
+// The page takes the text away for a second, as a redraw after a save does: the saved route holds only the wait that passed after it.
+test('end save: under auto, a stays wait that passed only after its text left keeps the route a candidate and says why', { timeout: 60_000 }, async (t) => {
+  const stays = ['sf_wait', { text: 'Done', stays: true, timeoutMs: 5_000 }];
+  const card = (lwcNth) => ['sf_wait', { ...stays[1], lwcApiName: 'card', ...(lwcNth && { lwcNth }) }];
+  for (const [env, calls, step] of [
+    [{ STUB_LEAVES: '500', STUB_BACK: '1500' }, [stays, stays], 1],
+    // The same check, aimed or written in another way.
+    [{ STUB_LEAVES: '500', STUB_BACK: '1500' }, [stays, ['sf_wait', { ...stays[1], exact: false }]], 1],
+    [{ STUB_LEAVES: '500', STUB_BACK: '1500' }, [stays, ['sf_wait', { ...stays[1], inModal: false }]], 1],
+    [{ STUB_LEAVES: '500', STUB_BACK: '1500' }, [card(), card(2)], 1],
+    // Another copy is another check: only the retry of the copy whose text left is in doubt.
+    [{ STUB_LEAVES: '500', STUB_BACK: '1500' }, [card(1), card(2), card(1)], 2],
+    [{ STUB_LEAVES: '500', STUB_BACK: '1500' }, [stays, ['sf_press', { key: 'Late' }], stays]],
+    [{}, [stays, stays]],
+  ]) {
+    const { call, file } = await serve(t, { org: 'toasts', env: { ...env, SF_TESTER_PROMOTE: '' } });
+    const end = (await run(call, 'Waits', 'PASS', [open, ...calls])).body;
+    assert.equal(end.verdict, 'PASS', JSON.stringify(end));
+    const note = step && `kept a candidate, as a replay may fail or prove nothing: step ${step} sf_wait with stays passed only after its text left on an earlier try`;
+    assert.deepEqual([end.route.saved, end.route.promoted, end.route.note], [true, !step, note], JSON.stringify(end.route));
+    assert.deepEqual(lists(file)[step ? 1 : 0], [[idOf('Waits'), step ? 'candidate' : 'tested']]);
   }
 });
 

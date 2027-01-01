@@ -28,18 +28,29 @@ test('a login marks the session once it has proved the user, and a failed one cl
   assert.equal(s.loggedInAs, '005new');
 });
 
-test('a text that only the page before a login showed is neverSeen after it', { timeout: 30_000 }, async (t) => {
+test('a gone looks on after a login for a text that only the page before it showed', { timeout: 30_000 }, async (t) => {
   t.mock.method(globalThis, 'fetch', async () => ({ ok: true, text: async () => '<enableAdminLoginAsAnyUser>true</enableAdminLoginAsAnyUser>' }));
   const page = await localPage(t);
   await page.setContent('<main>Draft</main>');
   await act.armToasts(page);
   await page.evaluate(() => { document.querySelector('main').textContent = 'Home'; });
-  const gone = async () => (await act.waitFor(page, { text: 'Draft', gone: true, timeout: 1_000 })).neverSeen;
+  const gone = async () => (await act.waitFor(page, { text: 'Draft', gone: true, timeout: 1_000 })).cutShort;
   assert.equal(await gone(), undefined, 'control: the last action took it');
   const own = { goto: async () => {}, waitForURL: async () => {}, waitForFunction: async () => {}, evaluate: async () => '005new' };
   await session.loginAs({ instanceUrl: 'https://x', apiVersion: '60.0', orgId: '00D', page: Object.assign(page, own), context: JAR }, '005new');
   for (const k of Object.keys(own)) delete page[k];
   assert.equal(await gone(), true);
+});
+
+test('a login reads the page it leaves, so a later gone of its text is not of a text never seen', { timeout: 30_000 }, async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => ({ ok: true, text: async () => '<enableAdminLoginAsAnyUser>true</enableAdminLoginAsAnyUser>' }));
+  const page = await localPage(t);
+  await page.setContent('<main>Discount</main>');
+  const own = { goto: () => page.setContent('<main>Home</main>'), waitForURL: async () => {}, waitForFunction: async () => {}, evaluate: async () => '005new' };
+  await session.loginAs({ instanceUrl: 'https://x', apiVersion: '60.0', orgId: '00D', page: Object.assign(page, own), context: JAR }, '005new');
+  for (const k of Object.keys(own)) delete page[k];
+  const mark = async (text) => (await act.waitFor(page, { text, gone: true, timeout: 0 })).neverSeen;
+  assert.deepEqual([await mark('Discount'), await mark('Discuont')], [undefined, true]);
 });
 
 // No org: the key-prefix map discover reads record ids by is the last user's object list, so a new user gets none.

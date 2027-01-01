@@ -187,8 +187,9 @@ async function leave(s, page) {
   await forced;
 }
 
-// Back to the first window, the others closed: a tool that opens a page opens it there.
+// Back to the first window, the others closed: a tool that opens a page opens it there. Each is read first, as a look arms nothing.
 async function home(s) {
+  await Promise.all((s.windows ? open(s) : [s.page]).map((p) => require('./act').readPage(p, 500)));
   if (!s.windows) return;
   const [files, empty] = [[], []]; // still to show something: not over the page this tool opens
   for (const w of s.arriving.splice(0)) (w.download && blank(w.page) ? files : empty).push(w);
@@ -196,6 +197,12 @@ async function home(s) {
   await Promise.all([...open(s).slice(1), ...empty.map((w) => w.page)].map((p) => leave(s, p)));
   front(s);
   s.left.push(...empty.map(({ page }) => (blank(page) ? 'a window that had not loaded yet' : page.url())));
+}
+
+// home, for a call that then loads another page there: what the page before said is no evidence on that one.
+async function afresh(s) {
+  await home(s);
+  require('./act').forgetTexts(s.page);
 }
 
 // Loads a page, and again when one that was on its way cancelled it (a click that reloads the page): three times at most,
@@ -212,8 +219,7 @@ async function load(s, go, timeout = 60_000) {
 }
 // Opens an address in the first window: every tool that opens a page goes through here.
 async function visit(s, url, { timeout } = {}) {
-  await home(s);
-  require('./act').forgetTexts(s.page); // what the page before said is no evidence on this one
+  await afresh(s);
   await load(s, (left) => s.page.goto(url, { timeout: left }), timeout);
 }
 
@@ -236,4 +242,4 @@ async function watching(s, run) {
   return seen.size > 1 ? { ok: true, ...won.out, on: won.page.url() } : won.out;
 }
 
-module.exports = { LOAD_MS, blank, download, track, settle, take, facts, opens, front, base, leave, home, load, visit, resize, ownSize, watching, answering };
+module.exports = { LOAD_MS, blank, download, track, settle, take, facts, opens, front, base, leave, home, afresh, load, visit, resize, ownSize, watching, answering };

@@ -2,7 +2,8 @@
 
 // Typed check records: what a checking tool compared and with which oracle. Pure, so the server and a route share it.
 const { SfUiError } = require('./errors');
-const FAIL = { sf_assert_field: ['FIELD_VALUE_MISMATCH', 'FIELD_NOT_SHOWN'], sf_api: ['VALUE_MISMATCH'], sf_wait: ['TIMEOUT', 'TEXT_COVERED'], sf_measure: ['MEASURE_MISMATCH'], sf_on_top: ['MEASURE_MISMATCH'], sf_list: ['SORT_NOT_APPLIED', 'LIST_MISMATCH', 'SEARCH_NOT_APPLIED', 'SELECTION_MISMATCH', 'NOT_DELETED', 'ROW_STILL_SHOWN', 'NOT_SAVED', 'FILTER_NOT_SAVED', 'NOT_MOVED', 'RECORD_NOT_SHOWN', 'OWNER_NOT_CHANGED'] };
+const { GONE_MS } = require('./act');
+const FAIL = { sf_assert_field: ['FIELD_VALUE_MISMATCH', 'FIELD_NOT_SHOWN'], sf_api: ['VALUE_MISMATCH'], sf_wait: ['TIMEOUT', 'TEXT_COVERED', 'TEXT_LEFT'], sf_measure: ['MEASURE_MISMATCH'], sf_on_top: ['MEASURE_MISMATCH'], sf_list: ['SORT_NOT_APPLIED', 'LIST_MISMATCH', 'SEARCH_NOT_APPLIED', 'SELECTION_MISMATCH', 'NOT_DELETED', 'ROW_STILL_SHOWN', 'NOT_SAVED', 'FILTER_NOT_SAVED', 'NOT_MOVED', 'RECORD_NOT_SHOWN', 'OWNER_NOT_CHANGED'] };
 // sf_list actions that confirm only that a view rendered (display) or a dialog opened (mass): no check.
 const LIST_UNCHECKED = ['display', 'mass'];
 // Tools that check only when called with expect; without it they are readings.
@@ -13,7 +14,7 @@ const at = (obj, path) => path.split('.').reduce((o, k) => o?.[k], obj);
 
 const record = (list, entry) => { list.push({ ...entry, at: new Date().toISOString() }); return list; };
 // A PASS with no check behind it has no control that could have come out red.
-// A check marked weak (an expect copied from a reading, a wait an untyped error toast met) is no check either.
+// A check marked weak (an expect copied from a reading, a wait an untyped error toast met, a gone wait cut short, a wait that only a possibly unsaved box met) is no check either.
 const weak = (result, checks) => result === 'PASS' && !checks.some((c) => !c.weak);
 
 // A ledger per session id holds its checks, open scenario and improvements, kept apart from the browser entry so a restart
@@ -138,19 +139,19 @@ function finish(led, title, result, personas) {
   return { checks, verdict, ...(verdict !== result && { overruled: true }), ...(access.length && { access }), ...(accessWarning.length && { accessWarning }), ...(!led.kinds.has(title) && { unplanned: true }), ...(weak(result, checks) && { weak: true }) };
 }
 // A positive scenario (also one no plan named) fails when the last record of any check is a fail, so a retried wait that passed
-// stands; a negative keeps the tester's result, since an expected failure is its pass.
+// stands, unless that pass is weak; a negative keeps the tester's result, since an expected failure is its pass.
 function decide(checks, kind, result) {
   if (kind === 'negative') return result;
   return latest(checks).some((c) => c.pass === false) ? 'FAIL' : result;
 }
-// The last record of each check, so a retry that passed replaces its earlier fail; the verdict and explain both read it.
-// A pass as another user, or of the page at another size, is another check and replaces nothing (2026-12-24).
-// A pass with a target also replaces the same check with none: only a wait has that, re-aimed with lwcNth.
+// The last record of each check, for the verdict and explain: a retry that passed replaces its fail, but not as another user, at another
+// page size, or marked weak. A pass with a target (a wait re-aimed with lwcNth) also replaces the same check with none.
 const latest = (checks) => {
   const last = new Map();
   const key = (c, target) => JSON.stringify([c.tool, c.oracle, target, c.expected, c.user, c.viewport]);
   for (const c of checks) {
-    if (c.pass) last.delete(key(c));
+    if (c.pass && c.weak && last.has(key(c, c.target))) continue;
+    if (c.pass && !c.weak) last.delete(key(c));
     last.set(key(c, c.target), c);
   }
   return [...last.values()];
@@ -214,6 +215,8 @@ function expectReading(out, { path, value, tolerance = 0 }) {
 
 const AIM = ['selector', 'name', 'role', 'text', 'row', 'column', 'nth', 'recordId', 'lwcApiName', 'lwcNth', 'inModal', 'frame', 'flexiPageApiName'];
 const pick = (args, keys) => Object.fromEntries(keys.filter((k) => args[k] !== undefined).map((k) => [k, args[k]]));
+// The one condition of an sf_wait, as its check names it: a retry with another aim is the same check.
+const waited = ({ text, gone, exact, stays }) => (gone || exact || stays ? { text, ...(gone && { gone: true }), ...(exact && { exact: true }), ...(stays && { stays: true }) } : text);
 // The record a call makes, or null: a tool that does not check, or an error that is not a check outcome.
 function map(tool, args, out, err) {
   const code = err && err.code; // a raw Playwright TimeoutError has none: the thing was never looked for
@@ -240,14 +243,16 @@ function map(tool, args, out, err) {
     return make('layout', value, pass ? at(out, path) ?? null : got.actual ?? null, { ...pick(args, AIM), path, ...(tolerance && { tolerance }) });
   }
   if (tool === 'sf_wait') {
-    const cond = args.gone || args.exact ? { text: args.text, ...(args.gone && { gone: true }), ...(args.exact && { exact: true }) } : args.text;
-    const actual = pass ? (args.any ? (got.matched ? { ...got.matched, ...pick(got, ['found']) } : null) : got.found ?? cond) : code === 'TEXT_COVERED' ? { covered: got.covered } : null; // covered: the text was there, under a layer
+    const cond = waited(args);
+    const actual = pass ? (args.any ? (got.matched ? { ...got.matched, ...pick(got, ['found']) } : null) : got.found ?? cond) : code === 'TEXT_COVERED' ? { covered: got.covered } : code === 'TEXT_LEFT' ? pick(got, ['afterMs', 'coveredBy', 'movedTo']) : null; // covered: the text was there, under a layer; afterMs: it showed for so long
     // An error toast that a condition with no type met does not show that the wait meant the error.
     const met = pass && args.any && got.matched;
     const untyped = met && met.toast != null && met.type === 'error' && !args.any[met.index]?.type;
     // A re-aimed wait is one check, so of its aim only lwcNth is in the key; what it could not see rides outside it.
     // ponytail: the same text in two components can let a pass in one hide a fail in the other; key by the resolved scope if that matters.
-    return make('rendered', args.any || cond, actual, args.lwcNth && { lwcNth: args.lwcNth }, { ...pick(got, ['neverSeen', 'coverUnchecked']), ...(untyped && { weak: true, reason: 'met by an error toast, and the condition names no type' }) });
+    const reason = untyped ? 'met by an error toast, and the condition names no type' : got.cutShort ? `timeoutMs ended the ${GONE_MS / 1_000} s look for a text that was not there`
+      : got.maybeUnsaved && 'only a box shows the text, and what it holds is possibly not saved: read it with sf_api or sf_assert_field';
+    return make('rendered', args.any || cond, actual, args.lwcNth && { lwcNth: args.lwcNth }, { ...pick(got, ['neverSeen', 'neverSeenSince', 'coverUnchecked', 'inBox', 'maybeUnsaved']), ...(reason && { weak: true, reason }) });
   }
   if (tool === 'sf_list') {
     // The action and its aim are the target; the result, or the evidence of the signal that never came, is actual.
@@ -259,4 +264,4 @@ function map(tool, args, out, err) {
   }
 }
 
-module.exports = { noteAccess, accessOf, samePersona, keyed, words, decide, isPx, LAYOUT, NEEDS_EXPECT, LIST_UNCHECKED, at, AIM, expectReading, record, weak, ledger, noteError, noteApex, free, sweep, begin, finish, latest, drain, recorded, map, FAIL };
+module.exports = { noteAccess, accessOf, samePersona, keyed, words, decide, isPx, LAYOUT, NEEDS_EXPECT, LIST_UNCHECKED, at, AIM, expectReading, record, weak, ledger, noteError, noteApex, free, sweep, begin, finish, latest, drain, recorded, waited, map, FAIL };
