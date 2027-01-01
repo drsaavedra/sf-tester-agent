@@ -235,8 +235,10 @@ function checkExpect({ expect, ...aim }) {
   const { path, value, relations, to } = expect ?? {};
   oneAim(aim, { nth: !!relations }); // with any expect or none: a row beside a selector would be left out in silence
   if (aim.selector && aim.nth != null && !relations) throw new SfUiError('BAD_ARGS', `a selector reads every match, so nth picks none: read match ${aim.nth} at elements.${aim.nth - 1} in expect.path. nth picks one only with expect.relations`, { selector: aim.selector, nth: aim.nth });
+  // Its frame is where to look, so alone it would measure the body inside, whose box is not the iframe's.
+  if (to?.frame && to.name == null && to.text == null && !to.selector) throw new SfUiError('BAD_ARGS', 'expect.to gives a frame and no element in it: name one, or for the iframe itself give its selector in place of frame', { expect });
   for (const [who, x] of [['the call', aim], ...(to ? [['expect.to', to]] : [])]) {
-    if (x.selector === '' || (x.name == null && x.text == null && !x.selector && !['lwcApiName', 'inModal', 'frame'].some((k) => x[k]))) throw new SfUiError('BAD_ARGS', `${who} names no element: give it a name, a text or a selector, or the component, modal or iframe to measure`, { selector: x.selector, expect });
+    if (x.selector === '' || (x.name == null && x.text == null && !x.selector && !['lwcApiName', 'inModal', 'frame'].some((k) => x[k]))) throw new SfUiError('BAD_ARGS', `${who} names no element: give it a name, a text or a selector, or a component or modal to measure`, { selector: x.selector, expect });
   }
   if (!expect) return;
   const related = relations || to;

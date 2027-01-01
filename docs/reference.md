@@ -1420,7 +1420,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `APP_NOT_OPENED` | 2 | `session.js` | {name} did not open in {...} s: the page shows app {...} at {...} |
 | `APP_UNAVAILABLE` | 1 | `session.js` | {name} is not a Lightning app this user can open |
 | `AUTH_UNREADABLE` | 1 | `session.js` | {alias} has auth, but it could not be read (keychain or file access); try sf org display -o {alias} |
-| `BAD_ARGS` | 80 | `access.js`, `act.js`, `checks.js`, `combinations.js`, `drag.js`, `form.js`, `go.js`, `improvements.js`, `layer.js`, `list.js`, `lwc.js`, `nav.js`, `navmap.js`, `replay.js`, `server.js`, `watch.js` | give a name ("" for an unnamed icon button), a text, or a row for a role alone |
+| `BAD_ARGS` | 81 | `access.js`, `act.js`, `checks.js`, `combinations.js`, `drag.js`, `form.js`, `go.js`, `improvements.js`, `layer.js`, `list.js`, `lwc.js`, `nav.js`, `navmap.js`, `replay.js`, `server.js`, `watch.js` | give a name ("" for an unnamed icon button), a text, or a row for a role alone |
 | `BUDGET_SPENT` | 1 | `server.js` | this session used its budget of {led.budget} tool calls: end an open scenario with a reason that starts "not tested:", then call sf_end |
 | `CANCELLED` | 2 | `server.js` | the caller cancelled sf_start, so {id} was closed |
 | `CLICK_MISSED` | 2 | `act.js` | "{...}" took the press, but the release did not reach it, so no click did: {why} |
@@ -1625,6 +1625,8 @@ Some codes have cases that their message in the table does not show:
   - `to` takes the keys that aim the element, and `selector`. Without a place of its own, the tool looks for it where the element is. No key names the
     page around an iframe, a component or a modal. To compare with an element there, swap the two aims and use the opposite relation: aim the
     call at the element on the page, and `to` at the one inside. A `selector` cannot then compare each match, because `to` is one element.
+  - A `to` with a `frame` and no element in it is `BAD_ARGS`, because the box would be that of the page inside. To compare with the iframe itself, give
+    its selector: `"to": { "selector": "iframe[title='Report Viewer']" }`.
   - When more than one element matches `to`, the answer is `AMBIGUOUS`: give `nth`. When `to` is the element itself, or names no element and no
     place, the answer is `BAD_ARGS`.
   - With a `selector`, each match must have all the relations. No match gives `MEASURE_MISMATCH`. When more than 50 match and the first 50 pass, the

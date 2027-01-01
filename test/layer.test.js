@@ -272,6 +272,7 @@ test('layer relate reads two elements in one state of the page, no org', { timeo
     const frame = (css) => `<iframe srcdoc="<button style='position:absolute;left:0;top:0;width:50px;height:40px'>In</button>" ${at(300, 10, 100, 60, `border:0;${css}`)}></iframe>`;
     await open(frame(''));
     assert.equal((await held({ frame: 'iframe', name: 'In' }, { name: 'Add' }, ['rightOf', 'alignedTop'])).elements[0].rect.x, 300);
+    assert.equal((await held({ name: 'Add' }, { selector: 'iframe' }, ['leftOf', 'alignedTop'])).to.rect.width, 100, 'the iframe itself, by its selector');
     await open(frame('content-visibility:hidden'));
     await assert.rejects(held({ frame: 'iframe', text: 'In' }, { name: 'Add' }, ['rightOf']), code('MEASURE_MISMATCH', /"In" has no box or is hidden/));
   });
