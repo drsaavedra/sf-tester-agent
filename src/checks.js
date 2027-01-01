@@ -253,9 +253,10 @@ function expectRelations(out, { relations, tolerance = RELATION_PX }) {
   const unread = count - elements.length;
   const said = (e) => `${e.tag}${e.label ? ` "${e.label}"` : ''}`;
   const unseen = (e) => e.hidden || !(e.rect.width > 0 && e.rect.height > 0);
+  const widened = (r) => r !== 'sameRow'; // it takes no tolerance
   const off = (r, e) => Math.round(RELATIONS[r](e.rect, to.rect) * 100) / 100;
   const misses = elements.flatMap((e, element) => {
-    const failed = relations.filter((r) => unseen(e) || unseen(to) || off(r, e) > (r === 'sameRow' ? 0 : tolerance));
+    const failed = relations.filter((r) => unseen(e) || unseen(to) || off(r, e) > (widened(r) ? tolerance : 0));
     return failed.length ? [{ e, element, failed }] : [];
   });
   if (count && !misses.length) {
@@ -266,8 +267,8 @@ function expectRelations(out, { relations, tolerance = RELATION_PX }) {
   const blank = [e, to].find((x) => x && unseen(x));
   const why = !e ? `no element matches, so none is ${relations.join(', ')} to ${said(to)}`
     : blank ? `${said(blank)} has no box or is hidden by CSS, so it holds no relation`
-    : `${said(e)} against ${said(to)}: ${failed.map((r) => `${r} is off by ${off(r, e)} px`).join(', ')}${failed.some((r) => r !== 'sameRow') ? ` (tolerance ${tolerance} px)` : ''}`;
-  throw new SfUiError('MEASURE_MISMATCH', `${why}${unread ? `; ${misses.length} of the ${elements.length} read fail, and ${unread} more match but were not read` : count > 1 ? `; ${misses.length} of ${count} matches fail` : ''}`, { expected: relations, failed, tolerance, ...(count > 1 && { element }), actual: { box: e?.rect ?? null, to: to.rect } });
+    : `${said(e)} against ${said(to)}: ${failed.map((r) => `${r} is off by ${off(r, e)} px${widened(r) ? ` (tolerance ${tolerance} px)` : ''}`).join(', ')}`;
+  throw new SfUiError('MEASURE_MISMATCH', `${why}${unread ? `; ${misses.length} of the ${elements.length} read fail, and ${unread} more match but were not read` : count > 1 ? `; ${misses.length} of ${count} matches fail` : ''}`, { expected: relations, failed, ...(failed.some(widened) && { tolerance }), ...(count > 1 && { element }), actual: { box: e?.rect ?? null, to: to.rect } });
 }
 
 const AIM = ['selector', 'name', 'role', 'text', 'row', 'column', 'nth', 'recordId', 'lwcApiName', 'lwcNth', 'inModal', 'frame', 'flexiPageApiName'];

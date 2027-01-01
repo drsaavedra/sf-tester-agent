@@ -637,9 +637,10 @@ test('every relation above has a test, and a tolerance widens all but sameRow', 
   assert.deepEqual(Object.keys(checks.RELATIONS), ['leftOf', 'rightOf', 'above', 'below', 'sameRow', 'alignedLeft', 'alignedRight', 'alignedTop', 'alignedBottom', 'centredX', 'centredY']);
   const near = rect(105, 89, 100, 20); // 5 px over the left edge, 1 px short of the row
   assert.equal(related([near], { relations: ['leftOf'], tolerance: 5 }), undefined);
-  assert.match(related([near], { relations: ['leftOf', 'sameRow'], tolerance: 0 }).message, /^MEASURE_MISMATCH: button "B0" against button "Add": leftOf is off by 5 px, sameRow is off by 1 px \(tolerance 0 px\)$/);
+  assert.match(related([near], { relations: ['leftOf', 'sameRow'], tolerance: 0 }).message, /^MEASURE_MISMATCH: button "B0" against button "Add": leftOf is off by 5 px \(tolerance 0 px\), sameRow is off by 1 px$/);
+  assert.equal(related([near], { relations: ['leftOf', 'sameRow'], tolerance: 0 }).evidence.tolerance, 0);
   const row = related([near], { relations: ['leftOf', 'sameRow'], tolerance: 5 });
-  assert.deepEqual(row.evidence.failed, ['sameRow']);
+  assert.deepEqual([row.evidence.failed, 'tolerance' in row.evidence], [['sameRow'], false]);
   assert.match(row.message, /sameRow is off by 1 px$/, 'no tolerance beside a miss that takes none');
 });
 
