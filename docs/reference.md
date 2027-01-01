@@ -290,8 +290,8 @@ The answer of a `compare` has these parts:
 - `told` is a difference that is not a failure: a different role, more elements with the same label, or a label on a different side of its control.
 - `unread` gives each part that the tool could not compare, with the reason. A style that is different while the mouse is over the element, or while the
   element has the focus, is also in `unread`. The cause can be the last click of the tester. The reason tells how to compare again: `sf_hover` on
-  another element, or `sf_press` with `Tab`. When the page hides a dialog from assistive technology, the tool cannot read its controls: each one is in
-  `unread`, is not in `passed`, and stays in `noCheck`. When no other element is left to compare, the answer is `NOT_FOUND`.
+  another element, or `sf_press` with `Tab`. When the page hides the dialog or the component from assistive technology, or an element that holds
+  it (`aria-hidden`), the tool cannot read its controls: each one is in `unread`, is not in `passed`, and stays in `noCheck`. When no other element is left to compare, the answer is `NOT_FOUND`.
 - `pictures` counts the images, the icons outside a control, the canvases and the iframes: the tool does not compare them. `blocked` of a `read` gives the
   addresses that the file asked for. `the file itself, again` is a form or a link that loads the file again: the tool does not let it, thus the state
   that a `press` brought stays. It has the first 10 addresses, and `moreBlocked` is the number of the others. Report these and `unread` as not checked.

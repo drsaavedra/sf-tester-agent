@@ -74,12 +74,12 @@ const newest = composed((els, mark) => {
     for (tree.currentNode = x[i]; tree.nextSibling();) if (tree.currentNode === y[i]) return -1;
     return 1;
   };
-  const all = els.sort(order).map((d) => ({ d, modal: d.getAttribute('aria-modal') === 'true', by: chain(d).find((e) => e.nodeType === 1 && e.getAttribute('aria-hidden') === 'true') }));
+  const all = els.sort(order).map((d) => ({ d, modal: d.getAttribute('aria-modal') === 'true', by: hiderOf(d) }));
   const form = all.findLast((x) => x.modal);
   const top = all.findLast((x) => x.modal && !x.by) || all.findLast((x) => !x.by && (!form || over(x.d, form.d))) || form || all.at(-1);
   if (!top) return null;
   if (!top.d.hasAttribute('data-sf-ui-dialog')) top.d.setAttribute('data-sf-ui-dialog', mark);
-  return { mark: top.d.getAttribute('data-sf-ui-dialog'), over: Boolean(form) || top.d.matches(':modal'), hiddenBy: top.by && `<${top.by.tagName.toLowerCase()}${top.by.className ? ` class="${String(top.by.className).slice(0, 60)}"` : ''}>` };
+  return { mark: top.d.getAttribute('data-sf-ui-dialog'), over: Boolean(form) || top.d.matches(':modal'), hiddenBy: top.by && tagOf(top.by) };
 });
 
 // What sf_modal snapshot answers: the snapshot, or for a dialog the page hides from assistive tech, its text and the hider.

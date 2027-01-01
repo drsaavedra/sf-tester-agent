@@ -553,7 +553,8 @@ async function against(scope, elements, { ignore = [], only }, keep) {
   const fail = (e, what, expected, page, extra) => { failures.set(e, { ...failures.get(e), [what]: { expected, page, ...extra } }); };
   const told = (e, what, said) => { (notes[e.id] ??= {})[what] = said; };
   const unread = (e, what, why) => { (gaps[e.id] ??= {})[what] = why; };
-  const hides = scope.hiddenBy && `${scope.hiddenBy} hides the dialog from assistive tech, so no control or heading of it can be read: check it with sf_wait`;
+  const hider = await root.evaluate(composed((n) => { const by = hiderOf(n); return by && tagOf(by); }));
+  const hides = hider && `${hider} hides this part of the page from assistive tech, so no control or heading of it can be read: check it with sf_wait`;
   for (const e of asked) {
     const q = pairs.get(e);
     if (!q && hides && e.kind !== 'text') { unread(e, 'presence', hides); continue; }
