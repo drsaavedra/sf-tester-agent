@@ -210,8 +210,9 @@ test('the agent tests a display density only when asked, one scenario each, and 
   assert.match(agent, /In each, hold it on an element of the page, beside the layout check: `sf_measure` with `expect: \{ path: "density", value: "Compact" \}`\. On null, once more, then report it not read\./);
   // Read at once, the density is the old one.
   assert.match(agent, /To test at the other, if no other run uses that user, first `sf_click` `View profile` \(again if no menu opens\), then the density, then `Refresh Now` to save it, and `sf_wait` for that with `gone: true`\./);
-  assert.match(agent, /Put the user's own back the same way before `end`, also on a FAIL or when the run stops early;/);
-  assert.match(agent, /if you cannot \(`BUDGET_SPENT`\), report the user and their own density\./);
+  // Five calls: the menu, the density, Refresh Now, the wait and the check.
+  assert.match(agent, /Put the user's own back the same way before `end`, also on a FAIL, with 5 calls left;/);
+  assert.match(agent, /if you cannot, report the user and their own density\./);
 });
 
 // Every literal no('X') reason end gives is named in sf_scenario's description; a no(code) from an error is not scanned.
