@@ -292,6 +292,14 @@ test('compare: a page held to the prototype, no org', { timeout: 120_000 }, asyn
     assert.deepEqual(r.map((e) => [e.id, Object.keys(e), e.position.expected]), [['button:Clear', ['id', 'position'], ['rightOf button:Export', 'leftOf button:Add crew', 'above button:Send plan']]]);
   });
 
+  await t.test('a label on another side of its control does not count against the two', async () => {
+    const html = '<style>div{display:flex;gap:8px}</style><div><button>Go</button><label for="f">Find</label><input id="f"></div>';
+    const above = '<div style="display:block"><label for="f">Find</label><br><input id="f"></div>';
+    assert.deepEqual(Object.keys((await local(html, html.replace('<label for="f">Find</label><input id="f">', above))).told), ['textbox:Find'], 'control: that alone is no failure');
+    const moved = html.replace('<button>Go</button><label for="f">Find</label><input id="f"></div>', `${above}</div><button>Go</button>`);
+    assert.deepEqual((await localFailed(html, moved)).map((e) => [e.id, e.position.expected]), [['button:Go', ['leftOf text:Find']]]);
+  });
+
   await t.test('the error names each element, what was expected and what the page has, and keeps the rest', async () => {
     const e = await against(swap(CREW, ['>Export<', '>Export all<'], ['id="send" disabled', 'id="send"'])).catch((x) => x);
     assert.match(e.message, /^PROTOTYPE_MISMATCH: 2 of 15 elements differ from the prototype: button:Export \(label "Export all", not "Export"\), button:Send plan \(state \{"disabled":false\}, not \{"disabled":true\}\)$/);
