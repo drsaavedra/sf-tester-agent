@@ -208,6 +208,26 @@ test('a drag is captured with its target and runs as a route step', { timeout: 3
     assert.match(body.message, /^(BAD_ARGS: )?step 1 sf_drag: /, 'refused before the first step');
   }
 });
+// A layout relation is a check: its verdict stands, the route keeps both aims, and a broken one is refused before the run.
+test('a layout relation decides a scenario, is captured with its to, and is checked before a route runs', { timeout: 30_000 }, async (t) => {
+  const { call, saved } = await serve(t);
+  const beside = (name, more) => ({ name, expect: { relations: ['leftOf', 'sameRow'], to: { name: 'Add' }, ...more } });
+  const out = await run(call, 'Beside', 'PASS', [open, ['sf_measure', beside('Clear')]]);
+  assert.deepEqual([out.body.verdict, out.body.weak, out.body.route.saved], ['PASS', undefined, true], JSON.stringify(out.body));
+  assert.deepEqual(out.body.checks.map((c) => [c.expected, c.target.to, c.actual.box.right, c.actual.to.x]), [[['leftOf', 'sameRow'], { name: 'Add' }, 100, 110]]);
+  assert.deepEqual(saved().at(-1).route.at(-1), { tool: 'sf_measure', args: beside('Clear') });
+  const low = await run(call, 'Below', 'PASS', [open, ['sf_measure', beside('Low')]]);
+  assert.deepEqual([low.body.verdict, low.body.checks[0].pass, low.body.checks[0].actual.box.y], ['FAIL', false, 50], 'a failed relation overrules the PASS');
+  // to is looked for where the element is, its frame included, unless it names a place of its own.
+  const given = async (args) => (await call('sf_measure', args)).body.given;
+  assert.deepEqual(await given({ ...beside('Clear'), frame: 'iframe' }), { to: { name: 'Add', frame: 'iframe' }, placed: false });
+  assert.deepEqual(await given({ ...beside('Clear', { to: { name: 'Add', lwcApiName: 'copy' } }), frame: 'iframe' }), { to: { name: 'Add' }, placed: true });
+  for (const expect of [{ relations: ['leftOf'] }, { relations: ['leftOf'], to: { role: 'img' } }, { relations: ['leftOf'], to: { name: 'Add', lwcNth: 2 } }, { relations: ['nextTo'], to: { name: 'Add' } }, { relations: [], to: { name: 'Add' } }, { relations: ['leftOf'], to: { nmae: 'Add' } }, { path: 'count' }]) {
+    const { body } = await call('sf_run_route', { steps: [{ tool: 'sf_open_record', args: { recordId: '001STUB0000000A' } }, { tool: 'sf_measure', args: { name: 'Clear', expect } }] });
+    assert.deepEqual([body.code, body.evidence?.step, body.ran], ['BAD_ARGS', 1, undefined], JSON.stringify(body));
+  }
+  assert.equal((await call('sf_measure', { name: 'Clear', expect: { relations: ['leftOf'] } })).body.code, 'BAD_ARGS', 'a direct call meets the same rules');
+});
 test('sf_login_as and sf_start drop the page the last scenario left', { timeout: 30_000 }, async (t) => {
   const { call } = await serve(t);
   await run(call, 'Opens', 'PASS', [open, ['sf_api', check]]);

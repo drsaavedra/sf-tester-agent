@@ -253,6 +253,11 @@ lib.session.viewportOf = (s) => s.size ?? { width: 1470, height: 956 }; // sf_vi
 const STUB_STYLES = { 'background-color': 'rgb(6, 106, 254)', position: 'sticky' };
 lib.layer.measure = async (scope, { styles = [] } = {}) => ({ count: 1, elements: [{ tag: 'h2', rect: { y: 40, height: 200 }, visible: 0.5, drawnOpacity: 1,
   ...(styles.length ? { styles: Object.fromEntries(styles.map((s) => [s, STUB_STYLES[s] ?? ''])) } : {}) }] });
+// Two boxes side by side, the first 40 px high and named as it was aimed; "Low" sits under the other. given: what the tool passed on.
+lib.layer.relate = async (scope, aim, toScope, to) => {
+  const box = (x, y) => ({ x, y, width: 100, height: 40, right: x + 100, bottom: y + 40 });
+  return { count: 1, elements: [{ tag: 'button', label: aim.name, rect: box(0, aim.name === 'Low' ? 50 : 0) }], to: { tag: 'button', label: to.name, rect: box(110, 0) }, given: { to, placed: toScope !== scope } };
+};
 lib.layer.onTop = async () => ({ onTop: true, visible: 0.5, box: { y: 40 } });
 // sf_map_feature maps one page with one card and the help it renders; seconds counts the builds.
 let builds = 0;

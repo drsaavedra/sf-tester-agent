@@ -3,7 +3,7 @@
 // Stacking and clipping without vision: what paints on top at a target's centre and inset corners (hit tests
 // descend through shadow roots), and how much of its box survives the viewport and overflow-clipping ancestors.
 const { SfUiError } = require('./errors');
-const { resolve } = require('./act');
+const { resolve, bySelector } = require('./act');
 const { composed } = require('./composed');
 
 // Runs in the page. ponytail: hit tests skip pointer-events:none layers.
@@ -433,7 +433,7 @@ const read = composed(function read(el, { centre = false, hit = true, styles = [
       ...(fades.length && { fading: true }),
       overflow: { x: el.scrollWidth - el.clientWidth, y: el.scrollHeight - el.clientHeight },
       styles: Object.fromEntries(styles.map((p) => [p, c.getPropertyValue(p.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`))])),
-      ...(withBox && { shown: box }),
+      ...(withBox && { shown: box, hides }),
       ...(textBox && { textLines: textLines(el).map((b) => ({ x: px(b.left), y: px(b.top), width: px(b.right - b.left), height: px(b.bottom - b.top), right: px(b.right), bottom: px(b.bottom), ...(b.clipped && { clipped: true }) })) }),
     };
   }
@@ -531,28 +531,30 @@ async function measure(scope, { frame, ...opts } = {}) {
   return { ...out, frame: { selector: frame, x: px(map.x), y: px(map.y), ...(map.sx !== 1 && { scale: px(map.sx) }) } };
 }
 
-// iframe: the reading of the one the scope is in, whose fade reaches what it holds.
-async function measureIn(scope, { name, role = 'button', text, row, column, nth, selector, styles = [], textBox = false, timeout = 10_000 } = {}, iframe) {
+// What an aim names, as locators or, for every match of a selector, the nodes themselves. one: the selector's one match, or its nth.
+async function find(scope, { name, role = 'button', text, row, column, nth, selector, one, timeout = 10_000 }) {
   const named = name != null || text != null;
   if (named && selector) throw new SfUiError('BAD_ARGS', 'aim by name or text, or by selector, not both');
   if (!named && !selector && !scope.ariaSnapshot) throw new SfUiError('BAD_ARGS', 'name an element, give a selector, or give a component or modal as the target');
-  let els;
-  let count = 1;
-  if (selector) {
-    const all = scope.locator(selector);
-    await all.first().waitFor({ state: 'attached', timeout }).catch(() => {}); // none after the wait is a count of 0
-    els = await all.elementHandles(); // the nodes themselves: one that goes is told, and shifts no other
-    count = els.length;
-  } else {
-    els = [named ? await resolve(scope, { name, role, text, row, column, nth, timeout, includeHidden: true }) : scope];
-  }
+  if (selector && one) return [await bySelector(scope, { selector, nth, timeout })];
+  if (!selector) return [named ? await resolve(scope, { name, role, text, row, column, nth, timeout, includeHidden: true }) : scope];
+  const all = scope.locator(selector);
+  await all.first().waitFor({ state: 'attached', timeout }).catch(() => {}); // none after the wait is a count of 0
+  return all.elementHandles(); // the nodes themselves: one that goes is told, and shifts no other
+}
+
+// iframe: the reading of the one the scope is in, whose fade reaches what it holds. hidden: say which elements CSS hides.
+async function measureIn(scope, { styles = [], textBox = false, hidden = false, ...aim } = {}, iframe) {
+  const els = await find(scope, aim);
+  const count = els.length;
   const elements = [];
   try {
     for (const el of els.slice(0, MAX_MEASURED)) {
-      const e = live(await el.evaluate(read, { hit: false, styles, textBox, withBox: !!iframe }));
-      elements.push(Object.assign(e, { drawnOpacity: Math.round(e.drawnOpacity * (iframe?.drawnOpacity ?? 1) * 100) / 100 }, iframe?.fading && { fading: true }));
+      const { hides, ...e } = live(await el.evaluate(read, { hit: false, styles, textBox, withBox: !!iframe || hidden }));
+      if (!iframe) delete e.shown;
+      elements.push(Object.assign(e, { drawnOpacity: Math.round(e.drawnOpacity * (iframe?.drawnOpacity ?? 1) * 100) / 100 }, iframe?.fading && { fading: true }, hidden && (hides || iframe?.hides) && { hidden: true }));
     }
-  } finally { if (selector) await Promise.all(els.map((el) => el.dispose())); }
+  } finally { if (aim.selector && !aim.one) await Promise.all(els.map((el) => el.dispose())); }
   const page = scope.page ? scope.page() : scope;
   return {
     viewport: await page.evaluate(() => ({ width: innerWidth, height: innerHeight })),
@@ -564,4 +566,31 @@ async function measureIn(scope, { name, role = 'button', text, row, column, nth,
   };
 }
 
-module.exports = { onTop, measure, oneFrame, read };
+// The nodes an aim of measure names, so that two aims can be told to be one element.
+async function nodes(scope, { frame, timeout = 10_000, ...aim }) {
+  const at = frame ? (await oneFrame(scope, frame, timeout)).contentFrame().locator('body') : scope;
+  const els = await find(at, { ...aim, timeout });
+  return Promise.all(els.map((el) => (el.elementHandle ? el.elementHandle({ timeout }) : el)));
+}
+
+// What measure reads of an aim, with to, the reading of the one other element: both boxes in one state of the page, since
+// the first is read again after the second, and a move in between reads both again.
+const STILL_MS = 5_000;
+async function relate(scope, aim, toScope, toAim) {
+  const [from, other] = [{ ...aim, one: !!aim.nth, hidden: true }, { ...toAim, one: true, hidden: true }];
+  const boxes = (r) => JSON.stringify(r.elements.map((e) => [e.rect, e.hidden]));
+  for (const end = Date.now() + STILL_MS; ; await new Promise((r) => setTimeout(r, 100))) {
+    const out = await measure(scope, from);
+    const { elements: [to] } = await measure(toScope, other);
+    if (!out.count) return { ...out, to };
+    if (boxes(out) === boxes(await measure(scope, from))) {
+      const [mine, [its]] = [await nodes(scope, from), await nodes(toScope, other)];
+      const apart = (await mine[0]?.ownerFrame()) !== (await its.ownerFrame()); // a node is comparable in its own frame only
+      if (!apart && await its.evaluate((el, all) => all.includes(el), mine)) throw new SfUiError('BAD_ARGS', 'expect.to is the element itself, or one of those the selector matches: aim it, or the selector, at another', { to: toAim });
+      return { ...out, to };
+    }
+    if (Date.now() >= end) throw new SfUiError('TARGET_MOVED', `the element still moved after ${STILL_MS / 1_000} s, so the two boxes were never read together: wait for it to stop, then measure again`, { boxes: out.elements.map((e) => e.rect) });
+  }
+}
+
+module.exports = { onTop, measure, relate, oneFrame, read };
