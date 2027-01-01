@@ -292,21 +292,35 @@ function charge(led, name, args) {
 // Route first: in a scenario whose requirement matches a tested route, the tools that act on the org or the page wait
 // until sf_run_route ran that route; looks, logins and the run's records stay allowed (finding 2026-12-06 (b)).
 const ACTS = [...CLASSES.readSideEffect, ...CLASSES.uiWrite];
+// More than one positive scenario of a requirement as one user, such as the states of a screen: the requirement does not
+// tell whose route one is, the title it was saved under does.
+const shared = (led, title) => {
+  const of = (t) => [led.plan?.[t]?.requirement, led.plan?.[t]?.persona].map(checks.words).join('\0');
+  return Object.keys(led.plan ?? {}).filter((t) => led.kinds.get(t) !== 'negative' && of(t) === of(title)).length > 1;
+};
+// A replay, or a route saved promoted, frees its scenario for the rest of the run, and its requirement when no other one shares it.
+const ownKey = (title, want) => JSON.stringify([title, want]);
+function lift(led, title, want) {
+  led.lifted ??= new Set();
+  led.lifted.add(ownKey(title, want));
+  if (!shared(led, title)) led.lifted.add(want);
+}
 function routesFor(led, title) {
   const want = checks.words(led.plan?.[title]?.requirement);
-  // Positive scenarios only (an unplanned one is judged positive), and a requirement once a run: a replay lifts it for every later scenario.
-  if (!want || led.kinds.get(title) === 'negative' || led.lifted?.has(want)) return undefined;
+  const own = shared(led, title);
+  // Positive scenarios only (an unplanned one is judged positive), and once a run.
+  if (!want || led.kinds.get(title) === 'negative' || led.lifted?.has(ownKey(title, want)) || (!own && led.lifted?.has(want))) return undefined;
   let entries;
   try { entries = lib.combinations.list({ file: catalogueOf() }); } catch { return undefined; } // no readable catalogue: nothing to replay
   // No catalogue of its own (the bundled routes only): no saved values to show.
   const saved = (() => { try { return lib.combinations.own(catalogueOf()).placeholders ?? {}; } catch (e) { if (e?.code !== 'NO_CATALOGUE') throw e; return {}; } })();
   const apps = [led.app, state.s?.app?.developerName];
-  const routes = entries.filter((c) => c.status !== 'candidate' && checks.words(c.requirement) === want && (!c.app || led.noApp || apps.includes(c.app)))
-    .map(({ id, route, validity }) => {
+  const routes = entries.filter((c) => c.status !== 'candidate' && checks.words(c.requirement) === want && (!own || checks.words(c.task) === checks.words(title)) && (!c.app || led.noApp || apps.includes(c.app)))
+    .map(({ id, task, route, validity }) => {
       const placeholders = [...new Set([...JSON.stringify(route).matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]))];
       // The value each placeholder was saved with (Dave, 2026-12-06: it defaults to the saved record), so the tester can fill it.
       const values = Object.fromEntries(placeholders.filter((n) => saved[n]?.value !== undefined).map((n) => [n, saved[n].value]));
-      return { id, placeholders, ...(Object.keys(values).length && { values }), call: { tool: 'sf_run_route', args: { id, steps: route, ...(validity && { validity }) } } };
+      return { id, task, placeholders, ...(Object.keys(values).length && { values }), call: { tool: 'sf_run_route', args: { id, steps: route, ...(validity && { validity }) } } };
     });
   return routes.length ? { scenario: title, requirement: want, routes } : undefined;
 }
@@ -820,9 +834,9 @@ async function saveRun(led, title, steps, weak, from) {
       id: `${slug}@scenario`, component: slug, container: 'scenario', interaction: 'as the scenario ran', task: title,
       requirement: led.plan?.[title]?.requirement ?? title, ...(replaces && { replaces }), needs, ...(!led.noApp && { app: led.app ?? state.s?.app?.developerName }), route: swappedRoute, validity, literals,
     }, { file: into, promoted, placeholders: entries });
-    // A route promoted now just passed in this run: its requirement waits no more this run, as a replay lifts it.
+    // A route promoted now just passed in this run, so it lifts what a replay of it lifts.
     const want = checks.words(led.plan?.[title]?.requirement);
-    if (promoted && want) (led.lifted ??= new Set()).add(want);
+    if (promoted && want) lift(led, title, want);
     const notes = [literals.length ? `kept a candidate that sf_promote_route refuses: ${lib.combinations.literalMessage(literals)}`
       : unread && 'kept a candidate: a record\'s Name could not be read, so a created Name may be left in a step; check the steps before sf_promote_route',
     doubts.length && `${MAY_FAIL}${doubts.join('; ')}`].filter(Boolean);
@@ -899,10 +913,10 @@ tool('sf_scenario', 'Plan, start and end the scenarios that test the requirement
     const led = (mark.plan || mark.start || mark.end) && checks.ledger(ledgers, id);
     for (const p of mark.plan || []) led.kinds.set(p.title, p.kind);
     if (mark.end && mark.end === mark.start) checks.begin(led, mark.start); // one call does both: a FAIL without trying
-    // The plan keeps each title's requirement; a re-plan that leaves it out keeps the earlier one.
+    // The plan keeps each title's requirement and persona; a re-plan that leaves one out keeps the earlier one.
     if (mark.plan) {
       led.plan = { ...led.plan };
-      for (const { title, requirement, replaces } of mark.plan) if (requirement || replaces) led.plan[title] = { ...led.plan[title], ...(requirement && { requirement }), ...(replaces && { replaces }) };
+      for (const { title, requirement, persona, replaces } of mark.plan) if (requirement || persona || replaces) led.plan[title] = { ...led.plan[title], ...(requirement && { requirement }), ...(persona && { persona }), ...(replaces && { replaces }) };
     }
     let pageFailed;
     if (mark.end) {
@@ -950,8 +964,8 @@ tool('sf_scenario', 'Plan, start and end the scenarios that test the requirement
     if (mark.start && mark.start !== mark.end) {
       const retried = led.open === mark.start;
       checks.begin(led, mark.start);
-      // A retried start keeps a refusal still due; one that brings the plan the first lacked sets it.
-      led.routeFirst = routesFor(led, mark.start) ?? (retried ? led.routeFirst : undefined);
+      // A retried start keeps a refusal still due, unless its plan shows the route as another scenario's; one that brings the plan the first lacked sets it.
+      led.routeFirst = routesFor(led, mark.start) ?? (retried && !shared(led, mark.start) ? led.routeFirst : undefined);
       if (led.routeFirst) out.routeFirst = led.routeFirst.routes;
     }
     // The end can wait a while: a call the client gave up on closes nothing, and nobody reads its answer.
@@ -1676,7 +1690,7 @@ tool('sf_run_route', 'Run a known route in one call: steps, each another sf-test
         const [arg, placeholder] = unfilled(step.args) ?? [];
         if (placeholder) throw new lib.SfUiError('BAD_ARGS', `step ${i} ${step.tool}: ${arg} still holds ${placeholder}; fill it with the value this run tests (route first stays due until a replay with its placeholders filled)`, { step: i, tool: step.tool, arg, placeholder });
       }
-      (led.lifted ??= new Set()).add(led.routeFirst.requirement); delete led.routeFirst;
+      lift(led, led.routeFirst.scenario, led.routeFirst.requirement); delete led.routeFirst;
     }
     // A baseline only reports, so one a hand edit broke counts as none rather than refusing the route.
     const saved = validityShape.safeParse(validity).data;
