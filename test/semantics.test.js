@@ -94,7 +94,7 @@ test('in an iframe of the same process, of another site, and one inside that, no
 // The worlds are those of every frame in the process, so one that closes during the read is often not the element's.
 test('a world that went is passed over, and with none left the element is gone, no org', async () => {
   const held = { 2: 'list' };
-  const els = (worlds) => {
+  const els = (worlds, { clean, detach } = {}) => { // the errors of the two clean-ups
     let tell;
     const send = async (method, { contextId, objectId } = {}) => {
       if (method === 'Runtime.enable') worlds.forEach((id) => tell({ context: { id } }));
@@ -103,9 +103,12 @@ test('a world that went is passed over, and with none left the element is gone, 
       if (method === 'Runtime.callFunctionOn') return { result: { objectId: `${objectId}[0]` } };
       return { nodes: [{ role: { value: 'button' }, name: { value: objectId } }] };
     };
-    const cdp = { on: (_, run) => { tell = run; }, send, detach: async () => {} };
-    return [{ ownerFrame: async () => ({ page: () => ({ context: () => ({ newCDPSession: async () => cdp }) }), evaluate: async () => true }) }];
+    const cdp = { on: (_, run) => { tell = run; }, send, detach: async () => { if (detach) throw new Error(detach); } };
+    return [{ ownerFrame: async () => ({ page: () => ({ context: () => ({ newCDPSession: async () => cdp }) }), evaluate: async (_, arg) => { if (clean && typeof arg === 'string') throw new Error(clean); return true; } }) }];
   };
   assert.equal((await semantics.read(els([1, 2])))[0].name, 'list[0]');
   await assert.rejects(semantics.read(els([1])), { code: 'NOT_FOUND' });
+  const went = 'Target page, context or browser has been closed';
+  assert.equal((await semantics.read(els([2], { clean: went, detach: went })))[0].name, 'list[0]', 'a page that closed needs no clean-up');
+  for (const key of ['clean', 'detach']) await assert.rejects(semantics.read(els([2], { [key]: 'a bug' })), /a bug/, `any other error of ${key} is told`);
 });

@@ -34,7 +34,10 @@ const AT = Symbol('at');
 // What a click or a hover that ran out of time found over its target, as Playwright's log names it, else undefined.
 const coverOf = (e) => (e.name === 'TimeoutError' ? e.message.match(/(<[^\n]*?>)[^\n]* intercepts pointer events/)?.[1].slice(0, 200) : undefined);
 
+// A page or frame that closed, navigated or detached mid-read: what was read stands; any other error is a bug and surfaces.
+const lost = (e) => /context was destroyed|been closed|Target closed|detached/i.test(e?.message);
+
 // Bad usage of verify: it exits 2 with its usage line.
 class Usage extends Error {}
 
-module.exports = { SfUiError, Usage, fetchCoded, coverOf, AT };
+module.exports = { SfUiError, Usage, fetchCoded, coverOf, lost, AT };

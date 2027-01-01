@@ -3,7 +3,7 @@
 // Act by role and accessible name inside a scope (component host, modal, page), optionally inside the one
 // table row containing some text. A miss or a tie throws with what was there, so the agent can re-aim.
 // ponytail: rows are ARIA rows (tables, grids); a list of cards with no row role is scoped by component instead.
-const { SfUiError, coverOf, AT } = require('./errors');
+const { SfUiError, coverOf, lost, AT } = require('./errors');
 const { composed } = require('./composed');
 const { within: inTime } = require('./wait');
 const windows = require('./window');
@@ -36,8 +36,6 @@ const MASK = `({ queryAll(root) {
   }
   return [root];
 } })`;
-// A page or frame that closed, navigated or detached mid-read: what was read stands; any other error is a bug and surfaces.
-const lost = (e) => /context was destroyed|been closed|Target closed|detached/i.test(e?.message);
 // The page-side reader, loaded on first use. ponytail: lazy, layer.js requires this file.
 const layerRead = () => require('./layer').read;
 const setPicklist = (...a) => require('./form').setPicklist(...a); // form requires act, so loaded on first use
