@@ -689,6 +689,7 @@ test('a press of Tab to a control is one check by its key and aim: reached, and 
   const [bare, unsaid] = [code(out(false)), code(out(null, { unknown: 'it moves' }))];
   assert.deepEqual([bare.code, bare.evidence.presses, unsaid.code, unsaid.evidence.unknown], ['FOCUS_NOT_SHOWN', 3, 'CANNOT_TELL', 'it moves']);
   assert.match(bare.message, /drawn the same with the focus and without it/);
+  assert.deepEqual([unsaid, code(out(null, { unknown: 'it went', focusLost: true }))].map((e) => e.evidence.focusLost), [undefined, true]);
   const args = { key: 'Tab', to: { name: 'Save' }, focusShows: true };
   const rec = (o, err, a = args) => checks.map('sf_press', a, o, err);
   const passed = rec(out(true));

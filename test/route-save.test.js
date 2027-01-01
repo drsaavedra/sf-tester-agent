@@ -1518,6 +1518,17 @@ test('a press of Tab whose focus cannot be told stays in the route, without the 
   assert.equal((await call('sf_press', { ...args, focusShows: true })).body.code, 'CANNOT_TELL', 'control: the call itself still throws');
 });
 
+test('a press that ends with the focus elsewhere is a failed act, and no step', { timeout: 30_000 }, async (t) => {
+  const { call, saved } = await serve(t);
+  const kept = [];
+  for (const name of ['Ticking', 'Leaving']) {
+    const end = await run(call, name, 'PASS', [open, ['sf_press', { key: 'Tab', to: { name }, focusShows: true }], ['sf_api', check]]);
+    assert.equal(end.body.route?.saved, true, JSON.stringify(end.body));
+    kept.push(saved().at(-1).route.map((x) => x.tool).includes('sf_press'));
+  }
+  assert.deepEqual(kept, [true, false]);
+});
+
 test('a press that no Tab can hold, or whose to names no control, is refused, in a route before its first step', { timeout: 30_000 }, async (t) => {
   const { call } = await serve(t);
   for (const args of [{ key: 'Enter', to: { name: 'Save' } }, { key: 'Tab', focusShows: true }, { key: 'Tab', to: { role: 'button' } }, { key: 'Tab', to: { name: 'Save', selector: 'button' } }]) {

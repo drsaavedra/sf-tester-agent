@@ -820,7 +820,7 @@ async function focusShows(page, { frame, at }) {
     if (!on.png) return cannot(why);
     if (await turn(false)) return cannot('the page gives the focus back to it, so it was not seen without');
     const off = await picture(on.clip);
-    if (!await turn(true)) return cannot('it did not take the focus back after it lost it, so the focus is elsewhere now');
+    if (!await turn(true)) return { ...cannot('it did not take the focus back after it lost it, so the focus is elsewhere now'), focusLost: true };
     const again = await look();
     if (!again) return cannot('it left the window when it lost the focus, and did not come back with it');
     if (!off || !again.png) return cannot(why);

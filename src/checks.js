@@ -243,9 +243,9 @@ function checkPress({ key, to, focusShows }) {
 
 // The focus on the control that Tab reached, held to show.
 function expectFocus(out) {
-  const { focusShows, unknown, offPage, presses, control } = out;
+  const { focusShows, unknown, offPage, focusLost, presses, control } = out;
   const which = `${control.role} "${control.name}"`;
-  if (focusShows === null) throw new SfUiError(CANNOT_TELL, `Tab reached ${which}, but whether its focus shows cannot be told: ${unknown}. This is no pass and no fail: report it as not measured`, { presses, control, focusShows, unknown });
+  if (focusShows === null) throw new SfUiError(CANNOT_TELL, `Tab reached ${which}, but whether its focus shows cannot be told: ${unknown}. This is no pass and no fail: report it as not measured`, { presses, control, focusShows, unknown, ...(focusLost && { focusLost }) });
   if (!focusShows) throw new SfUiError('FOCUS_NOT_SHOWN', `Tab reached ${which}, but ${offPage ? 'it is off the page, so no user sees it with the focus' : 'it shows no text cursor and is drawn the same with the focus and without it, selected text aside'}`, { presses, control, focusShows, ...(offPage && { offPage }) });
   return out;
 }

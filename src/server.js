@@ -204,7 +204,7 @@ const captured = (name, run) => async (args, extra = {}) => {
     const key = led && name === 'sf_wait' && args.timeoutMs !== 0 && ['TIMEOUT', 'TEXT_COVERED', 'NO_DIALOG'].includes(e.code) && waitKey(args); // 0 checks once: no wait
     if (key && !led.waits.has(key)) led.waits.set(key, began);
     if (led && name === 'sf_wait' && e.code === 'TEXT_LEFT') led.waits.set(leftKey(args), began);
-    if (name === 'sf_press' && e.code === checks.CANNOT_TELL) untold = e; // Tab reached the control, where the next key goes: still a step
+    if (name === 'sf_press' && e.code === checks.CANNOT_TELL && !e.evidence.focusLost) untold = e; // the control has the focus, and takes the next key: still a step
     else {
       if (led && arms(name, args)) Object.assign(led, { lastEntry: undefined, lost: true });
       throw e;

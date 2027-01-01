@@ -2609,6 +2609,9 @@ test('press Tab says that the control is off the page, and not so for one that s
   assert.deepEqual([shows, away], [null, undefined]);
   assert.match(why, /^it left the window when it lost the focus/);
   assert.equal(await here(), 'save');
+  await open('<button id="save" onblur="this.disabled = true; document.querySelector(\'#next\').focus()">Save</button><button id="next">Next</button>');
+  const lost = await to({ selector: '#save' }, 'Tab', true);
+  assert.deepEqual([lost.focusShows, lost.focusLost, await here()], [null, true, 'next'], 'one that gives the focus to another');
 });
 
 test('press Tab takes the text cursor for a sign of focus where one is drawn and a user types, and names it, no org', { timeout: 60_000 }, async (t) => {
