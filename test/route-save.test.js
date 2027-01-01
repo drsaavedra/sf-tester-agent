@@ -2231,6 +2231,9 @@ test('end save: under auto, a stays wait that passed only after its text left ke
   const stays = ['sf_wait', { text: 'Done', stays: true, timeoutMs: 5_000 }];
   for (const [env, calls, step] of [
     [{ STUB_LEAVES: '500', STUB_BACK: '1500' }, [stays, stays], 1],
+    // The same check, aimed or written in another way.
+    [{ STUB_LEAVES: '500', STUB_BACK: '1500' }, [stays, ['sf_wait', { ...stays[1], exact: false }]], 1],
+    [{ STUB_LEAVES: '500', STUB_BACK: '1500' }, [stays, ['sf_wait', { ...stays[1], inModal: false }]], 1],
     [{ STUB_LEAVES: '500', STUB_BACK: '1500' }, [stays, ['sf_press', { key: 'Late' }], stays]],
     [{}, [stays, stays]],
   ]) {

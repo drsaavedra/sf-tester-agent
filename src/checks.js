@@ -215,6 +215,8 @@ function expectReading(out, { path, value, tolerance = 0 }) {
 
 const AIM = ['selector', 'name', 'role', 'text', 'row', 'column', 'nth', 'recordId', 'lwcApiName', 'lwcNth', 'inModal', 'frame', 'flexiPageApiName'];
 const pick = (args, keys) => Object.fromEntries(keys.filter((k) => args[k] !== undefined).map((k) => [k, args[k]]));
+// The one condition of an sf_wait, as its check names it: a retry with another aim is the same check.
+const waited = ({ text, gone, exact, stays }) => (gone || exact || stays ? { text, ...(gone && { gone: true }), ...(exact && { exact: true }), ...(stays && { stays: true }) } : text);
 // The record a call makes, or null: a tool that does not check, or an error that is not a check outcome.
 function map(tool, args, out, err) {
   const code = err && err.code; // a raw Playwright TimeoutError has none: the thing was never looked for
@@ -241,7 +243,7 @@ function map(tool, args, out, err) {
     return make('layout', value, pass ? at(out, path) ?? null : got.actual ?? null, { ...pick(args, AIM), path, ...(tolerance && { tolerance }) });
   }
   if (tool === 'sf_wait') {
-    const cond = args.gone || args.exact || args.stays ? { text: args.text, ...(args.gone && { gone: true }), ...(args.exact && { exact: true }), ...(args.stays && { stays: true }) } : args.text;
+    const cond = waited(args);
     const actual = pass ? (args.any ? (got.matched ? { ...got.matched, ...pick(got, ['found']) } : null) : got.found ?? cond) : code === 'TEXT_COVERED' ? { covered: got.covered } : code === 'TEXT_LEFT' ? pick(got, ['afterMs', 'coveredBy', 'movedTo']) : null; // covered: the text was there, under a layer; afterMs: it showed for so long
     // An error toast that a condition with no type met does not show that the wait meant the error.
     const met = pass && args.any && got.matched;
@@ -262,4 +264,4 @@ function map(tool, args, out, err) {
   }
 }
 
-module.exports = { noteAccess, accessOf, samePersona, keyed, words, decide, isPx, LAYOUT, NEEDS_EXPECT, LIST_UNCHECKED, at, AIM, expectReading, record, weak, ledger, noteError, noteApex, free, sweep, begin, finish, latest, drain, recorded, map, FAIL };
+module.exports = { noteAccess, accessOf, samePersona, keyed, words, decide, isPx, LAYOUT, NEEDS_EXPECT, LIST_UNCHECKED, at, AIM, expectReading, record, weak, ledger, noteError, noteApex, free, sweep, begin, finish, latest, drain, recorded, waited, map, FAIL };

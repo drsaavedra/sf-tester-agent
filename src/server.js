@@ -186,7 +186,7 @@ const byPlace = (name, args) => name === 'sf_apex' && args?.call !== undefined;
 // long, up to WAIT_MAX_MS, and ends as soon as the text shows. An act on the page in between starts the count again.
 const WAIT_MAX_MS = 120_000;
 const waitKey = ({ timeoutMs, session, ...own }) => JSON.stringify(Object.entries(own).sort());
-const leftKey = (args) => `left ${waitKey(args)}`; // the same wait with stays, once its text left: no longer wait puts that right
+const leftKey = (args) => `left ${JSON.stringify(checks.waited(args))}`; // the same check with stays, once its text left: no longer wait puts that right
 const LIST_EDITS = ['edit', 'massEdit', 'changeOwner', 'move']; // the sf_list actions that save a change to a record
 const captured = (name, run) => async (args, extra = {}) => {
   const led = ledgers.get(state.id);
