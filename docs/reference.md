@@ -1667,7 +1667,7 @@ Some codes have cases that their message in the table does not show:
   is in it. To check it, use `expect: { "path": "elements.0.contrast.ok", "value": true }`. With a `selector`, this path checks only the first match.
   - `needs` is 4.5, or 3 for large text (24 px, or 18.66 px and bold). `ratio` is the measured value, and `ok` tells if it is sufficient. When the element has more
     than one text, the answer is for the `text` with the lowest margin.
-  - For a password, and for a text that CSS draws as dots, `text` is `password`. The tool never gives the real text.
+  - For a password, and for a text that CSS draws as dots, `text` is `password`. The tool never gives the real text. In the results of `sf_measure` and `sf_on_top`, `label` also has `password` in its place.
   - A disabled control and its label have no minimum: `ok` is `true`, with `exempt: "disabled"`.
   - `unknown` gives the reason when the tool cannot calculate the contrast. Examples are a gradient, an image, a filter, a text shadow, a layer over the text, and colours that continue to change.
     There is then no `ok`. If a different text in the element is too low, the answer is that text, with `ok: false`.

@@ -123,8 +123,8 @@ test('the contrast of a text over what is under it, no org', { timeout: 120_000 
     await page.locator('#w').evaluate((e) => { e.type = 'text'; });
     assert.equal((await got('w')).text, 'password', 'nor one the page switched to show');
     assert.deepEqual(await got('e'), { unknown: 'no text drawn' });
-    await set('<input id="a" value="4111" placeholder="Card"><p id="b">4111</p><p id="c" data-key="4111"></p><input id="d" placeholder="Card">', '* { -webkit-text-security: disc } #c::before { content: attr(data-key) }');
-    assert.deepEqual(await Promise.all(['a', 'b', 'c', 'd'].map(async (id) => (await got(id)).text)), ['password', 'password', 'password', 'Card'], 'nor a text that CSS draws as dots');
+    await set('<input id="a" value="4111" placeholder="Card"><p id="b">4111</p><p id="c" data-key="4111"></p><input id="d" placeholder="Card"><select id="s"><option value="">4111</option></select>', '* { -webkit-text-security: disc } #c::before { content: attr(data-key) }');
+    assert.deepEqual(await Promise.all(['a', 'b', 'c', 'd', 's'].map(async (id) => (await got(id)).text)), ['password', 'password', 'password', 'Card', 'password'], 'nor a text that CSS draws as dots');
     await set(['button', 'submit', 'reset'].map((type) => `<input id="${type}" type="${type}" value="">`).join('') + '<input id="own" type="submit"><input id="date" type="date">', 'input { width: 90px; height: 30px }');
     for (const id of ['button', 'submit', 'reset']) assert.deepEqual(await got(id), { unknown: 'no text drawn' }, `an empty ${id}`);
     assert.deepEqual([(await got('own')).text, (await got('date')).text], ['submit', 'date'], 'the word Chrome draws for a submit, and the format of a date');

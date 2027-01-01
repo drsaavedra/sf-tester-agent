@@ -247,6 +247,18 @@ test('layer measure adds control and contrast only when asked, no org', { timeou
     assert.deepEqual([many.count, many.elements.length, many.elements[49].control.name], [52, 50, 'Many']);
   });
 
+  await t.test('with a label that gives no text drawn as dots, as onTop gives none', async () => {
+    await open('<style>.dots { -webkit-text-security: disc } #over { position: fixed; inset: 0 0 auto; height: 200px; background: #eee }</style><p class="dots" id="key"> <b>4111</b> </p><div id="row">Key <b class="dots">4111</b> end</div><select class="dots"><option>4111</option></select><textarea class="dots">4111</textarea><div id="plain">Own</div>');
+    const labels = async (selector) => (await layer.measure(body, { selector, contrast: true })).elements.map((e) => e.label);
+    assert.deepEqual([await labels('#key'), await labels('#row'), await labels('select'), await labels('textarea')], [['password'], ['Key password end'], ['password'], ['password']]);
+    await page.evaluate(() => Object.defineProperty(document.querySelector('#plain'), 'textContent', { get: () => 'Light' }));
+    assert.deepEqual(await labels('#plain'), ['Light'], "what LWC's synthetic shadow gives for a component stays");
+    await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div id="over" class="dots">4222</div>'));
+    const under = JSON.stringify([await layer.onTop(page.locator('#key')), await layer.onTop(page.locator('#row'))]);
+    assert.match(under, /"label":"password"/);
+    assert.doesNotMatch(under, /4111|4222/);
+  });
+
   await t.test('of the control itself when its label stands for it, and the rest of what is drawn', async () => {
     // As SLDS draws them: a checkbox hidden beside its label, a toggle hidden inside it.
     await open(`<style>input.off { position: absolute; width: 1px; height: 1px; opacity: 0 }</style>

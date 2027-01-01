@@ -209,7 +209,9 @@ async function contrastOf(els) {
       const empty = n.matches(':placeholder-shown');
       // A date box draws its format, and a submit with no value its own word; an empty value draws nothing.
       const bare = /^(text|search|tel|url|email|number|textarea|button)$/.test(n.type) || (/^(submit|reset)$/.test(n.type) && n.hasAttribute('value'));
-      const words = n.localName === 'select' ? n.selectedOptions[0]?.label : empty ? n.placeholder : secret(n, css(n)) ? n.value && 'password' : n.value || (bare ? '' : n.type);
+      const list = n.localName === 'select';
+      const own = list ? n.selectedOptions[0]?.label : n.value;
+      const words = empty ? n.placeholder : secret(n, css(n)) ? own && 'password' : own || (bare || list ? '' : n.type);
       if (!words) return;
       const c = empty ? getComputedStyle(n, '::placeholder') : css(n);
       // Where the text is: inside the padding, and in a textarea its first line.

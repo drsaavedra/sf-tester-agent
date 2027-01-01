@@ -131,7 +131,14 @@ const read = composed(function read(el, { centre = false, hit = true, styles = [
     return false;
   };
   const hosts = (n) => { const out = []; for (let r = n.getRootNode(); r.host && out.length < 3; r = r.host.getRootNode()) out.push(r.host.localName); return out; };
-  const text = (n) => (n.getAttribute('aria-label') || n.getAttribute('title') || n.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+  // The text in n, each part that CSS draws as dots as the word password.
+  const wordsIn = (n) => {
+    const walker = document.createTreeWalker(n, NodeFilter.SHOW_TEXT);
+    const parts = [];
+    for (let t = walker.nextNode(); t; t = walker.nextNode()) parts.push(/\S/.test(t.data) && secret(t.parentElement) ? 'password' : t.data);
+    return parts.includes('password') ? parts.join('') : n.textContent || '';
+  };
+  const text = (n) => (n.getAttribute('aria-label') || n.getAttribute('title') || wordsIn(n)).replace(/\s+/g, ' ').trim().slice(0, 60);
   const describe = (n) => ({ tag: n.localName, label: text(n), hosts: hosts(n) });
   const area = (b) => Math.max(0, b.right - b.left) * Math.max(0, b.bottom - b.top);
   // The boxes from n up that el moves with, each with its style, and the position left with no containing block: an absolute
