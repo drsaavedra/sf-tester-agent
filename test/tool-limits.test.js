@@ -217,6 +217,17 @@ test('the agent tests a display density only when asked, one scenario each, and 
   assert.match(agent, /Put the user's own back the same way before `end`, also on a FAIL or early stop, with 11 calls left; no menu then: open the page, wait, click once more, never `end`\. Not back: report the user and their own density\./);
 });
 
+// The tools check accessibility only when told to, so the agent holds when to ask, which key acts on what, and that "cannot tell" is no pass.
+test('the agent checks accessibility only when asked, and reports what cannot be told as not measured', () => {
+  const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
+  assert.match(agent, /Only when the requirement, the brief or its prototype asks for accessibility \(keyboard, focus, screen reader, contrast\), check the part it asks for\./);
+  assert.match(agent, /`sf_press` `Tab` with `to`, and `focusShows: true` when the focus must show; then, with no `to`, `Enter` on a button or link, `Space` on a checkbox or toggle, and a check of what that did \(`sf_wait`, or `elements\.0\.control\.checked`\)\./);
+  // Tab reaches one tab of a set only, and the picture without the focus can set off a page that acts on blur.
+  assert.match(agent, /For a tab of a tab set, aim `to` at the selected tab and go on with the arrow keys\. `to` takes the focus away and gives it back by script, so what a page does on blur or focus there can come from the tool\./);
+  assert.match(agent, /The rest is `sf_measure` with `expect`: `elements\.0\.control\.name` for a stated name, else `elements\.0\.control\.named` true; `elements\.0\.contrast\.ok` true\./);
+  assert.match(agent, /Report `CANNOT_TELL` as not measured, with its reason, never as a pass, and do not rerun for its `weak`\./);
+});
+
 // Every literal no('X') reason end gives is named in sf_scenario's description; a no(code) from an error is not scanned.
 test('sf_scenario names every route reason end can give', { timeout: 30_000 }, async () => {
   const { tools: listed } = await client.listTools();
