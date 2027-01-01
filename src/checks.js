@@ -262,7 +262,7 @@ function expectRelations(out, { relations, tolerance = RELATION_PX }) {
   const blank = [e, to].find((x) => x && unseen(x));
   const why = !e ? `no element matches, so none is ${relations.join(', ')} to ${said(to)}`
     : blank ? `${said(blank)} has no box or is hidden by CSS, so it holds no relation`
-    : `${said(e)} against ${said(to)}: ${failed.map((r) => `${r} is off by ${off(r, e)} px`).join(', ')} (tolerance ${tolerance} px)`;
+    : `${said(e)} against ${said(to)}: ${failed.map((r) => `${r} is off by ${off(r, e)} px`).join(', ')}${failed.some((r) => r !== 'sameRow') ? ` (tolerance ${tolerance} px)` : ''}`;
   throw new SfUiError('MEASURE_MISMATCH', `${why}${count > 1 ? `; ${misses.length} of ${count} matches fail` : ''}`, { expected: relations, failed, tolerance, ...(count > 1 && { element }), actual: { box: e?.rect ?? null, to: to.rect } });
 }
 

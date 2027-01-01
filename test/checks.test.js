@@ -638,7 +638,9 @@ test('every relation above has a test, and a tolerance widens all but sameRow', 
   const near = rect(105, 89, 100, 20); // 5 px over the left edge, 1 px short of the row
   assert.equal(related([near], { relations: ['leftOf'], tolerance: 5 }), undefined);
   assert.match(related([near], { relations: ['leftOf', 'sameRow'], tolerance: 0 }).message, /^MEASURE_MISMATCH: button "B0" against button "Add": leftOf is off by 5 px, sameRow is off by 1 px \(tolerance 0 px\)$/);
-  assert.deepEqual(related([near], { relations: ['leftOf', 'sameRow'], tolerance: 5 }).evidence.failed, ['sameRow']);
+  const row = related([near], { relations: ['leftOf', 'sameRow'], tolerance: 5 });
+  assert.deepEqual(row.evidence.failed, ['sameRow']);
+  assert.match(row.message, /sameRow is off by 1 px$/, 'no tolerance beside a miss that takes none');
 });
 
 test('a relation fails for one match of several, for none, and for a box that does not show', () => {
