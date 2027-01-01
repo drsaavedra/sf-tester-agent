@@ -208,22 +208,68 @@ const list = composed((found, { kinds, selectors }) => {
 
 // What the page's CSS says of each element, in the order of the cascade: { said: [[property, value, important]], counts }. counts is false where
 // the rule names any element (*), or a state that a press leaves (hover, focus).
-async function rulesOf(els) {
+const rulesOf = (els) => matched(els, ({ matchedCSSRules, inlineStyle }) => {
+  const rules = matchedCSSRules.filter(({ rule }) => rule.origin === 'regular').map(({ rule, matchingSelectors }) => ({
+    said: said(rule.style), counts: matchingSelectors.some((k) => !/(^|[\s>+~])\*$|:(hover|focus|active)/.test(rule.selectorList.selectors[k].text)),
+  }));
+  return inlineStyle ? [...rules, { said: said(inlineStyle), counts: true }] : rules;
+});
+const said = (style) => style.cssProperties.filter((p) => !p.disabled).map((p) => [p.name, p.value.replace(/\s*!important$/i, ''), !!p.important]);
+// pick of what Chrome's own styles pane reads for each element.
+async function matched(els, pick) {
   if (!els.length) return [];
   return held(els, async (cdp, ids) => {
     await cdp.send('DOM.enable');
     await cdp.send('DOM.getDocument', { depth: 0 }); // no node has an id before it
     await cdp.send('CSS.enable');
-    const said = (style) => style.cssProperties.filter((p) => !p.disabled).map((p) => [p.name, p.value.replace(/\s*!important$/i, ''), !!p.important]);
     return Promise.all(ids.map(async (objectId) => {
       const { nodeId } = await cdp.send('DOM.requestNode', { objectId });
-      const { matchedCSSRules, inlineStyle } = await cdp.send('CSS.getMatchedStylesForNode', { nodeId });
-      const rules = matchedCSSRules.filter(({ rule }) => rule.origin === 'regular').map(({ rule, matchingSelectors }) => ({
-        said: said(rule.style), counts: matchingSelectors.some((k) => !/(^|[\s>+~])\*$|:(hover|focus|active)/.test(rule.selectorList.selectors[k].text)),
-      }));
-      return inlineStyle ? [...rules, { said: said(inlineStyle), counts: true }] : rules;
+      return pick(await cdp.send('CSS.getMatchedStylesForNode', { nodeId }));
     }));
   });
+}
+
+// What a press leaves that a selector asks for: mouse (:hover, :active), focus. One inside :not() asks for the page at rest.
+const askedBy = (selector) => {
+  const bare = selector.replace(/:not\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)/gi, '');
+  return [/:(hover|active)\b/i.test(bare) && 'mouse', /:focus\b/i.test(bare) && 'focus'].filter(Boolean);
+};
+// The rules that say something of each element, then of each that it inherits from, the nearest first: [[{ said, by }]]. by: what a press leaves that
+// the rule needs, when it matches only with that.
+const levelsOf = (els) => matched(els, (own) => [own, ...(own.inherited ?? [])].map(({ matchedCSSRules, inlineStyle }) => [
+  ...matchedCSSRules.map(({ rule, matchingSelectors }) => {
+    const ways = (selectors) => { const all = selectors.map(askedBy); return all.every((a) => a.length) ? all.flat() : []; };
+    return { said: said(rule.style), by: [...ways(matchingSelectors.map((k) => rule.selectorList.selectors[k].text)), ...(rule.nestingSelectors ?? []).flatMap((s) => ways(s.split(',')))] };
+  }),
+  ...(inlineStyle ? [{ said: said(inlineStyle), by: [] }] : []),
+]));
+// The name of each declaration that can set a part of a style, a shorthand too.
+const setBy = (part) => {
+  const [, side] = part.match(/^border(Top|Right|Bottom|Left)?Color$/) ?? [];
+  if (/^border.*Color$/.test(part)) return new RegExp(`^(all|border(-(${side ?? 'top|right|bottom|left'}|block|inline)(-(start|end))?)?(-(color|width|style))?)$`, 'i');
+  if (/Radius$/.test(part)) return /^(all|border(-\w+-\w+)?-radius)$/;
+  return { color: /^(all|color)$/, fontSize: /^(all|font|font-size)$/, backgroundColor: /^(all|background|background-color)$/, width: /^(all|(min-|max-)?(width|inline-size))$/, height: /^(all|(min-|max-)?(height|block-size))$/ }[part];
+};
+// What a press leaves that changes a part now: of the rules that set it, on the element or, when it inherits it, on what it inherits from. A var() is looked up too.
+function pressed(levels, name, inherits, seen = new Set()) {
+  for (const rules of inherits ? levels : levels.slice(0, 1)) {
+    const sets = rules.flatMap(({ said: all, by }) => all.filter(([n]) => name.test(n)).map(([, value]) => ({ value, by })));
+    const found = sets.flatMap((x) => x.by);
+    for (const [, v] of sets.flatMap(({ value }) => [...value.matchAll(/var\(\s*(--[^\s,()]+)/g)])) {
+      if (!seen.has(v)) found.push(...pressed(levels, { test: (n) => n === v }, true, seen.add(v)));
+    }
+    if (found.length || sets.some(({ value }) => !/^(inherit|unset)$/i.test(value))) return [...new Set(found)];
+  }
+  return [];
+}
+// Why a part that the mouse or the focus changes is not compared, and the step that lifts it. on: whether the element itself has them.
+function resting(by, on) {
+  const all = by.length > 1 && by.some((k) => on[k]) ? [on.mouse ? 'mouse' : 'focus'] : ['mouse', 'focus'].filter((k) => by.includes(k));
+  const [why, step] = [0, 1].map((n) => all.map((k) => ({
+    mouse: on.mouse ? ['the mouse is over it', 'sf_hover another element'] : ['the mouse is over an element that its CSS names', 'sf_hover one outside that'],
+    focus: [on.focus ? 'it has the focus' : 'an element that its CSS names has the focus', 'sf_press Tab to move the focus'],
+  }[k][n])).join(' and '));
+  return `${why}: ${step}, then compare again`;
 }
 
 // The look of an element that its rules set: a colour as the page computes it, a size in px. more: its box is not its text's alone.
@@ -373,9 +419,11 @@ async function read(browser, { path: file, root = 'body', press = [], text, sele
   })(), Date.now() + timeout, 'the file')).catch(timedOut('the prototype was not read', { path: file }));
 }
 
-// What the page draws for each part of a style (want): { differs: { part: [expected, page] }, unread: { part: why }, during }; one that differs under the
-// mouse or in focus is unread. text: el holds a text, and more: others too. The box of a text is the nearest element round it that paints one and holds nothing else.
-const lookAgainst = composed((el, { want, text, more, px }) => {
+// What the page draws for each part of a style (want): { differs: { part: [expected, page] }, unread: { part: why }, during, up, on, control }. more: el
+// holds other texts too. The box of a text is the nearest element round it that paints one and holds nothing else, up steps above el. on: whether the
+// mouse and the focus are on either of the two. control: the same of the control that el is or stands in.
+const lookAgainst = composed((el, { want, kind, more, px }) => {
+  const text = kind === 'text';
   const pen = new OffscreenCanvas(1, 1).getContext('2d');
   const rgba = (colour) => { // in any notation Chrome gives, as four numbers of 0 to 255
     pen.fillStyle = '#000';
@@ -418,11 +466,9 @@ const lookAgainst = composed((el, { want, text, more, px }) => {
   }
   const moving = [el, holder].some((n) => n.getAnimations().some((a) => a.playState === 'running' && a.effect.getComputedTiming().endTime !== Infinity));
   // The name is given because a page with no doctype takes :hover alone for links only.
-  const hovered = [el, holder].some((n) => n.matches(`${n.localName}:hover`));
-  if (!hovered && ![el, holder].some((n) => n.matches(':focus'))) return { differs, unread, during: moving ? 'an animation' : undefined };
-  const rest = hovered ? 'the mouse is over it: sf_hover another element, then compare again' : 'it has the focus: sf_press Tab to move the focus, then compare again';
-  for (const [part, [, page]] of Object.entries(differs)) unread[part] = `${page} now, but ${rest}`;
-  return { differs: {}, unread };
+  const has = (...all) => ({ mouse: all.some((n) => n.matches(`${n.localName}:hover`)), focus: all.some((n) => n.matches(':focus')) });
+  const control = kind === 'control' ? el : standsFor(el, 'control');
+  return { differs, unread, during: moving ? 'an animation' : undefined, up: chain(el).indexOf(holder), on: has(el, holder), control: kind === 'control' || control !== el ? has(control) : {} };
 });
 
 // Each element of the prototype (mine) with the page's (theirs) of its role and label, as a Map: several pair up in order or, when the page has more or fewer,
@@ -528,7 +574,8 @@ function moved(pairs, asked, told, unread) {
 }
 
 // Holds what read returned (elements) to what scope (a locator) draws. ignore: [{ ids, reason }], what is not the design. only: the ids to hold now. Returns
-// { passed, ignored, told, unread }, or throws PROTOTYPE_MISMATCH with these and failed: [{ id, <what>: { expected, page } }]. told is no failure.
+// { passed, ignored, told, unread, notCompared }, or throws PROTOTYPE_MISMATCH with these and failed: [{ id, <what>: { expected, page } }]. told is no
+// failure. notCompared: how many elements are in neither passed nor failed, since something that a step can change kept them from being read.
 const compare = (scope, elements, { timeout = READ_MS, ...options } = {}) => byDeadline(holding((keep) => against(scope, elements, options, keep)), Date.now() + timeout, 'the page')
   .catch(timedOut('nothing was compared (wait until the page answers, or compare one component of it)'));
 async function against(scope, elements, { ignore = [], only }, keep) {
@@ -554,9 +601,10 @@ async function against(scope, elements, { ignore = [], only }, keep) {
   const unread = (e, what, why) => { (gaps[e.id] ??= {})[what] = why; };
   const hider = await root.evaluate(composed((n) => { const by = hiderOf(n); return by && tagOf(by); }));
   const hides = hider && `${hider} hides this part of the page from assistive tech, so no control or heading of it can be read: check it with sf_wait`;
+  const [off, open] = [[], new Set()]; // off: each element whose look differs. open: those not compared
   for (const e of asked) {
     const q = pairs.get(e);
-    if (!q && hides && e.kind !== 'text') { unread(e, 'presence', hides); continue; }
+    if (!q && hides && e.kind !== 'text') { unread(e, 'presence', hides); open.add(e); continue; }
     if (!q) {
       const other = instead.get(e);
       if (other) fail(e, 'label', e.label, other.label); else fail(e, 'presence', 'shown', 'not shown');
@@ -575,22 +623,36 @@ async function against(scope, elements, { ignore = [], only }, keep) {
     if (!e.style) continue;
     const k = theirs.indexOf(q);
     if (!els[k]) { unread(e, 'style', 'the page draws it with another element'); continue; }
-    const seen = await els[k].evaluate(lookAgainst, { want: e.style, text: q.kind === 'text', more: more[k], px: RELATION_PX });
-    const parts = Object.entries(seen.differs);
-    if (parts.length) fail(e, 'style', ...[0, 1].map((n) => Object.fromEntries(parts.map(([part, v]) => [part, v[n]]))), seen.during && { during: seen.during });
-    if (Object.keys(seen.unread).length) unread(e, 'style', seen.unread);
+    const seen = await els[k].evaluate(lookAgainst, { want: e.style, kind: q.kind, more: more[k], px: RELATION_PX });
+    if (Object.keys(seen.differs).length) off.push({ e, el: els[k], ...seen });
+    else if (Object.keys(seen.unread).length) unread(e, 'style', seen.unread);
+  }
+  // A look that the mouse or the focus changes, by a rule or as it is on a control whose script can answer it, is no failure, and no pass.
+  const boxes = [];
+  for (const x of off) boxes.push(x.up ? keep(await x.el.evaluateHandle(composed((n, up) => chain(n)[up]), x.up)) : x.el);
+  const levels = await levelsOf([...off.map((x) => x.el), ...boxes]);
+  for (const [n, { e, differs, unread: gap, during, on, control }] of off.entries()) {
+    const parts = [];
+    for (const [part, v] of Object.entries(differs)) {
+      const own = /^(color|fontSize)$/.test(part);
+      const by = pressed(levels[own ? n : off.length + n], setBy(part), own);
+      const has = by.length ? by : ['mouse', 'focus'].filter((k) => control[k]);
+      if (has.length) { gap[part] = `${v[1]} now, but ${resting(has, by.length ? on : control)}`; open.add(e); } else parts.push([part, v]);
+    }
+    if (parts.length) fail(e, 'style', ...[0, 1].map((i) => Object.fromEntries(parts.map(([part, v]) => [part, v[i]]))), during && { during });
+    if (Object.keys(gap).length) unread(e, 'style', gap);
   }
   const counted = new Map([...pairs].filter(([p]) => !ignored.has(p.id)));
   const mineOf = new Map([...counted].map(([p, q]) => [q, p]));
   for (const [e, expected] of moved(counted, asked, told, unread)) fail(e, 'position', expected, neighbours(counted.get(e), [...mineOf.keys()]).map(([r, q]) => `${r} ${mineOf.get(q).id}`));
 
-  const held = [...asked].filter((e) => !gaps[e.id]?.presence); // one that no one could look for did not pass
-  if (!held.length) throw new SfUiError('NOT_FOUND', `nothing was compared: ${hides}`, { unread: [...asked].map((e) => e.id) });
-  const answer = { passed: held.filter((e) => !failures.has(e)).map((e) => e.id), ...(ignored.size && { ignored: Object.fromEntries(ignored) }), ...(Object.keys(notes).length && { told: notes }), ...(Object.keys(gaps).length && { unread: gaps }) };
+  if ([...asked].every((e) => gaps[e.id]?.presence)) throw new SfUiError('NOT_FOUND', `nothing was compared: ${hides}`, { unread: [...asked].map((e) => e.id) });
+  const notCompared = [...open].filter((e) => !failures.has(e)).length;
+  const answer = { passed: [...asked].filter((e) => !failures.has(e) && !open.has(e)).map((e) => e.id), ...(notCompared && { notCompared }), ...(ignored.size && { ignored: Object.fromEntries(ignored) }), ...(Object.keys(notes).length && { told: notes }), ...(Object.keys(gaps).length && { unread: gaps }) };
   if (!failures.size) return answer;
   const failed = [...asked].filter((e) => failures.has(e)).map((e) => ({ id: e.id, ...failures.get(e) }));
   const said = failed.slice(0, 5).map(({ id, ...what }) => `${id} (${Object.entries(what).map(([k, v]) => (k === 'presence' ? 'not shown' : `${k} ${JSON.stringify(v.page)}, not ${JSON.stringify(v.expected)}`)).join('; ')})`);
-  throw new SfUiError('PROTOTYPE_MISMATCH', `${failed.length} of ${held.length} elements differ from the prototype: ${said.join(', ')}${failed.length > 5 ? ` and ${failed.length - 5} more` : ''}`, { failed, ...answer });
+  throw new SfUiError('PROTOTYPE_MISMATCH', `${failed.length} of ${asked.size - notCompared} elements differ from the prototype: ${said.join(', ')}${failed.length > 5 ? ` and ${failed.length - 5} more` : ''}`, { failed, ...answer });
 }
 
 // sf_prototype over read and compare. run: the prototypes of one test run, a Map of each file in one state at one page size to
@@ -668,8 +730,8 @@ async function hold(run, browser, scope, { ignore = [], only, ...args }) {
     if (selector && !held.length) throw new SfUiError('NOT_FOUND', `ignore: ${selector} holds no element that the prototype draws`, { selector });
     return { ids: [...new Set([...ids, ...held])], reason };
   });
-  const brief = ({ passed, failed = [], told, unread }) => ({
-    compared: passed.length + failed.length, passed: passed.length, ...first('failed', failed, FAILS), ...first('told', told, NOTES), ...first('unread', unread, NOTES),
+  const brief = ({ passed, failed = [], told, unread, notCompared }) => ({
+    compared: passed.length + failed.length, passed: passed.length, ...(notCompared && { notCompared }), ...first('failed', failed, FAILS), ...first('told', told, NOTES), ...first('unread', unread, NOTES),
     ...(ignored.length && { ignored: ignored.map(({ ids, reason }) => ({ reason, count: ids.length, ...first('ids', ids, 5) })) }), ...(now.pictures && { pictures: now.pictures }),
   });
   const keep = ({ passed, failed = [] }) => {

@@ -218,6 +218,14 @@ test('sf_prototype records a compare and no read: what was ignored is beside the
   assert.deepEqual(good, { tool: 'sf_prototype', oracle: 'prototype', target, expected, actual: { compared: 1, passed: 1, unread: { 'text:B': { style: 'a gradient' } } }, pass: true, ignored });
   const part = checks.map('sf_prototype', { ...args, only: ['text:B'] }, { compared: 1, passed: 1 });
   assert.deepEqual([checks.latest([bad, good]).length, checks.latest([bad, part]).length], [1, 2]);
+
+  // One that the mouse, the focus or a hidden dialog kept from being compared: the rest passed, but the whole is not proved.
+  const some = checks.map('sf_prototype', args, { compared: 1, passed: 1, notCompared: 1, unread: { 'text:A': { style: 'the mouse' } } });
+  assert.deepEqual([some.pass, some.weak, some.actual.notCompared, /^notCompared: 1 /.test(some.reason)], [true, true, 1, true]);
+  assert.deepEqual([checks.weak('PASS', [some]), checks.decide([bad, some], 'positive', 'PASS'), checks.decide([bad, some, good], 'positive', 'PASS')], [true, 'FAIL', 'PASS'], 'it proves no PASS and clears no fail');
+  assert.equal(checks.map('sf_prototype', args, { compared: 0, passed: 0, notCompared: 1 }).pass, null, 'nothing passed');
+  const both = checks.map('sf_prototype', args, null, Object.assign(new Error('x'), { code: 'PROTOTYPE_MISMATCH', evidence: { compared: 1, passed: 0, notCompared: 1, failed: [{ id: 'text:B' }] } }));
+  assert.deepEqual([both.pass, both.weak], [false, undefined], 'a fail is a fail');
 });
 
 test('drain hands sf_end the records since the last start or end, with a scenario still open, and nothing when there are none', () => {

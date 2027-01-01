@@ -288,9 +288,14 @@ The answer of a `compare` has these parts:
 - `PROTOTYPE_MISMATCH` fails the check. `failed` gives each element that is different, with the expected value and the value of the page. When no
   element has the label, `failed` names the element in its place: one of the same role with the same neighbours. If there is none, it is `not shown`.
 - `told` is a difference that is not a failure: a different role, more elements with the same label, or a label on a different side of its control.
-- `unread` gives each part that the tool could not compare, with the reason. A style that is different while the mouse is over the element, or while the
-  element has the focus, is also in `unread`. The cause can be the last click of the tester. The reason tells how to compare again: `sf_hover` on
-  another element, or `sf_press` with `Tab`. When the page hides the dialog or the component from assistive technology, or an element that holds
+- `unread` gives each part that the tool could not compare, with the reason. A style that is different because of the mouse or the focus is also in
+  `unread`. This is so when a CSS rule that sets the style matches only with `:hover`, `:active` or `:focus`, on the element or on an element in its
+  selector (`tr:hover td`). It is also so for a control that has the mouse or the focus, and for a text in it, because a script can change them. For all
+  other elements, the style fails. The cause can be the last click of the tester. The reason tells how to compare again: `sf_hover` on another
+  element, or `sf_press` with `Tab`.
+- `notCompared` is the number of elements that the mouse, the focus or a hidden dialog kept from the check. They are not in `passed` and stay in
+  `noCheck`. The check record is then weak: it does not prove a PASS and does not remove an earlier FAIL. Do the step in `unread`, then compare again.
+  An element that also has a different part is in `failed` and not in this number. When the page hides the dialog or the component from assistive technology, or an element that holds
   it (`aria-hidden`), the tool cannot read its controls: each one is in `unread`, is not in `passed`, and stays in `noCheck`. When no other element is left to compare, the answer is `NOT_FOUND`.
 - `pictures` counts the images, the icons outside a control, the canvases and the iframes: the tool does not compare them. `blocked` of a `read` gives the
   addresses that the file asked for. `the file itself, again` is a form or a link that loads the file again: the tool does not let it, thus the state
@@ -1811,7 +1816,7 @@ Some codes have cases that their message in the table does not show:
 - `NO_CHECK`: no check ran in the scenario, none ran after its page opened, or each one is weak. A check is weak when its `expect` copies
   a reading of the same run. The `name` that an `sf_press` with `to` gave is such a reading too, unless it was the `name` or the `text` in `to`. An `sf_wait` with `any` is weak when only an error toast met it and the condition names no `type`. The
   types are `success`, `error`, `warning` and `info`. An `sf_wait` with `gone` is weak when it has `cutShort: true`: `timeoutMs` ended before the 3 s.
-  An `sf_wait` with `maybeUnsaved: true` is weak too, and a check that gave `CANNOT_TELL`. A check of only `density` does not count: it can fail a scenario, but it does not prove the layout. An `sf_wait` with `gone: true` on `Refresh Now`
+  An `sf_wait` with `maybeUnsaved: true` is weak too, and a check that gave `CANNOT_TELL`, and an `sf_prototype` `compare` with `notCompared`. A check of only `density` does not count: it can fail a scenario, but it does not prove the layout. An `sf_wait` with `gone: true` on `Refresh Now`
   does not count either: it only shows that the density was saved.
 - `NO_ENTRY`: the route does not open its own page, so it cannot replay alone. With a `message`, `sf_go` with `to: "back"` went to a page, or closed a window, that no step of the scenario opened.
 - Any code from the table, when saving threw it, such as `NO_CATALOGUE` or `DUPLICATE_ID`.
