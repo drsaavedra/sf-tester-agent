@@ -209,7 +209,9 @@ async function contrastOf(el) {
       if (!n.matches('input, textarea, select')) { for (const c of kids(n)) yield* linesOf(c); return; }
       if (!seen || /^(hidden|checkbox|radio|range|color|image)$/.test(n.type)) return;
       const empty = n.matches(':placeholder-shown');
-      const words = n.localName === 'select' ? n.selectedOptions[0]?.label : empty ? n.placeholder : secret(n, css(n)) ? n.value && 'password' : n.value || (/^(text|search|tel|url|email|number|textarea)$/.test(n.type) ? '' : n.type);
+      // A date box draws its format, and a submit with no value its own word; an empty value draws nothing.
+      const bare = /^(text|search|tel|url|email|number|textarea|button)$/.test(n.type) || (/^(submit|reset)$/.test(n.type) && n.hasAttribute('value'));
+      const words = n.localName === 'select' ? n.selectedOptions[0]?.label : empty ? n.placeholder : secret(n, css(n)) ? n.value && 'password' : n.value || (bare ? '' : n.type);
       if (!words) return;
       const c = empty ? getComputedStyle(n, '::placeholder') : css(n);
       // Where the text is: inside the padding, and in a textarea its first line.
