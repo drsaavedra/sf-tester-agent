@@ -673,7 +673,7 @@ const savedPast = (steps, i) => steps[i].refused === DUPLICATE && steps[i + 1]?.
 // and a later switch is the put-back.
 const densitySwitch = (steps) => {
   const clicks = (x, ...names) => x.tool === 'sf_click' && names.includes(x.args.name ?? x.args.text);
-  const density = (x) => clicks(x, 'Comfy', 'Compact');
+  const density = (x) => clicks(x, ...Object.values(lib.session.DENSITY));
   const saved = steps.findIndex((x, i) => clicks(x, 'Refresh Now') && steps.slice(0, i).some(density));
   return steps.slice(0, Math.max(saved, 0)).findLastIndex(density);
 };
