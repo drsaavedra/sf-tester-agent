@@ -861,7 +861,7 @@ tool('sf_scenario', 'Plan, start and end the scenarios that test the requirement
       kind: z.enum(['positive', 'negative']).describe('fixed while the scenario is open'),
       requirement: z.string().min(1).optional().describe('the requirement, word for word from the brief; title is its short label'),
       source: z.enum(['requirement', 'brief', 'org rule']).optional(),
-      technique: z.string().min(1).optional().describe('invalid partition, boundary, decision table, state transition, access'),
+      technique: z.string().min(1).optional().describe('invalid partition, boundary, decision table, state transition, access, or the state a design draws (empty, loading, error)'),
       persona: z.string().min(1).optional().describe('the user it runs as'),
       replaces: z.string().min(1).optional().describe('the id of a route refused as STALE_ROUTE that this scenario finds again, so its Draft names it'),
     })).min(1).optional(),

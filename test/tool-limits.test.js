@@ -238,7 +238,7 @@ test('the agent holds the page to a prototype the brief names, and reports what 
   assert.match(raw.match(/^description: .*$/m)[0], /add the line `Prototype: <absolute path>` to its `\.html` file \(save an artifact link to a file first\)/);
   assert.match(agent, /a `Prototype: <path>` line: the absolute path of an `\.html` file that draws the screen\. What it draws is a requirement/);
   assert.match(agent, /`sf_prototype` when it has a `Prototype:` line/);
-  assert.match(agent, /`read` it with `sf_prototype` after `sf_start` and before the plan, so that the scenarios come from what it draws \(step 5\), as each user it is for: `press` for a state behind a click, `root` for one drawn beside others\./);
+  assert.match(agent, /`read` it with `sf_prototype` after `sf_start` and before the plan \(step 5\): `press` for a state behind a click, `root` for one drawn beside others\./);
   assert.match(agent, /In each, bring the page to that state, wait for it \(`sf_wait`\), then `compare`; for a component opened with `sf_go`, give no place\./);
   // An ignore is the way to hide a fault, so its use is bounded, and a control a user must not see still gets a check.
   assert.match(agent, /Leave out notes and sample data with `root` or `ignore`, each `ignore` with its reason, never because an element differs\./);
@@ -250,11 +250,30 @@ test('the agent holds the page to a prototype the brief names, and reports what 
 
 // A state is tested because the design draws it: one left out is reported, and one nobody draws is not added.
 test('the agent plans a scenario for each state the design draws, and no other', () => {
-  const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
+  const raw = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8');
+  const agent = raw.replace(/\s+/g, ' ');
   const five = agent.match(/ 5\. Turn each requirement .*? 6\. A colour/)[0];
-  assert.match(five, /Plan one scenario for each state that the requirement, the brief or its prototype draws or names \(empty, loading, error, long text, many rows, what a user with less access sees\), with that state as its `technique`/);
-  assert.match(five, /, and none for a state nobody draws\./);
-  assert.match(five, /Make the records each needs as below, and report each drawn state you did not run, with why\./);
+  // Positive, so that a failed compare overrules a PASS: an error state reads as a negative, which keeps its result.
+  assert.match(five, /Plan one `positive` scenario for each state that the requirement, the brief or its prototype draws or names \(empty, loading, error, long text, many rows, what a user with less access sees\) and each user it is for, with that state as its `technique`/);
+  // The ban is on state scenarios: the checks that try to break the change still run.
+  assert.match(five, /, and no state scenario for one nobody draws\./);
+  assert.match(five, /Then, drawn or not, try to break the change:/);
+  assert.match(five, /In the rule on records below, each is a scenario of the brief; for many rows with no number given, use a list already there\./);
+  // What the tester cannot cause is no fault of the page; a state the page should come to and does not is one.
+  assert.match(five, /A state you have no means to cause \(a server error\) stays out of the plan, reported as not tested with why; one already started ends FAIL with a reason that starts `not tested:`\./);
+  assert.match(five, /One that does not show after you did what leads to it is a FAIL\./);
+  // The states of a screen share a requirement, and a route is matched by requirement.
+  assert.match(five, /Replay each state's own route \(its id starts with its title\) from the first `routeFirst`: another state's proves nothing for it\./);
+  assert.match(agent, /A persona the brief or its prototype \(Read its source\) expects to be blocked from one of them goes in a call without it, and your check for it expects that\./);
+  assert.match(agent, /Prove the same way each control that the normal state draws and this one does not\./);
+  assert.match(agent, /A state too short for `compare` \(loading\) takes `sf_watch`, then `sf_wait` for what replaces it: report its other elements as not checked\./);
+  assert.match(raw.match(/^description: .*$/m)[0], /Name each state of the design that it does not draw \(empty, error\), and what a user with less access lacks\./);
+});
+
+test('sf_scenario takes the state a design draws as a technique', { timeout: 30_000 }, async () => {
+  const { tools: listed } = await client.listTools();
+  const { plan } = listed.find((t) => t.name === 'sf_scenario').inputSchema.properties;
+  assert.match(plan.items.properties.technique.description, /, or the state a design draws \(empty, loading, error\)$/);
 });
 
 // Every literal no('X') reason end gives is named in sf_scenario's description; a no(code) from an error is not scanned.
