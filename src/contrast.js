@@ -8,6 +8,7 @@ const { held } = require('./semantics');
 // ponytail: not seen: another element's own text or outer shadow under the text, a pseudo element in the flow, a closed shadow root.
 async function contrastOf(els) {
   const MAX_LINES = 300;
+  const [STEP, MAX_ACROSS] = [8, 200]; // px between two points of a line, and the most points along it
   const COVERED = 'a layer over it';
   const unsure = (why) => { throw Object.assign(new Error(why), { unsure: true }); };
   // The parent as drawn: a slot for what is slotted, a host for its shadow root.
@@ -60,6 +61,7 @@ async function contrastOf(els) {
       return { colour, why, paints: shown(n) && (!!why || colour[3] > 0) };
     });
     const canvasOf = fillOf(html).paints || !body ? html : body; // its background is the page's own
+    let near; // whether the point's answer hangs on its exact place, and not only on its layers
     const holds = (b, x, y) => x >= b.left && x <= b.right && y >= b.top && y <= b.bottom;
 
     // A painting ::before or ::after that is placed over the point: whether the text is over it is not known. A strip along an edge (a tab's line) is not at the text.
@@ -68,6 +70,7 @@ async function contrastOf(els) {
         const c = getComputedStyle(n, name);
         if (['none', 'normal'].includes(c.content) || c.display === 'none' || c.visibility !== 'visible' || Number(c.opacity) === 0 || !['absolute', 'fixed'].includes(c.position) || !shown(n)) continue;
         if (!rgba(c.backgroundColor)[3] && c.backgroundImage === 'none' && !c.content.includes('url(')) continue;
+        near = true;
         const px = (...names) => names.reduce((sum, k) => sum + (parseFloat(c[k]) || 0), 0);
         const r = n.getBoundingClientRect();
         const left = r.left + n.clientLeft - n.scrollLeft + px('left', 'marginLeft');
@@ -82,13 +85,15 @@ async function contrastOf(els) {
     // An inset shadow paints over its element's background, from the edge as far as it reaches.
     const shadowAt = (n, box, x, y) => {
       for (const s of css(n).boxShadow.split(/,(?![^(]*\))/).filter((v) => v.includes('inset'))) {
+        near = true;
         const [dx, dy, blur, spread] = [...s.matchAll(/(-?[\d.]+)px/g)].map((m) => Number(m[1]));
         if (Math.min(x - box.left, box.right - x, y - box.top, box.bottom - y) < Math.max(Math.abs(dx), Math.abs(dy)) + blur + spread) unsure('an inset shadow');
       }
     };
     const paintsAt = (n, x, y) => {
       pseudoAt(n, x, y);
-      const box = [...n.getClientRects()].find((b) => holds(b, x, y)); // a hit can be on text that runs out of its box
+      const box = [...n.getClientRects()].find((b) => holds(b, x, y));
+      if (!box) near = true; // a hit can be part of a px past the edge
       if (!box || !shown(n)) return false;
       shadowAt(n, box, x, y);
       return fillOf(n).paints;
@@ -144,8 +149,7 @@ async function contrastOf(els) {
     const groupsOf = (n) => { const list = over(n); const why = list.map((a) => effect(a).why).find(Boolean); if (why) unsure(why); return list; };
 
     // The contrast of a colour drawn by box at a point; null where the page does not draw box there (an overflow cuts it).
-    const at = (box, colour, x, y) => {
-      const layers = layersAt(x, y);
+    const at = (box, colour, x, y, layers) => {
       const k = layers.indexOf(box);
       const modal = chain(box).find((n) => n.matches(':modal'));
       // Behind an open dialog nothing takes a hit, and the dialog is not there.
@@ -167,7 +171,7 @@ async function contrastOf(els) {
         if (fill[3] === 1 && !over(n).length) { solid = n; break; }
       }
       if (modal && !(solid && chain(solid).includes(modal))) unsure('the page behind its dialog');
-      if (inert.some((n) => css(n).visibility === 'visible' && n.checkVisibility() && (!solid || chain(n).includes(solid)) && paintsAt(n, x, y))) unsure('a part of the page that is inert');
+      if (inert.some((n) => (!solid || chain(n).includes(solid)) && paintsAt(n, x, y))) unsure('a part of the page that is inert');
       if (!solid) {
         const { colour: fill, why } = fillOf(canvasOf);
         if (why) unsure(why);
@@ -227,6 +231,7 @@ async function contrastOf(els) {
     const along = (line) => {
       const r = line.rect();
       const out = { ratio: null, why: null, off: false };
+      let last = null; // the point before, whose answer is also that of a point with the same layers
       if (!r || r.width <= 1 || r.height <= 1) return out;
       try {
         if (line.why) unsure(line.why);
@@ -234,13 +239,19 @@ async function contrastOf(els) {
         if (c.textShadow !== 'none') unsure('a text shadow');
         if (parseFloat(c.webkitTextStrokeWidth) > 0) unsure('a text stroke');
         const [red, green, blue, a] = rgba(c.webkitTextFillColor);
-        const count = Math.min(9, Math.ceil(r.width / 12));
-        const y = (r.top + r.bottom) / 2;
-        for (let i = 0; i < count; i++) {
-          const x = r.left + (r.width * (i + 0.5)) / count;
+        const count = Math.min(MAX_ACROSS, Math.ceil(r.width / STEP));
+        const reach = Math.min(r.bottom - r.top, parseFloat(c.fontSize)) / 4; // the letters are at the middle of a box, however high it is
+        const rows = Math.max(1, Math.ceil(reach / STEP));
+        for (let i = 0; i < count * (2 * rows + 1); i++) {
+          const x = r.left + (r.width * ((i % count) + 0.5)) / count;
+          const y = (r.top + r.bottom) / 2 + reach * (Math.floor(i / count) / rows - 1);
           if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) { out.off = true; continue; }
+          const layers = layersAt(x, y);
+          if (last && !near && layers.length === last.length && layers.every((n, k) => n === last[k])) continue;
+          near = false;
+          last = layers;
           try {
-            const ratio = at(line.box, [red, green, blue, a * (line.fade ?? 1)], x, y);
+            const ratio = at(line.box, [red, green, blue, a * (line.fade ?? 1)], x, y, layers);
             if (ratio !== null) out.ratio = Math.min(out.ratio ?? Infinity, ratio);
           } catch (e) { if (!e.unsure) throw e; out.why ??= e.message; }
         }
@@ -298,7 +309,7 @@ async function contrastOf(els) {
     const roots = [document];
     for (const r of roots) for (const n of r.querySelectorAll('*')) if (n.shadowRoot) roots.push(n.shadowRoot);
     const all = (selector) => roots.flatMap((r) => [...r.querySelectorAll(selector)]);
-    const page = { modals: all(':modal'), inert: all('[inert]').flatMap((n) => [n, ...n.querySelectorAll('*')]) };
+    const page = { modals: all(':modal'), inert: all('[inert]').flatMap((n) => [n, ...n.querySelectorAll('*')]).filter((n) => getComputedStyle(n).visibility === 'visible' && n.checkVisibility()) };
     // A layer that takes no clicks still paints, so for the read, which is over before the page runs again, every layer takes them.
     const sheet = new CSSStyleSheet();
     sheet.replaceSync('@layer { *, ::before, ::after { pointer-events: auto !important } }');

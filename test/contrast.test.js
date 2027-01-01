@@ -97,6 +97,12 @@ test('the contrast of a text over what is under it, no org', { timeout: 120_000 
     assert.deepEqual(await page.evaluate(() => [document.adoptedStyleSheets.length, getComputedStyle(document.querySelector('#t').previousSibling).pointerEvents]), [0, 'none'], 'the page is as it was');
     await set(layer('width:8px'));
     assert.equal((await one(page)).ok, false, 'under a part of the text');
+    for (const where of ['left:603px;right:auto;width:9px', 'top:12px;bottom:auto;height:7px', 'top:0;bottom:auto;height:7px']) {
+      await set(layer(where).replace('Dark', 'Dark '.repeat(40)), '#t { white-space: nowrap }');
+      assert.equal((await one(page)).ok, false, `a strip: ${where}`);
+    }
+    await set(layer('left:0;right:auto;width:900px;top:43px;bottom:auto;height:9px').replace('Dark', 'Dark Dark'), '#t { font-size: 80px; line-height: 1 }');
+    assert.equal((await one(page)).ok, false, 'a strip in large letters');
     await set(layer('visibility:hidden'));
     assert.equal((await one(page)).ok, true, 'control: a hidden one paints nothing');
     for (const where of ['', 'z-index:1']) {
@@ -191,6 +197,17 @@ test('the contrast of a text over what is under it, no org', { timeout: 120_000 
     }
   });
 
+  await t.test('what is under one part of a long line counts', async () => {
+    const long = 'Words '.repeat(20);
+    const on = (layer) => `<div style="position:relative">${layer}<p id="t" style="position:relative;margin:0;white-space:nowrap">${long}</p></div>`;
+    await set(on(''), '#t::before { content: ""; position: absolute; left: 603px; width: 9px; top: 0; height: 18px; background: #000 }');
+    assert.equal((await one(page)).unknown, 'a ::before');
+    await set(on('<div inert style="position:absolute;left:603px;width:9px;top:0;height:18px;background:#000"></div>'));
+    assert.equal((await one(page)).unknown, 'a part of the page that is inert');
+    await set(`<p id="t" style="width:max-content;padding:30px 0 30px 99px;box-shadow:inset 0 0 0 20px #000">${long}</p>`);
+    assert.equal((await one(page)).unknown, 'an inset shadow');
+  });
+
   await t.test('what is there and does not touch the text leaves the reading as it is', async () => {
     const tidy = [
       ['a strip along the edge', '<p id="t" style="position:relative">Words</p>', '#t::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: #000 }'],
@@ -198,6 +215,7 @@ test('the contrast of a text over what is under it, no org', { timeout: 120_000 
       ['a gradient under a solid layer', '<div style="background:linear-gradient(red, blue)"><p id="t" style="background:#fff">Words</p></div>'],
       ['a card over the page', '<div style="height:80px;background:#000"></div><div style="position:absolute;top:0;background:#fff"><ul><li id="t" style="background:#fff">Words</li></ul></div>'],
       ['an inert part elsewhere', '<div inert style="background:#000">Off</div><p id="t">Words</p>'],
+      ['a tall box, and a strip above its letters', '<div style="position:relative"><i style="position:absolute;top:8px;width:200px;height:18px;background:#000"></i><input id="t" value="Words" style="position:relative;height:80px;background:none;border:0;color:#000"></div>'],
       ['a closed panel that is inert', '<div inert style="visibility:hidden;position:fixed;inset:0;background:#000">Off</div><p id="t">Words</p>'],
       ['an inert panel in a part that is not drawn', '<div style="content-visibility:hidden;position:fixed;inset:0"><div inert style="height:99px;background:#000">Off</div></div><p id="t">Words</p>'],
       ['a tip that shows on hover', '<p id="t">Words</p>', '#t::after { content: "More"; position: absolute; opacity: 0 }'],
