@@ -69,9 +69,8 @@ const collect = composed((root) => {
   return { root, all, maybe };
 });
 
-// The elements, from what collect found and the kind of each maybe (control, heading or null): { kind, i, label, box, el }, where i is its place in maybe
-// and el the element whose look counts: none for a control drawn by another element. pictures: what is drawn and is none of them.
-// selectors, given for a prototype: each element then has within, those that hold it, and row, the row of a list it is in, if any.
+// The elements, from what collect found and the kind of each maybe: { kind, i, label, box, unit, el, more, ports }. i is the place in maybe of it, or of the
+// control a text labels; unit the box of both; el what its look is read from, if any. selectors, for a prototype, adds within (those that hold it) and row.
 const list = composed((found, { kinds, selectors }) => {
   const order = new Map(found.all.map((n, k) => [n, k]));
   const clips = (css) => [css.overflowX, css.overflowY].some((o) => /hidden|clip/.test(o));
@@ -109,6 +108,10 @@ const list = composed((found, { kinds, selectors }) => {
     const r = a.getBoundingClientRect();
     return [[order.get(a), { x: r.left + scrollX, y: r.top + scrollY, right: r.right + scrollX, bottom: r.bottom + scrollY }]];
   });
+  const union = (boxes) => {
+    const [x, y, right, bottom] = [Math.min(...boxes.map((b) => b.x)), Math.min(...boxes.map((b) => b.y)), Math.max(...boxes.map((b) => b.right)), Math.max(...boxes.map((b) => b.bottom))];
+    return { x, y, right, bottom, width: right - x, height: bottom - y };
+  };
   const out = [];
   const own = new Map(); // each control and heading
   const labels = new Map(); // each label of a control, with the place of the control in maybe
@@ -142,12 +145,12 @@ const list = composed((found, { kinds, selectors }) => {
   for (const { said, boxes, nodes: its } of groups) {
     const label = said.replace(/\s+/g, ' ').trim();
     if (!/[^\s\p{Cf}\p{Co}]/u.test(label)) continue;
-    const [x, y, right, bottom] = [Math.min(...boxes.map((b) => b.x)), Math.min(...boxes.map((b) => b.y)), Math.max(...boxes.map((b) => b.right)), Math.max(...boxes.map((b) => b.bottom))];
     const el = chain(its[0]).find((a) => a.nodeType === 1 && its.every((t) => chain(t).includes(a)));
     // An element that holds more than this text has a box of its own, which is not the text's.
     const more = nodes.some(([t]) => !its.includes(t) && /\S/.test(t.data ?? t.value) && chain(t).includes(el)) || [...own.keys()].some((n) => chain(n).includes(el));
-    out.push({ kind: 'text', label, box: { x, y, right, bottom, width: right - x, height: bottom - y }, el, more, ports: ports(its[0]), labels: chain(its[0]).map((a) => labels.get(a)).find((i) => i !== undefined), at: order.get(its[0]) });
+    out.push({ kind: 'text', label, box: union(boxes), el, more, ports: ports(its[0]), i: chain(its[0]).map((a) => labels.get(a)).find((i) => i !== undefined), at: order.get(its[0]) });
   }
+  for (const all of Map.groupBy(out, (e) => e.i ?? e).values()) for (const e of all) e.unit = union(all.map((o) => o.box));
   const pathOf = (n) => {
     if (n.id && document.querySelectorAll(`#${CSS.escape(n.id)}`).length === 1) return `#${CSS.escape(n.id)}`;
     return n.parentElement ? `${pathOf(n.parentElement)} > ${n.localName}:nth-child(${[...n.parentElement.children].indexOf(n) + 1})` : n.localName;
@@ -273,16 +276,13 @@ async function elementsOf(root, behind, selectors) {
   const els = await array(await listed.evaluateHandle((l) => l.elements.map((e) => e.el)));
   const ids = new Set();
   const elements = raw.map((e) => {
-    const { role, name, named, ignored, ...state } = controls[e.i] ?? {};
+    const { role, name, named, ignored, ...state } = e.kind === 'text' ? {} : controls[e.i];
     const label = e.label ?? name.replace(/\s+/g, ' ').trim();
     const base = `${e.kind === 'control' ? role : e.kind}:${label.slice(0, 60)}`;
     let id = base;
     for (let n = 2; ids.has(id); n += 1) id = `${base} #${n}`;
     ids.add(id);
-    const of = e.labels ?? e.i; // one number for a control and its label
-    const parts = raw.filter((o) => o === e || (of !== undefined && (o.labels ?? o.i) === of)).map((o) => o.box);
-    const [x, y, right, bottom] = [Math.min(...parts.map((b) => b.x)), Math.min(...parts.map((b) => b.y)), Math.max(...parts.map((b) => b.right)), Math.max(...parts.map((b) => b.bottom))];
-    return Object.defineProperty({ id, kind: e.kind, ...(e.kind === 'control' && { role }), label, ...(e.kind === 'control' && { state }) }, PLACE, { value: { box: e.box, ports: e.ports, unit: { x, y, right, bottom, width: right - x, height: bottom - y }, of, within: e.within, row: e.row } });
+    return Object.defineProperty({ id, kind: e.kind, ...(e.kind === 'control' && { role }), label, ...(e.kind === 'control' && { state }) }, PLACE, { value: { box: e.box, ports: e.ports, unit: e.unit, of: e.i, within: e.within, row: e.row } });
   });
   return { elements, els, more: raw.map((e) => !!e.more), pictures };
 }
