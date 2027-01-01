@@ -13,7 +13,8 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
 const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio.js');
-const { prototype } = require('..');
+const { chromium } = require('playwright-core');
+const { prototype, session } = require('..');
 const { localPage, connectClient } = require('./helpers');
 
 const folder = (t) => {
@@ -93,6 +94,10 @@ test('what a file draws: controls, headings and the texts that none of them hold
 });
 
 test('a state behind a press, no org', { timeout: 90_000 }, async (t) => {
+  const launched = [];
+  const launch = chromium.launch;
+  chromium.launch = async (...args) => { const b = await launch.apply(chromium, args); launched.push(b); return b; };
+  t.after(() => { chromium.launch = launch; });
   const { browser, read } = await reader(t);
 
   await t.test('press brings the state behind a click, and text one that comes later', async () => {
@@ -115,9 +120,19 @@ test('a state behind a press, no org', { timeout: 90_000 }, async (t) => {
   });
 
   await t.test('a file that never stops is a TIMEOUT, and its page closes', async () => {
-    const open = browser.contexts().length;
     await assert.rejects(read('<p>Here</p><script>for (;;);</script>', { timeout: 2_000 }), { code: 'TIMEOUT' });
-    assert.equal(browser.contexts().length, open);
+    assert.deepEqual(launched.map((b) => b.contexts().length), [1, 0], "the tester's page alone is open");
+  });
+
+  await t.test('one browser draws every file, and ends with the one of the tester', async () => {
+    assert.deepEqual(ids(await read('<p>Here</p>')), ['text:Here']);
+    assert.equal(launched.length, 2);
+    await launched[1].close();
+    assert.deepEqual(ids(await read('<p>Here</p>')), ['text:Here'], 'one that went is started again');
+    assert.equal(launched.length, 3);
+    await browser.close();
+    for (const until = Date.now() + 10_000; launched[2].isConnected() && Date.now() < until;) await new Promise((ok) => { setTimeout(ok, 50); });
+    assert.equal(launched[2].isConnected(), false);
   });
 });
 
@@ -205,6 +220,36 @@ test('a file reaches no network and no local file, no org', { timeout: 90_000 },
     assert.deepEqual(reached, { tcp: 0, udp: 0 });
     assert.deepEqual(r.elements.map((e) => e.label).sort(), ['No data', 'No file', 'Nothing read'], 'the page that asked to leave stayed');
     for (const x of ['b.css', `${far}/a.css`, `${far}/a.png`, `${far}/data`, `${far}/away`]) assert.ok(r.blocked.includes(x), `${x} of ${r.blocked}`);
+  });
+
+  // Some frames run no init script, and no frame's script can be seen in the answer: what arrives tells.
+  await t.test('nor from a frame of its own, sandboxed or not', async () => {
+    const called = `<script>const c = new RTCPeerConnection({ iceServers: [{ urls: 'stun:127.0.0.1:${udp.address().port}' }] }); c.createDataChannel('x'); c.createOffer().then((o) => c.setLocalDescription(o)); window.c = c; fetch('${far}/frame-data', { mode: 'no-cors' }); new WebSocket('ws://${at}/frame-socket');</script>`;
+    const frames = ['', 'allow-scripts', 'allow-same-origin', 'allow-scripts allow-same-origin'].flatMap((sandbox) => ["f.srcdoc = html", "f.src = 'data:text/html;base64,' + btoa(html)", "f.src = URL.createObjectURL(new Blob([html], { type: 'text/html' }))"]
+      .map((fill) => [`${sandbox} ${fill}`, `<p>Here</p><script>const html = atob('${Buffer.from(called).toString('base64')}'); const f = document.createElement('iframe'); ${sandbox && `f.sandbox = '${sandbox}';`} ${fill}; document.body.append(f);</script>`]))
+      .filter(([name]) => !name.startsWith('allow-same-origin ')); // it runs no script of its own
+    frames.push(['called from outside', `<p>Here</p><script>const f = document.createElement('iframe'); f.sandbox = 'allow-same-origin'; document.body.append(f); const c = new f.contentWindow.RTCPeerConnection({ iceServers: [{ urls: 'stun:127.0.0.1:${udp.address().port}' }] }); c.createDataChannel('x'); c.createOffer().then((o) => c.setLocalDescription(o)); window.c = c;</script>`]);
+    const arrived = async (run) => { const out = []; for (const [name, html] of frames) { Object.assign(reached, { tcp: 0, udp: 0 }); await run(write('frame.html', html)); if (reached.udp || reached.tcp) out.push(name); } return out; };
+    assert.deepEqual(await arrived(async (at_) => {
+      const page = await browser.newPage();
+      await page.goto(pathToFileURL(at_).href);
+      for (const until = Date.now() + 5_000; !reached.udp && Date.now() < until;) await page.waitForTimeout(20);
+      await page.context().close();
+    }), frames.map(([name]) => name), 'control: in a page with no locks each frame reaches the listener');
+    assert.deepEqual(await arrived((at_) => prototype.read(browser, { path: at_ })), []);
+  });
+
+  await t.test('nor by WebRTC in a browser that takes no switch for it', async (x) => {
+    const launch = chromium.launch;
+    let given;
+    chromium.launch = ({ args, ...options }) => { given = args; return launch.call(chromium, options); };
+    x.after(() => { chromium.launch = launch; });
+    const other = await launch.call(chromium, { channel: session.browserChannel() });
+    x.after(() => other.close());
+    Object.assign(reached, { tcp: 0, udp: 0 });
+    await prototype.read(other, { path: file });
+    assert.equal(reached.udp, 0);
+    assert.deepEqual(given.map((a) => a.split('=')[0]), ['--webrtc-ip-handling-policy', '--force-webrtc-ip-handling-policy'], 'Chrome takes one name and its headless shell the other');
   });
 
   await t.test('it starts with no cookie of another page', async () => {

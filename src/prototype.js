@@ -11,7 +11,7 @@ const { held, read: controlsOf } = require('./semantics');
 const { newContext, resolve } = require('./act');
 const { RELATIONS, RELATION_PX } = require('./checks');
 const { READ_CHARS, size } = require('./fit');
-const { VIEWPORT, byDeadline, distance } = require('./session');
+const { VIEWPORT, browserChannel, byDeadline, distance, end, keepChrome } = require('./session');
 
 const HOME = 'https://prototype.invalid/'; // a web address, since Chrome lets no web page load a file: URL
 const READ_MS = 30_000;
@@ -23,11 +23,30 @@ const PRESSED = ['tab', 'link', 'checkbox', 'switch', 'radio', 'menuitem']; // w
 const CONTROLS = ['button', 'link', 'textbox', 'searchbox', 'combobox', 'listbox', 'checkbox', 'radio', 'switch', 'slider', 'spinbutton', 'tab', 'menuitem', 'menuitemcheckbox',
   'menuitemradio', 'option', 'treeitem', 'Date', 'DateTime', 'InputTime', 'ColorWell', 'DisclosureTriangle'];
 
+// The browser that draws the files of a tester's browser, started once and ended with it. Its WebRTC goes by the proxy or not at all, since a sandboxed
+// srcdoc frame runs no init script. The tester's own browser keeps its WebRTC: the page under test can need it.
+const drawers = new WeakMap();
+const NO_UDP = ['--webrtc-ip-handling-policy', '--force-webrtc-ip-handling-policy'].map((name) => `${name}=disable_non_proxied_udp`); // Chrome takes the first name, its headless shell the second
+function drawerOf(browser, timeout) {
+  const ready = drawers.get(browser);
+  if (ready) return ready;
+  const own = browser.browserType().launch({ channel: browserChannel(), timeout, args: NO_UDP, handleSIGTERM: false, handleSIGINT: false, handleSIGHUP: false }).then(keepChrome);
+  drawers.set(browser, own);
+  const forget = () => { if (drawers.get(browser) === own) drawers.delete(browser); };
+  own.then((b) => {
+    b.on('disconnected', forget);
+    const close = () => end({ browser: b }).catch((e) => console.error(`the browser of the prototypes did not close: ${e.message}`));
+    if (browser.isConnected()) browser.on('disconnected', close); else close();
+  }, forget);
+  return own;
+}
+
 // Opens the file in a context of its own and runs run(page, blocked), blocked being the addresses it asked for.
-async function inside(browser, file, viewport, run) {
+async function inside(browser, file, viewport, timeout, run) {
   const body = fs.readFileSync(file);
-  // Three locks, as each leaves a way open: the routes miss a WebSocket and a preconnect, which the dead proxy takes, and both miss WebRTC.
-  const context = await newContext(browser, { viewport, proxy: { server: 'http://127.0.0.1:1' } });
+  const drawer = await drawerOf(browser, timeout);
+  // The routes miss a WebSocket and a preconnect, which the dead proxy takes, and both miss WebRTC: NO_UDP, and no constructor for a browser that ignores it.
+  const context = await newContext(drawer, { viewport, proxy: { server: 'http://127.0.0.1:1' } });
   try {
     await context.addInitScript(() => { delete window.RTCPeerConnection; delete window.webkitRTCPeerConnection; });
     const blocked = new Set();
@@ -313,7 +332,7 @@ function checkFile(file) {
 async function read(browser, { path: file, root = 'body', press = [], text, selectors = [], viewport = VIEWPORT, timeout = READ_MS }) {
   checkFile(file);
   const wait = { timeout: Math.min(PRESS_MS, timeout / 4) };
-  return inside(browser, file, viewport, (page, blocked) => byDeadline((async () => {
+  return inside(browser, file, viewport, timeout, (page, blocked) => byDeadline((async () => {
     await page.goto(HOME, { timeout });
     await settle(page);
     for (const name of press) {

@@ -263,7 +263,7 @@ prototype is an artifact, save it to a file first. Save it as one file: the tool
 
 The tester uses `sf_prototype`, which has two actions:
 
-- `read` draws the file in a separate browser page, at the size of the tested page. It lists each control, each heading, and each text that no control
+- `read` draws the file in a separate browser, at the size of the tested page. It lists each control, each heading, and each text that no control
   holds. An element has an `id`, its label and its state. It also has the nearest element on its left (`rightOf`) and above it (`below`). `style` has
   only the colours and the sizes that a CSS rule of the file sets on that element. An inherited value or a rule for `*` does not count.
 - `compare` draws the file again and holds each element to the component, the modal or the page. It compares the label, the state, the position and the
