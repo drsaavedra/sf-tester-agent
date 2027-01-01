@@ -672,7 +672,7 @@ const savedPast = (steps, i) => steps[i].refused === DUPLICATE && steps[i + 1]?.
 // The last click on a density before the first Refresh Now that saves one; -1 with none. An earlier one can be a page's own button,
 // and a later switch is the put-back.
 const densitySwitch = (steps) => {
-  const clicks = (x, ...names) => x.tool === 'sf_click' && names.includes(x.args?.name ?? x.args?.text);
+  const clicks = (x, ...names) => x.tool === 'sf_click' && names.includes(x.args?.text || x.args?.name); // sf_click reads text first
   const density = (x) => clicks(x, ...Object.values(lib.session.DENSITY));
   const saved = steps.findIndex((x, i) => clicks(x, checks.SAVES_DENSITY) && steps.slice(0, i).some(density));
   return steps.slice(0, Math.max(saved, 0)).findLastIndex(density);

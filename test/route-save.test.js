@@ -2402,6 +2402,18 @@ test('sf_save_route with promote keeps a route that switches the display density
   assert.deepEqual(lists(file), [[['plain@x', 'tested'], ['bare@x', 'tested']], [['switch@x', 'candidate'], ['unasked@x', 'candidate']]]);
 });
 
+test('sf_save_route reads the label of a density click as sf_click does', { timeout: 30_000 }, async (t) => {
+  const { call } = await serve(t, { env: { SF_TESTER_PROMOTE: 'auto' } });
+  let n = 0;
+  const promoted = async (...clicks) => (await call('sf_save_route', { id: `clicks${n += 1}@x`, component: 'clicks', container: 'x', interaction: 'i', task: 't', requirement: 'r', promote: true, route: [opened, ...clicks.map((args) => ({ tool: 'sf_click', args })), { tool: 'sf_api', args: check }] })).body.promoted;
+  const refresh = { text: 'Refresh Now' };
+  for (const [args, expected] of [
+    [{ name: 'Display density', text: 'Compact' }, false],
+    [{ name: 'Compact', text: 'Save' }, true], // text is the one it aims at
+    [{ name: 'Compact', text: '' }, false],
+  ]) assert.equal(await promoted(args, refresh), expected, JSON.stringify(args));
+});
+
 // Why a success toast that met one of several conditions is no doubt: the step is saved with that toast's type.
 test('end save: a promoted wait for either of two toasts fails a replay that shows the error toast', { timeout: 30_000 }, async (t) => {
   const wait = (...any) => [open, ['sf_press', { key: 'Late' }], ['sf_wait', { any, timeoutMs: 1_500 }], ['sf_api', check]];
