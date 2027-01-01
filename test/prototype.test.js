@@ -913,6 +913,23 @@ test('an element drawn anew at any moment of a compare is read again, not passed
   assert.deepEqual(await compare(pill('#222222'), 'b', looks('() => setTimeout(anew)'), await readAt(pill('#111111').replace(/<b>|<[/]b>/g, ''))), ['PROTOTYPE_MISMATCH', [], [['text:Crew', ['backgroundColor']]]], 'right after its look');
 });
 
+test('a dialog or a component drawn anew in the middle of a compare is found again, and one that is gone is told at once, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const { elements } = await prototype.read(page.context().browser(), { path: folder(t)('go.html', '<button>Go</button>') });
+  for (const [name, find] of [['a dialog', () => lib.modal.find({ page }, { inModal: true })], ['a component', async () => page.locator('section')]]) {
+    for (const [anew, expected] of [['this.replaceWith(Object.assign(document.createElement("section"), { role: "dialog", innerHTML: this.innerHTML }))', 1], ['this.remove()', 'NOT_FOUND']]) {
+      await page.setContent(`<section role="dialog"><button>Go</button></section><script>
+        window.done = 0; window.was ??= Element.prototype.matches;
+        Element.prototype.matches = function (q) { if (this.localName === 'section' && q.includes('summary') && !window.done) { window.done = 1; setTimeout(() => { ${anew}; }); } return window.was.call(this, q); };
+      </script>`);
+      const scope = await find();
+      const from = Date.now();
+      const r = await prototype.compare(scope, elements, { timeout: 8_000 }).then((x) => x.passed.length, (e) => { assert.match(e.message, /left the page while it was read: compare again$/); return e.code; });
+      assert.deepEqual([r, Date.now() - from < 4_000, await page.evaluate(() => window.done)], [expected, true, 1], `${name}: ${Date.now() - from} ms`);
+    }
+  }
+});
+
 test('on a run: a short answer, and what no compare reached, no org', { timeout: 90_000 }, async (t) => {
   const page = await localPage(t);
   const browser = page.context().browser();

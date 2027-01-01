@@ -572,20 +572,22 @@ function moved(pairs, asked, told, unread) {
 // Lightning can draw a component anew in the middle of a read: all of it is then read again, with nothing kept, until the deadline.
 function compare(scope, elements, { timeout = READ_MS, ...options } = {}) {
   const until = Date.now() + timeout;
-  let left; // the error of the last read that an element left
+  let [at, left] = [scope]; // left: the error of the last read that an element left
   const again = async () => {
     for (;;) {
-      try { return await holding((keep) => against(scope, elements, options, keep)); } catch (e) {
-        if (!e.evidence?.detached) throw e;
+      try { return await holding((keep) => against(at, elements, options, keep, left)); } catch (e) {
+        if (!e.evidence?.detached || e === left) throw e;
         left = new SfUiError(e.code, 'an element left the page while it was read: compare again', e.evidence);
         if (Date.now() >= until) throw left;
+        at = await at.newer?.() ?? at; // a dialog drawn anew is another one to its scope
       }
     }
   };
   return byDeadline(again(), until, 'the page').catch((e) => { throw left && e.name === 'TimeoutError' ? left : e; })
     .catch(timedOut('nothing was compared (wait until the page answers, or compare one component of it)'));
 }
-async function against(scope, elements, { ignore = [], only }, keep) {
+// left: the error to give when this is a second read and scope is not there any more.
+async function against(scope, elements, { ignore = [], only }, keep, left) {
   const ids = new Set(elements.map((e) => e.id));
   const ignored = new Map(ignore.flatMap((x) => x.ids.map((id) => [id, x.reason])));
   const unknown = [...ignored.keys(), ...(only ?? [])].filter((id) => !ids.has(id));
@@ -596,7 +598,7 @@ async function against(scope, elements, { ignore = [], only }, keep) {
   const asked = new Set(elements.filter((e) => !ignored.has(e.id) && (!only || only.includes(e.id))));
   if (!asked.size) throw new SfUiError('BAD_ARGS', 'no element is left to compare', { elements: elements.length, ignored: ignored.size });
 
-  const root = keep(await scope.elementHandle());
+  const root = keep(await scope.elementHandle(left && { timeout: 1_000 }).catch((e) => { throw left && e.name === 'TimeoutError' ? left : e; }));
   const behind = 'what is compared is behind a dialog that is open: compare the dialog (inModal), or close it first';
   if (await modal.covers(scope.page(), root)) throw new SfUiError('NOT_FOUND', behind);
   const { elements: theirs, els, more, stays } = await elementsOf(root, behind, keep);
