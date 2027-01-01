@@ -674,7 +674,12 @@ test('a selector with a name, role, text, row or column is refused, whatever the
   const given = (aim, expect) => { try { checks.checkExpect({ selector: 'td', ...aim, expect }); } catch (e) { return e.code; } };
   const forms = [undefined, { path: 'count', value: 1 }, { relations: ['leftOf'], to: { name: 'Add' } }];
   for (const key of ['name', 'role', 'text', 'row', 'column']) assert.deepEqual(forms.map((f) => given({ [key]: 'x' }, f)), ['BAD_ARGS', 'BAD_ARGS', 'BAD_ARGS'], key);
-  assert.deepEqual(forms.map((f) => given({ nth: 2 }, f)), [undefined, undefined, undefined], 'nth stays');
+});
+
+test('nth beside a selector is refused unless the call has relations, and the message says where that match is', () => {
+  const given = (expect) => () => checks.checkExpect({ selector: 'td', nth: 2, expect });
+  for (const expect of [undefined, { path: 'elements.0.rect.width', value: 50 }]) assert.throws(given(expect), { code: 'BAD_ARGS', message: /read match 2 at elements\.1 in expect\.path/ }, JSON.stringify(expect));
+  assert.doesNotThrow(given({ relations: ['leftOf'], to: { name: 'Add' } }));
 });
 
 test('a relation is recorded with both boxes, and its key holds the relations and to', async () => {

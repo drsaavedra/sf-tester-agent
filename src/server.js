@@ -1387,7 +1387,7 @@ tool('sf_measure', 'Layout readings in CSS px of the viewport, for one element b
   {
     expect: measureExpectZ,
     name: z.string().optional(), role: z.string().optional(), text: z.string().optional(),
-    selector: z.string().optional().describe('CSS selector, e.g. lightning-helptext or .slds-modal__container'),
+    selector: z.string().optional().describe('CSS selector, e.g. lightning-helptext or .slds-modal__container; nth picks one match only with expect.relations, else read elements.<n-1>'),
     styles: z.array(z.string()).optional().describe('computed CSS properties to read, e.g. grid-template-columns, z-index'),
     textBox: z.boolean().optional().describe('also return textLines: the box of the text on each line'),
     ...aim, ...where,
