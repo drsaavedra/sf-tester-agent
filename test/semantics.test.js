@@ -40,6 +40,11 @@ test('role, name and state as a screen reader gets them, no org', { timeout: 60_
     assert.deepEqual(await one(page, '#must'), { role: 'textbox', name: 'Must', named: true, disabled: false, required: true, readonly: true });
   });
 
+  await t.test('a text drawn as dots is dots in a name too, but not what Chrome takes from a value or a placeholder', async () => {
+    await page.setContent('<style>.dots { -webkit-text-security: disc }</style><button id="part">Key <b class="dots">4111</b></button><input id="value" type="button" class="dots" value="4111"><input id="hint" class="dots" placeholder="4111">');
+    assert.deepEqual([(await one(page, '#part')).name, (await one(page, '#value')).name, (await one(page, '#hint')).name], ['Key ••••', '4111', '4111']);
+  });
+
   await t.test('an element kept from a screen reader has no name, and says why', async () => {
     await page.setContent('<button id="hid" aria-hidden="true">Hidden</button><button id="none" style="display:none">None</button><div inert><button id="inert">Inert</button></div><p><span>Words</span></p>');
     for (const [css, ignored] of [['#hid', 'ariaHiddenElement'], ['#none', 'notRendered'], ['#inert', 'inertElement'], ['p span', 'uninteresting']]) {

@@ -257,6 +257,8 @@ test('layer measure adds control and contrast only when asked, no org', { timeou
     const under = JSON.stringify([await layer.onTop(page.locator('#key')), await layer.onTop(page.locator('#row'))]);
     assert.match(under, /"label":"password"/);
     assert.doesNotMatch(under, /4111|4222/);
+    const { covered } = await page.locator('#row').evaluate(layer.read, { covered: true });
+    assert.deepEqual(covered.map((c) => [c.text, c.top.label]), [['Key', 'password'], ['password', 'password'], ['end', 'password']], 'the covered texts');
   });
 
   await t.test('with the label of a component whose template holds a text of its own', async () => {

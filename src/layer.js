@@ -347,7 +347,7 @@ const read = composed(function read(el, { centre = false, hit = true, styles = [
         checked++;
         const cover = covering(top, parent, x, y);
         if (cover) pinned ||= pinnedOf(cover.by) || outside(cover.by, scroller);
-        if (cover) out.push({ text: v.trim().replace(/\s+/g, ' ').slice(0, 60), top: describe(cover.by) });
+        if (cover) out.push({ text: !isBoxed && secret(holderOf(c)) ? 'password' : v.trim().replace(/\s+/g, ' ').slice(0, 60), top: describe(cover.by) });
       }
       // field: el is a field's item, with the value as innerText reads it, and its labels. The value is hidden unless what el draws less
       // the labels holds all of it, or its start when the end of a box cuts the rest. One that el words in another way needs any text, and none of it hidden.
