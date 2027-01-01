@@ -172,7 +172,7 @@ async function contrastOf(el) {
         if (fill[3] === 1 && !over(n).length) { solid = n; break; }
       }
       if (modal && !(solid && chain(solid).includes(modal))) unsure('the page behind its dialog');
-      if (inert.some((n) => (!solid || chain(n).includes(solid)) && paintsAt(n, x, y))) unsure('a part of the page that is inert');
+      if (inert.some((n) => css(n).visibility === 'visible' && n.checkVisibility() && (!solid || chain(n).includes(solid)) && paintsAt(n, x, y))) unsure('a part of the page that is inert');
       if (!solid) {
         const { colour: fill, why } = fillOf(canvasOf);
         if (why) unsure(why);
