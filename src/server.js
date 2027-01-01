@@ -1349,12 +1349,12 @@ tool('sf_fill', 'Type into a textbox by accessible name in a component, the newe
 // The one other element of a call, aimed with the keys of its own aim and place.
 const otherZ = (...more) => z.object(Object.fromEntries(['name', 'role', 'text', 'row', 'column', 'lwcApiName', 'flexiPageApiName', 'frame'].map((k) => [k, z.string().optional()]).concat([['nth', aim.nth.describe('')], ['lwcNth', lwcNth.describe('')], ['inModal', z.boolean().optional()], ...more]))).strict().optional();
 
-tool('sf_press', 'Press a key on whatever has focus: Tab after sf_fill so a box that is read once left is taken (a list view\'s Filter Logic shows its Save only then; sf_fill already leaves a Lightning date, time or number box), Enter to confirm, Escape to close a dropdown or dialog, a chord like Shift+Tab. Throws BAD_ARGS on an unknown key name, or a browser tab key; a back or reload key gives a warning when it cannot be read that the page took it; at.pressed says when.\nWith to, a keyboard check: presses Tab (or Shift+Tab) from where the focus is, at least once, until that control has it, and returns presses, control as sf_measure gives it, and focusShows, whether the control is drawn otherwise with the focus or, by shownBy, has a text cursor (null, with unknown, when it cannot be told). Throws NOT_REACHED, with the last stops, when the focus comes round, stays in one place or after 200 presses. Then press Enter or Space with no to.',
+tool('sf_press', 'Press a key on whatever has focus: Tab after sf_fill so a box that is read once left is taken (a list view\'s Filter Logic shows its Save only then; sf_fill already leaves a Lightning date, time or number box), Enter to confirm, Escape to close a dropdown or dialog, a chord like Shift+Tab. Throws BAD_ARGS on an unknown key name, or a browser tab key; a back or reload key gives a warning when it cannot be read that the page took it; at.pressed says when.\nWith to, a keyboard check: presses Tab (or Shift+Tab) from where the focus is, at least once, until that control has it, and returns presses and control as sf_measure gives it. Throws NOT_REACHED, with the last stops, when the focus comes round, stays in one place or after 200 presses. Then press Enter or Space with no to.',
   {
     key: z.string(),
     // No component key: to find one opens its page, and the walk starts where the focus is now.
     to: otherZ(['selector', z.string().optional()]).unwrap().omit({ lwcApiName: true, lwcNth: true, flexiPageApiName: true }).optional().describe('the control to reach, aimed as sf_hover aims, on the page that is open; no recordId and no component'),
-    focusShows: z.literal(true).optional().describe('with to: throws FOCUS_NOT_SHOWN unless the focus shows, and CANNOT_TELL (neither a pass nor a fail) when the page keeps changing'),
+    focusShows: z.literal(true).optional().describe('with to: also takes the focus off the control and back, by script, and throws FOCUS_NOT_SHOWN unless it is drawn otherwise with the focus or, by shownBy, has a text cursor; CANNOT_TELL (neither a pass nor a fail) when the page keeps changing'),
   },
   async ({ key, to, focusShows }) => {
     checks.checkPress({ key, to, focusShows });
@@ -1363,7 +1363,7 @@ tool('sf_press', 'Press a key on whatever has focus: Tab after sf_fill so a box 
     if (!to) return lib.act.press(page, { key });
     const { inModal, frame, ...control } = to;
     const scope = await scopeOf(need(), { inModal, frame });
-    const out = await lib.act.tabTo(need().page, scope, { key, to: control });
+    const out = await lib.act.tabTo(need().page, scope, { key, to: control, shows: focusShows });
     return focusShows ? checks.expectFocus(out) : out;
   });
 

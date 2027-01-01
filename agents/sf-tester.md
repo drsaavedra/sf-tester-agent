@@ -316,8 +316,8 @@ route to run, `sf_save_route` when you have one to save.
    contrast), check the part it asks for. Keyboard: `sf_press` `Tab` with `to`, and `focusShows: true` when the focus
    must show; then, with no `to`, `Enter` on a button or link, `Space` on a checkbox or toggle, and a check of what that
    did (`sf_wait`, or `elements.0.control.checked`). For a tab of a tab set, aim `to` at the selected tab and go on with
-   the arrow keys. `to` takes the focus away and gives it back by script, so what a page does on blur or focus there can
-   come from the tool. The rest is `sf_measure` with `expect`: `elements.0.control.name` for a stated name, else
+   the arrow keys. `focusShows` takes the focus away and gives it back by script, so what a page does on blur or focus
+   there can come from the tool. The rest is `sf_measure` with `expect`: `elements.0.control.name` for a stated name, else
    `elements.0.control.named` true; `elements.0.contrast.ok` true. Report `CANNOT_TELL` as not measured, with its
    reason, never as a pass, and do not rerun for its `weak`.
    For something that changes over time (a progress bar, a spinner, a result event), `sf_watch start` before the

@@ -1502,9 +1502,9 @@ test('a press of Tab to a control is a check, saved with the page size it ran at
   assert.deepEqual(saved().at(-1).route.map((x) => x.tool), ['sf_open_tab', 'sf_viewport', 'sf_press', 'sf_press']);
   assert.deepEqual(saved().at(-1).route.at(-1).args, reach('Save', shows)[1]);
   for (const step of [reach('Out'), reach('Bare', shows)]) assert.equal((await run(call, `Fails ${step[1].to.name}`, 'PASS', [open, step], false)).body.verdict, 'FAIL', step[1].to.name);
-  // Not asked for, a focus that does not show is a reading: the control was reached.
+  // Not asked for, nothing is said of its focus: the control was reached.
   const bare = (await call(...reach('Bare'))).body;
-  assert.deepEqual([bare.presses, bare.focusShows, bare.given], [3, false, { key: 'Tab', to: { name: 'Bare' } }]);
+  assert.deepEqual([bare.presses, bare.focusShows, bare.given], [3, undefined, { key: 'Tab', to: { name: 'Bare' } }]);
   const unsaid = await run(call, 'Ticks', 'PASS', [open, reach('Ticking', shows)], false);
   assert.deepEqual([unsaid.body.weak, unsaid.body.route, unsaid.body.checks.map((c) => [c.pass, c.weak])], [true, { saved: false, reason: 'NO_CHECK' }, [[null, true]]], JSON.stringify(unsaid.body));
 });

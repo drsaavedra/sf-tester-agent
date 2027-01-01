@@ -717,8 +717,8 @@ const TAB_MS = 200; // a frame of another site says a moment later that it took 
 const said = (c) => (c ? `${c.role}${c.named ? ` "${c.name}"` : ' with no name'}` : 'a control that left the page');
 
 // Presses Tab (or Shift+Tab) until the aimed control, or what it holds, has the focus. One that it has already, by a script or
-// a click, proves no reach: it must move there. Gives how many presses, the control as a screen reader gets it, and whether its focus shows.
-async function tabTo(page, scope, { key, to: { selector, nth, ...by }, timeout = 10_000 }) {
+// a click, proves no reach: it must move there. Gives how many presses, the control as a screen reader gets it, and with shows whether its focus shows.
+async function tabTo(page, scope, { key, to: { selector, nth, ...by }, shows, timeout = 10_000 }) {
   const find = async () => {
     const el = selector ? await bySelector(scope, { selector, nth, timeout }) : await resolve(scope, { ...by, role: by.role ?? 'button', nth, timeout });
     return el.evaluateHandle(composed((n, climb) => standsFor(n, climb)), by.text != null, { timeout });
@@ -772,7 +772,8 @@ async function tabTo(page, scope, { key, to: { selector, nth, ...by }, timeout =
   }
   const pressed = new Date().toISOString();
   const [reached] = await semantics.read([here.at.asElement()]);
-  return { presses, control: reached, ...await focusShows(page, here), [AT]: { pressed } };
+  // Not unasked: it takes the focus away, and a page can save or complain then.
+  return { presses, control: reached, ...(shows && await focusShows(page, here)), [AT]: { pressed } };
 }
 
 // Whether the control with the focus is drawn otherwise than without it: pictures of its box, with the focus, without and with it
@@ -792,10 +793,12 @@ async function focusShows(page, { frame, at }) {
   // SLDS hides a checkbox and draws its label; Aura draws a box beside it.
   const drawn = (await at.evaluateHandle((e) => [e, ...(e.labels || []), e.nextElementSibling].find((n) => n?.getBoundingClientRect().width > 1) || e)).asElement();
   const room = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
-  // What shows there once two pictures in a row are the same; null when they never are, in five at least on a slow machine.
+  let why = 'the page keeps changing around it';
+  // What shows there once two pictures in a row are the same; null when they never are, in five at least on a slow machine, or one fails.
   const picture = async (clip) => {
     for (let was, n = 1, end = Date.now() + STILL_MS; ; n += 1, await new Promise((r) => { setTimeout(r, 100); })) {
-      const now = await page.screenshot({ ...PICTURE, clip });
+      const now = await page.screenshot({ ...PICTURE, clip }).catch((e) => { why = `no picture of it could be taken: ${e.message.split('\n')[0]}`; });
+      if (!now) return null;
       if (was?.equals(now)) return now;
       if (n >= 5 && Date.now() >= end) return null;
       was = now;
@@ -812,23 +815,22 @@ async function focusShows(page, { frame, at }) {
     await at.evaluate((e, go) => (go ? e.focus({ preventScroll: true }) : e.blur()), on);
     return frame.evaluate(([a, b]) => a === b, [at, await active(frame)]);
   };
-  const changing = 'the page keeps changing around it';
   let on = await look();
   for (let tries = 0; tries < 3; tries += 1) {
     if (!on) return { focusShows: false }; // it is in no part of the page that a user sees
-    if (!on.png) return cannot(changing);
+    if (!on.png) return cannot(why);
     if (await turn(false)) return cannot('the page gives the focus back to it, so it was not seen without');
     const off = await picture(on.clip);
     if (!await turn(true)) return cannot('it did not take the focus back after it lost it, so the focus is elsewhere now');
     const again = await look();
-    if (!off || (again && !again.png)) return cannot(changing);
+    if (!off || (again && !again.png)) return cannot(why);
     if (again && JSON.stringify(again.clip) === JSON.stringify(on.clip)) {
       if (again.png.equals(off)) return await at.evaluate(hasCursor) ? { focusShows: true, shownBy: 'text cursor' } : { focusShows: false };
       if (again.png.equals(on.png)) return { focusShows: true };
     }
     on = again;
   }
-  return cannot(changing);
+  return cannot(why);
 }
 
 // A Rich Text Area's group: one of that name that holds a toolbar. form's shownOf counts it, openRich opens it (R13).

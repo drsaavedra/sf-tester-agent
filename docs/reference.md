@@ -1671,18 +1671,18 @@ Some codes have cases that their message in the table does not show:
   - `unknown` gives the reason when the tool cannot calculate the contrast. Examples are a gradient, an image, a filter, a text shadow, a layer over the text, and colours that continue to change.
     There is then no `ok`. If a different text in the element is too low, the answer is that text, with `ok: false`.
 - `sf_press` with `to` is a check that Tab reaches a control. `key` is `Tab` or `Shift+Tab`. The tool starts where the focus is, and presses the key one time or more until the control
-  has the focus. A control that has the focus at the start counts only when Tab moves the focus away and then back to it. The answer has `presses`, `control` and `focusShows`. Then press `Enter` or `Space` without `to`, and check what that did.
+  has the focus. A control that has the focus at the start counts only when Tab moves the focus away and then back to it. The answer has `presses` and `control`. Then press `Enter` or `Space` without `to`, and check what that did.
   - `to` has no component key (`lwcApiName`, `lwcNth`, `flexiPageApiName`) and no `recordId`, because the tool opens a page to find a component, and that moves the focus. Open the page first.
     If the name is there more than one time, give `nth`, `row` or a `selector`.
   - A `text` in `to` is for the control that holds it, as in `sf_measure` with `control`. That control must have the focus, not a different control in it.
-  - `focusShows` tells if the focus shows. The tool compares pictures of the control, and of 8 px around it, with the focus and without it. With `focusShows: true` in the call,
-    a focus that does not show gives `FOCUS_NOT_SHOWN`.
+  - With `focusShows: true` in the call, the tool also checks that the focus shows, and the answer has `focusShows: true`. The tool compares pictures of the control, and of 8 px around it,
+    with the focus and without it. A focus that does not show gives `FOCUS_NOT_SHOWN`.
   - A text box can show its focus only by its text cursor, and WCAG 2.4.7 accepts that. `focusShows` is then `true`, with `shownBy: "text cursor"`.
-  - To make the pictures, each `sf_press` with `to` takes the focus away from the control and gives it back, by script. This also occurs without `focusShows: true`. Thus the blur and focus handlers of
-    the page run, and an inline edit can save or close. An error that shows after the call can come from the tool.
+  - To make the pictures, the tool takes the focus away from the control and gives it back, by script. Thus the blur and focus handlers of the page run, and an inline edit can save or close.
+    An error that shows after the call can come from the tool. Without `focusShows: true`, the tool makes no pictures and the focus stays on the control.
 - `NOT_REACHED` from `sf_press`: the focus did not get to the control in 200 presses. The tool stops before that when the focus comes back to an earlier control, or stays in one place for 10 presses.
   `stops` gives the last controls that had the focus. In a tab set or a radio group, Tab reaches only one item, and the arrow keys reach the others. Thus give the selected tab as `to`, and then press the arrow keys.
-- `CANNOT_TELL` from `sf_measure` or `sf_press`: the tool could not measure the contrast, or could not tell if the focus shows. It is not a pass and not a fail: report it as not measured. Its check record has
+- `CANNOT_TELL` from `sf_measure` or `sf_press`: the tool could not measure the contrast, or could not tell if the focus shows, for example because the page continues to change or a picture failed. It is not a pass and not a fail: report it as not measured. Its check record has
   `pass: null` and `weak: true`. It does not remove an earlier FAIL. A saved route that gets it stops there and fails.
   After a `CANNOT_TELL` from `sf_press`, the focus is on the control. Thus the saved route of a PASS keeps that press, without `focusShows`, and the next key goes to the same control.
 - `TARGET_MOVED` from `sf_measure` with `relations`: one of the two elements continued to move for 5 s, thus the tool did not read the two boxes together.

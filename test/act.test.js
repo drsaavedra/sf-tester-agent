@@ -2426,7 +2426,7 @@ test('a covered check that fails or runs past 2 s says so in the snapshot', { ti
 const reachOn = async (t) => {
   const page = await localPage(t);
   const open = (html) => page.setContent(`<style>body { background: #fff; margin: 40px } button, input, label { margin: 20px }</style>${html}`);
-  const to = (aim, key = 'Tab') => act.tabTo(page, page, { key, to: aim, timeout: 2_000 });
+  const to = (aim, key = 'Tab', shows = false) => act.tabTo(page, page, { key, to: aim, shows, timeout: 2_000 });
   const missed = (aim, key) => to(aim, key).then((r) => assert.fail(`reached: ${JSON.stringify(r)}`), (e) => { assert.equal(e.code, 'NOT_REACHED', e.stack); return e; });
   const here = () => page.evaluate(() => { let a = document.activeElement; while (a.shadowRoot?.activeElement) a = a.shadowRoot.activeElement; return a.id || a.localName; });
   return { page, open, to, missed, here };
@@ -2536,14 +2536,14 @@ test('press Tab reaches a control in an iframe of another site, and passes none 
   for (const [name, scope, presses, at = ''] of [['One', inside, 2, 'busy'], ['One', inside, 2], ['Two', inside, 3], ['After', page, 4]]) {
     await page.goto(`http://localhost:${server.address().port}/${at}`);
     await inside.getByRole('button', { name: 'Two' }).waitFor();
-    const r = await act.tabTo(page, scope, { key: 'Tab', to: { name } });
+    const r = await act.tabTo(page, scope, { key: 'Tab', to: { name }, shows: true });
     assert.deepEqual([r.control.name, r.presses, r.focusShows], [name, presses, true]);
   }
 });
 
 test('press Tab says whether the focus shows, by pictures with it and without it, no org', { timeout: 60_000 }, async (t) => {
   const { page, open, to, here } = await reachOn(t);
-  const shows = async (html, aim) => { await open(html); const { focusShows, unknown } = await to(aim); return unknown ?? focusShows; };
+  const shows = async (html, aim) => { await open(html); const { focusShows, unknown } = await to(aim, 'Tab', true); return unknown ?? focusShows; };
   const bare = '<style>* { outline: none }</style>';
 
   await t.test('the ring of the browser, one drawn late or by a class, and none', async () => {
@@ -2580,10 +2580,27 @@ test('press Tab says whether the focus shows, by pictures with it and without it
   });
 });
 
+test('press Tab takes no picture and no focus away unless asked, and a picture that fails cannot tell and leaves the focus there, no org', { timeout: 60_000 }, async (t) => {
+  const { page, open, to, here } = await reachOn(t);
+  const html = '<button id="save" onblur="document.title += 1" onfocus="document.title += 2">Save</button>';
+  await open(html);
+  const plain = await to({ name: 'Save' });
+  assert.deepEqual([Object.keys(plain), await page.title()], [['presses', 'control'], '2']);
+  const shot = page.screenshot.bind(page);
+  for (const [n, title] of [[0, '2'], [2, '212']]) { // at once, and once the focus is away
+    await open(`<title></title>${html}`);
+    let taken = 0;
+    page.screenshot = async (o) => { if ((taken += 1) > n) throw new Error('page.screenshot: Timeout 10000ms exceeded.\nCall log:'); return shot(o); };
+    const r = await to({ name: 'Save' }, 'Tab', true);
+    assert.deepEqual([r.presses, r.control.name, r.focusShows, r.unknown], [1, 'Save', null, 'no picture of it could be taken: page.screenshot: Timeout 10000ms exceeded.']);
+    assert.deepEqual([await here(), await page.title()], ['save', title], 'the focus is on it');
+  }
+});
+
 test('press Tab takes the text cursor for a sign of focus where one is drawn and a user types, and names it, no org', { timeout: 60_000 }, async (t) => {
   const { open, to } = await reachOn(t);
   const box = '[aria-label=Name]';
-  const sign = async (html, css = '') => { await open(`<style>* { outline: none } ${css}</style>${html}`); const r = await to({ selector: box }); return [r.focusShows, r.shownBy ?? r.unknown]; };
+  const sign = async (html, css = '') => { await open(`<style>* { outline: none } ${css}</style>${html}`); const r = await to({ selector: box }, 'Tab', true); return [r.focusShows, r.shownBy ?? r.unknown]; };
   const [cursor, none] = [[true, 'text cursor'], [false, undefined]];
   const input = '<input aria-label="Name">';
   for (const html of [input, '<input type="email" aria-label="Name" value="a@b.co">', '<textarea aria-label="Name"></textarea>', '<div contenteditable aria-label="Name">Words</div>']) assert.deepEqual(await sign(html), cursor, html);
