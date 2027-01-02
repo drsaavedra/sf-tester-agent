@@ -1,16 +1,22 @@
 #!/usr/bin/env node
 'use strict';
 
-// Runs one test by name, and fails when no test of that name ran. npm test runs them all.
+// Runs the tests a change reaches, or one test by name, on this machine. npm test runs them all.
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
+const { execFileSync, spawnSync } = require('node:child_process');
 const { parseArgs } = require('node:util');
 const { run } = require('node:test');
 const { spec } = require('node:test/reporters');
+const { select, units } = require('./select-tests');
 
 const ROOT = fs.realpathSync(path.join(__dirname, '..'));
-const USAGE = `usage: node test/run.js --name "<test name>" <test file>    one test; a subtest as its own name or "parent > subtest"`;
+const USAGE = `usage: node test/run.js [--since <git-ref>] [--list]        the test files the diff reaches (since main), and its routes
+       node test/run.js --name "<test name>" <test file>    one test; a subtest as its own name or "parent > subtest"
+       node test/run.js --record                            every test file, and a new test/reach.json`;
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const git = (args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
 
 // Runs the files one at a time, as npm test does, and never with Node's force exit, which drops tests. Resolves to each test that ran: { name, nesting, file, ok, skip }.
 function runTests(files, { patterns, root = ROOT } = {}) {
@@ -33,8 +39,8 @@ function patternsFor(name, text) {
   const quoted = [`'${name.replace(/'/g, "\\'")}'`, JSON.stringify(name), `\`${name}\``];
   const trail = quoted.some((q) => text.includes(q)) ? [name] : name.split(' > ');
   if (trail.length === 1) {
-    const parent = text.split(/^(?=\S)/m).find((u) => u.startsWith('test(') && quoted.some((q) => u.includes(`.test(${q}`)));
-    const own = parent && /^test\((['"`])(.*?)(?<!\\)\1/.exec(parent)?.[2].replace(/\\(['"`])/g, '$1');
+    const parent = units(text).find((u) => u.text.startsWith('test(') && quoted.some((q) => u.text.includes(`.test(${q}`)));
+    const own = parent && /^test\((['"`])(.*?)(?<!\\)\1/.exec(parent.text)?.[2].replace(/\\(['"`])/g, '$1');
     if (own) trail.unshift(own);
   }
   return trail.map((_, i) => new RegExp(`^${trail.slice(0, i + 1).map(esc).join(' ')}$`));
@@ -57,19 +63,93 @@ async function byName(name, file, { log = console.log, root = ROOT } = {}) {
   return failed ? 1 : 0;
 }
 
+// The files that differ from the merge base with ref, each with its text there and now.
+function changedSince(ref) {
+  const files = require('../src/verify').changedFiles(ref, ROOT, git);
+  const base = git(['merge-base', ref, 'HEAD']).trim();
+  const old = new Set(git(['ls-tree', '-r', '-z', '--name-only', base]).split('\0'));
+  const texts = Object.fromEntries(files.filter((f) => /\.js$|^package\.json$/.test(f)).map((f) => [f, {
+    before: old.has(f) ? git(['show', `${base}:${f}`]) : '',
+    after: fs.existsSync(path.join(ROOT, f)) ? fs.readFileSync(path.join(ROOT, f), 'utf8') : '',
+  }]));
+  return { files, base, texts };
+}
+
+async function since(ref, { list, log = console.log }) {
+  const { files, base, texts } = changedSince(ref);
+  const picked = select(files, undefined, texts);
+  const every = fs.readdirSync(__dirname).filter((f) => f.endsWith('.test.js')).map((f) => `test/${f}`).sort();
+  const run = picked === 'ALL' ? every : picked;
+  log(`since ${ref} (merge base ${base.slice(0, 7)}), ${files.length} files changed: ${run.length} of ${every.length} test files${picked === 'ALL' ? ', as the change reaches every test' : ''}`);
+  run.forEach((f) => log(`  ${f}`));
+  log('routes, for node src/cli.js replay --org <org> with the same flags:');
+  const plan = spawnSync(process.execPath, ['src/cli.js', 'replay', '--plan', '--catalogue', 'src/combinations.json', '--since', ref], { cwd: ROOT, encoding: 'utf8' });
+  log(`${plan.stdout}${plan.stderr}`.trim().split('\n').map((l) => `  ${l}`).join('\n'));
+  if (plan.status) return 1;
+  if (list || !run.length) return 0;
+  const ran = await runTests(run);
+  return ran.some((t) => !t.ok) ? 1 : 0;
+}
+
+// test/reach.json from a run's records: per file, each top-level declaration with the test files that ran it.
+function reachOf(tests, records, root = ROOT) {
+  const cut = new Map();
+  const nameAt = (file, offset) => {
+    if (!cut.has(file)) cut.set(file, units(fs.readFileSync(path.join(root, file), 'utf8')));
+    return offset === 0 ? '' : cut.get(file).findLast((u) => u.at <= offset)?.names[0] ?? '';
+  };
+  const files = {};
+  records.forEach((ran, i) => {
+    for (const [file, offsets] of Object.entries(ran)) {
+      if (file.endsWith('.test.js') || !fs.existsSync(path.join(root, file))) continue; // a test selects itself; a copy a test made is gone
+      for (const o of offsets) ((files[file] ??= Object.create(null))[nameAt(file, o)] ??= new Set()).add(i);
+    }
+  });
+  const ranges = (set) => [...set].sort((a, b) => a - b).reduce((out, n) => { const r = out.at(-1); if (r && r[1] === n - 1) r[1] = n; else out.push([n, n]); return out; }, []).map(([a, b]) => (a === b ? `${a}` : `${a}-${b}`)).join();
+  const sorted = (o, f) => Object.fromEntries(Object.keys(o).sort().map((k) => [k, f(o[k])]));
+  return { tests, files: sorted(files, (names) => sorted(names, ranges)) };
+}
+
+const allTests = () => fs.readdirSync(__dirname).filter((f) => f.endsWith('.test.js')).map((f) => `test/${f}`).sort();
+
+async function record({ log = console.log } = {}) {
+  const tests = allTests();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-tester-reach-'));
+  const records = [];
+  let failed = 0;
+  try {
+    for (const [i, t] of tests.entries()) {
+      const own = path.join(dir, String(i));
+      fs.mkdirSync(own);
+      Object.assign(process.env, { REACH_DIR: own, REACH_ROOT: ROOT, NODE_OPTIONS: `--require=${path.join(__dirname, 'record-reach.js')}` });
+      failed += (await runTests([t])).filter((x) => !x.ok).length;
+      const merged = {};
+      for (const f of fs.readdirSync(own)) for (const [file, at] of Object.entries(JSON.parse(fs.readFileSync(path.join(own, f), 'utf8')))) merged[file] = [...new Set([...(merged[file] ?? []), ...at])];
+      records.push(merged);
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  // A failed test stops early, so its map would miss what it did not reach.
+  if (failed) { log(`test/reach.json is unchanged: ${failed} tests failed`); return 1; }
+  fs.writeFileSync(path.join(__dirname, 'reach.json'), `${JSON.stringify(reachOf(tests, records), null, 1)}\n`);
+  log(`test/reach.json: ${tests.length} test files`);
+  return 0;
+}
+
 async function main(argv) {
   let a;
   try {
-    const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: { name: { type: 'string' }, help: { type: 'boolean', short: 'h' } } });
+    const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: { since: { type: 'string' }, list: { type: 'boolean' }, name: { type: 'string' }, record: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } } });
     a = values;
     if (a.help) { console.log(USAGE); return 0; }
-    if (positionals.length !== 1 || !a.name) throw new Error('--name takes one test name and one test file');
-    if (!fs.existsSync(path.resolve(ROOT, positionals[0]))) throw new Error(`no test file ${positionals[0]}`);
+    if (a.name !== undefined ? positionals.length !== 1 || !a.name || a.since || a.record : positionals.length) throw new Error(a.name !== undefined ? '--name takes one test name and one test file' : `unexpected ${positionals.join(' ')}`);
+    if (a.name !== undefined && !fs.existsSync(path.resolve(ROOT, positionals[0]))) throw new Error(`no test file ${positionals[0]}`);
     a.file = positionals[0];
   } catch (e) { console.error(`${e.message}\n${USAGE}`); return 2; }
-  return byName(a.name, a.file);
+  if (a.name !== undefined) return byName(a.name, a.file);
+  if (a.record) return record();
+  return since(a.since ?? 'main', { list: a.list });
 }
 
-module.exports = { patternsFor };
+module.exports = { byName, patternsFor, reachOf, changedSince };
 
 if (require.main === module) main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (e) => { console.error(e.stderr ? String(e.stderr).trim() : e); process.exitCode = 2; });

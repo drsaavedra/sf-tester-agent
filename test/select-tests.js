@@ -1,14 +1,19 @@
 'use strict';
 
-// The unit test files a pull request's diff reaches, from the require graph and the paths built on __dirname. Prints
-// them one per line, the word ALL, or nothing; CI runs the whole suite on ALL. Paths: argv, else stdin.
+// The test files a diff reaches. test/reach.json says which functions each test file ran; what it does not know comes from
+// the require graph and the paths built on __dirname. Prints them one per line, the word ALL, or nothing; CI runs the whole
+// suite on ALL. Paths: argv, else stdin. test/run.js also gives the text before and after, for a choice by declaration.
 const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT = path.join(__dirname, '..');
-const ALL_OF = [/^package(-lock)?\.json$/, /^\.github\//, /^test\/select-tests\.js$/, /^test\/helpers\.js$/];
+const ALL_OF = [/^package(-lock)?\.json$/];
+// Every module requires every other through these two, so a walk through them reaches the whole of src/.
+const HUBS = ['src/index.js', 'src/server.js'];
+// A require with a computed name that loads nothing of this repo: session.js loads the sf CLI's own library.
+const LOADS_OUTSIDE = ['src/session.js'];
 // Selects nothing unless a test reaches it: the graph comes first, so agents/sf-tester.md or bench/bench.js still select.
-const OUTSIDE = [/\.md$/, /^docs\//, /^LICENSE$/, /^bench\//];
+const OUTSIDE = [/\.md$/, /^docs\//, /^(LICENSE|THIRD_PARTY_NOTICES)$/, /^bench\//, /^\.github\//];
 const SHARE = 0.6;
 
 // One file's own edges: relative requires, and path.join or path.resolve on __dirname, or on a name built from it,
@@ -18,6 +23,7 @@ function edges(root, file) {
   const text = fs.readFileSync(path.join(root, file), 'utf8');
   const dir = path.dirname(path.join(root, file));
   const out = new Set();
+  const reads = new Set(); // the paths it builds, so a file or folder it reads or starts
   for (const [, spec] of text.matchAll(/\brequire\(\s*['"](\.[^'"]*)['"]\s*\)/g)) {
     try { out.add(rel(require.resolve(path.resolve(dir, spec)))); } catch { /* a require that fails here fails its own test */ }
   }
@@ -34,44 +40,197 @@ function edges(root, file) {
   for (const [, , base, args] of calls()) {
     if (!anchors.has(base) || !lits(args).length) continue;
     const to = rel(path.join(anchors.get(base), ...lits(args)));
-    if (to && !to.startsWith('..')) out.add(to);
+    if (to && !to.startsWith('..')) { out.add(to); reads.add(to); }
   }
   const dynamic = [...text.matchAll(/\brequire\((?!\s*['"])(?!\$\{JSON\.stringify\((?:path\.)?join\(__dirname,(?:\s*'[^']*',?)+\)\)\})/g)].length;
-  return { out: [...out], dynamic };
+  return { out: [...out], reads: [...reads], dynamic };
 }
 
 // Every test file with what it reaches, files and folders, through every .js it reaches.
-function graph(root = ROOT) {
+function graph(root = ROOT, map = readMap(root)) {
   root = fs.realpathSync(root); // require.resolve answers real paths, as macOS's /var is /private/var
   const memo = new Map();
-  const own = (f) => memo.get(f) ?? memo.set(f, f.endsWith('.js') && fs.statSync(path.join(root, f), { throwIfNoEntry: false })?.isFile() ? edges(root, f) : { out: [], dynamic: 0 }).get(f);
+  const own = (f) => memo.get(f) ?? memo.set(f, f.endsWith('.js') && fs.statSync(path.join(root, f), { throwIfNoEntry: false })?.isFile() ? edges(root, f) : { out: [], reads: [], dynamic: 0 }).get(f);
   const tests = fs.readdirSync(path.join(root, 'test')).filter((f) => f.endsWith('.test.js')).map((f) => `test/${f}`).sort();
   const reach = new Map();
   for (const t of tests) {
     const seen = new Set([t]);
-    for (const todo = [t]; todo.length;) for (const n of own(todo.pop()).out) if (!seen.has(n)) { seen.add(n); todo.push(n); }
+    for (const todo = [t]; todo.length;) {
+      const from = todo.pop();
+      if (!HUBS.includes(from)) for (const n of own(from).out) if (!seen.has(n)) { seen.add(n); todo.push(n); }
+    }
     reach.set(t, seen);
   }
-  const opaque = [...memo].filter(([, e]) => e.dynamic).map(([f, e]) => ({ file: f, sites: e.dynamic }));
-  return { tests, reach, opaque };
+  const opaque = [...memo].filter(([f, e]) => e.dynamic && !LOADS_OUTSIDE.includes(f)).map(([f, e]) => ({ file: f, sites: e.dynamic }));
+  const reads = (t, f) => own(t).reads.some((n) => f === n || f.startsWith(`${n}/`));
+  const texts = new Map();
+  const text = (f) => texts.get(f) ?? texts.set(f, fs.readFileSync(path.join(root, f), 'utf8')).get(f);
+  return { root, tests, reach, reads, opaque, map, text };
 }
 
-// ALL, or the test files to run (none for a diff no test reaches).
-function select(changed, g = graph()) {
+// test/reach.json: { tests, files: { file: { declaration: the numbers of its tests, as "0-5,9" } } }; "" is the file itself.
+function readMap(root) {
+  const file = path.join(root, 'test', 'reach.json');
+  if (!fs.existsSync(file)) return undefined;
+  const { tests, files } = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const list = (s) => s.split(',').filter(Boolean).flatMap((r) => { const [a, b = a] = r.split('-').map(Number); return tests.slice(a, b + 1); });
+  return { tests, ran: (f, name) => (Object.hasOwn(files[f] ?? {}, name) ? list(files[f][name]) : undefined), files };
+}
+
+// A file cut into its top-level declarations. In this repo's style each one starts in column 0 and what continues it does
+// not, so no parser is needed. A tool('sf_x', ...) call is named sf_x; a line with no name of its own is named by its text.
+// Not a line of text in column 0, as generated Apex inside a template literal is.
+const STARTS = /^(?:(?:async|function|const|let|class|if|for|while|try|throw)\b|[\w.$]+(?:\[[^\]]*\])? = |[\w.$]+\()/;
+// The line without its // comment; what stands in a string is none.
+function uncommented(line) {
+  const at = [...line.matchAll(/(?<=^|\s)\/\//g)].find(({ index }) => ['\'', '"', '`'].every((q) => line.slice(0, index).split(q).length % 2));
+  return (at ? line.slice(0, at.index) : line).trim();
+}
+function units(text) {
+  const out = [];
+  let at = 0;
+  for (const line of text.split('\n')) {
+    if (STARTS.test(line)) {
+      const many = /^(?:const|let)\s*[[{]([^=]*)[\]}]\s*=/.exec(line)?.[1].split(',').map((x) => x.split(':').at(-1).trim());
+      const one = /^(?:async\s+)?(?:function\*?|const|let|class)\s+(\w+)/.exec(line)?.[1] ?? /^tool\('(\w+)'/.exec(line)?.[1];
+      out.push({ names: many ?? [one ?? line.trim()], named: !!(many || one), at, text: '', fn: /^(async\s+)?function|^const \w+ = (async )?(\([^)]*\)|\w+|\(\{.*\}\)) =>/.test(line) });
+    }
+    const code = uncommented(line); // a comment reaches no test
+    if (code && out.length) out.at(-1).text += `${code}\n`;
+    at += line.length + 1;
+  }
+  return out;
+}
+
+// An import line: it takes a module or names of one, and does nothing else.
+const IMPORTS = /^(?:const|let)\b[^=]*=\s*(?:lib\.\w+|require\([^)]*\));?\s*$/;
+const EXPORTS = /^module\.exports\b/;
+const words = (s) => new Set(s.match(/\w+/g) ?? []);
+
+// What an export line hands on: each name with its entry, as name, name: value or name(...) { }.
+function exported(text) {
+  const parts = [''];
+  let [depth, quote] = [0, ''];
+  for (const c of text.slice(text.indexOf('{') + 1, text.lastIndexOf('}'))) {
+    if (quote) { if (c === quote) quote = ''; } else if ('\'"`'.includes(c)) quote = c;
+    else if ('([{'.includes(c)) depth += 1;
+    else if (')]}'.includes(c)) depth -= 1;
+    if (c === ',' && !depth && !quote) parts.push(''); else parts[parts.length - 1] += c;
+  }
+  return new Map(parts.map((p) => [/^\s*(?:async\s+)?(\w+)/.exec(p)?.[1], p.trim()]).filter(([n]) => n));
+}
+
+// The names whose declaration differs. In an import line only the names that came or went count, in an export line each entry.
+function changedNames(before = '', after = '') {
+  const [was, is] = [before, after].map((t) => {
+    const by = new Map();
+    for (const u of units(t)) { const k = IMPORTS.test(u.text) ? 'import line' : EXPORTS.test(u.text) ? 'export line' : u.names.join(); by.set(k, (by.get(k) ?? '') + u.text); }
+    return by;
+  });
+  const out = new Set();
+  const differ = (k, parts) => { const [a, b] = [was, is].map((m) => parts(m.get(k) ?? '')); for (const n of [...a.keys(), ...b.keys()]) if (a.get(n) !== b.get(n)) out.add(n); };
+  for (const k of new Set([...was.keys(), ...is.keys()])) {
+    if (was.get(k) === is.get(k)) continue;
+    if (k === 'export line') differ(k, exported);
+    else if (k === 'import line') differ(k, (t) => new Map([...words(t)].map((w) => [w, true])));
+    else k.split(',').forEach((n) => out.add(n));
+  }
+  return out;
+}
+
+const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// A pattern for a use of a file's top-level name in text: bare in the file itself and where text takes it out of the module,
+// else as module.name. A property, a key or a word of another name is no use, and with handed neither is a call.
+function useOf(file, name, text, { same, handed }) {
+  const end = `(?![\\w$]|:${handed ? '|\\(' : ''})`;
+  const bare = (n) => `(?<![\\w$])(?<!(?<!\\.\\.)\\.)${esc(n)}${end}`;
+  if (same) return new RegExp(bare(name));
+  const base = path.basename(file, '.js');
+  const from = file === 'src/index.js' ? "require\\('\\.\\.?'\\)" : `(?:require\\('\\.[^']*\\b${esc(base)}(?:\\.js)?'\\)|\\blib\\.${esc(base)}\\b)`;
+  const holders = [file === 'src/index.js' ? 'lib' : esc(base)];
+  const ways = [];
+  for (const [, taken, held] of text.matchAll(new RegExp(`(?:const|let)\\s+(?:\\{([^}]*)\\}|(\\w+))\\s*=\\s*${from}(?!\\.)`, 'g'))) {
+    if (held) holders.push(held);
+    else for (const [n, as = n] of taken.split(',').map((x) => x.split(':').map((y) => y.trim()))) if (n === name) ways.push(bare(as));
+  }
+  return new RegExp([...ways, `(?:(?<![\\w$])(?:${holders.join('|')})|${from})\\??\\.${esc(name)}${end}`].join('|'));
+}
+
+// The tests a changed .js file reaches by declaration. A function that Node calls is known by what ran it. A constant, or a
+// function that something hands on by name (into the page, as a callback), is known by the tests of what names it. So is a
+// function that each of many tests ran: loading its file did that, to make a constant.
+const MANY = 20;
+function byDeclaration(f, { before = '', after = '' }, g, sources) {
   const picked = new Set();
+  const seen = new Set();
+  const todo = [...changedNames(before, after)].map((n) => [f, n]);
+  const gone = units(before);
+  const own = { text: after + before, cut: [...units(after), ...gone] };
+  while (todo.length) {
+    const [file, name] = todo.pop();
+    if (seen.has(`${file} ${name}`)) continue;
+    seen.add(`${file} ${name}`);
+    const loaded = g.map.ran(file, '') ?? [];
+    const all = g.map.ran(file, name);
+    const ran = all?.length === loaded.length && all.length > MANY ? undefined : all;
+    ran?.forEach((t) => picked.add(t));
+    const at = (x) => (x === f ? own : sources.get(x) ?? { text: '', cut: [] });
+    const mine = at(file).cut.filter((u) => u.names.includes(name) && !IMPORTS.test(u.text));
+    const handed = ran && mine.length > 0 && mine.every((u) => u.fn);
+    const inOwn = useOf(file, name, '', { same: true, handed });
+    const out = at(file).cut.filter((u) => EXPORTS.test(u.text)).flatMap((u) => [...exported(u.text)]);
+    let held = false;
+    const follow = (x, n) => { held = true; todo.push([x, n]); };
+    for (const [n, entry] of out) if (n !== name && inOwn.test(entry)) follow(file, n);
+    const leaves = out.some(([n]) => n === name);
+    for (const other of new Set([file, ...(leaves ? sources.keys() : [])])) {
+      const { text, cut } = at(other);
+      const use = other === file ? inOwn : useOf(file, name, text, { handed });
+      if (!use.test(text)) continue;
+      for (const u of cut) {
+        if (IMPORTS.test(u.text) || (other === file && (u.names.includes(name) || EXPORTS.test(u.text)))) continue;
+        if (EXPORTS.test(u.text)) { for (const [n, entry] of exported(u.text)) if (use.test(entry)) follow(other, n); } else if (use.test(u.text)) u.names.forEach((n) => follow(other, n));
+      }
+    }
+    if (leaves) for (const t of g.tests) if (useOf(file, name, g.text(t), { handed }).test(g.text(t))) { held = true; picked.add(t); }
+    // It runs when the file loads and nothing names it: every test that loads the file. Not a name that only came into or
+    // left an import or export line, or a declaration that is gone.
+    if (!ran && !held && mine.some((u) => !u.named || !gone.includes(u))) loaded.forEach((t) => picked.add(t));
+  }
+  return picked;
+}
+
+// A package.json that differs in what npm does not install: its scripts, version and texts.
+function sameInstall({ before, after }) {
+  const key = (s) => { const { scripts, version, description, keywords, ...rest } = JSON.parse(s); return JSON.stringify(rest); };
+  try { return key(before) === key(after); } catch { return false; }
+}
+
+// ALL, or the test files to run (none for a diff no test reaches). texts: a file's { before, after }, for a choice by
+// declaration; without them a changed file selects each test that ran anything in it.
+function select(changed, g = graph(), texts) {
+  const picked = new Set();
+  const sources = texts && g.map && new Map(Object.keys(g.map.files).filter((f) => fs.existsSync(path.join(g.root, f))).map((f) => [f, { text: g.text(f), cut: units(g.text(f)) }]));
   for (const f of changed) {
-    if (ALL_OF.some((re) => re.test(f)) || g.opaque.some((o) => o.file === f)) return 'ALL';
-    const hits = g.tests.filter((t) => [...g.reach.get(t)].some((n) => f === n || f.startsWith(`${n}/`)));
-    if (hits.length > SHARE * g.tests.length) return 'ALL';
-    if (hits.length) { hits.forEach((t) => picked.add(t)); continue; }
-    if (OUTSIDE.some((re) => re.test(f))) continue;
+    const text = texts?.[f];
+    if ((ALL_OF.some((re) => re.test(f)) && !(text && sameInstall(text))) || g.opaque.some((o) => o.file === f)) return 'ALL';
+    const names = (t) => [...g.reach.get(t)].some((n) => f === n || f.startsWith(`${n}/`));
+    let hits;
+    if (g.map?.files[f]) {
+      const ran = text ? byDeclaration(f, text, g, sources) : new Set(Object.keys(g.map.files[f]).filter(Boolean).flatMap((n) => g.map.ran(f, n)));
+      // A test that names the file or its folder reads its text. One newer than the map is known by its requires alone.
+      hits = g.tests.filter((t) => ran.has(t) || g.reads(t, f) || (!g.map.tests.includes(t) && names(t)));
+    } else hits = g.tests.filter(names);
+    if (!texts && hits.length > SHARE * g.tests.length) return 'ALL';
+    if (hits.length || g.map?.files[f]) { hits.forEach((t) => picked.add(t)); continue; }
+    if (OUTSIDE.some((re) => re.test(f)) || ALL_OF.some((re) => re.test(f))) continue;
     // Unknown, deleted or renamed away (CI diffs with --no-renames, so the old path shows): run everything.
     return 'ALL';
   }
   return [...picked].sort();
 }
 
-module.exports = { select, graph };
+module.exports = { select, graph, units, changedNames };
 
 if (require.main === module) {
   const args = process.argv.slice(2);

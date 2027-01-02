@@ -1,13 +1,13 @@
 'use strict';
 
-// The local test command: one test by name.
+// The local test command: one test by name, and the map of what each test file ran.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { patternsFor } = require('./run');
+const { patternsFor, reachOf } = require('./run');
 
 const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'sf-run-test-'));
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -60,9 +60,41 @@ test('a name is matched as text, not as a pattern', () => {
 });
 
 test('bad usage exits 2 and prints the usage', () => {
-  for (const args of [['--name', 'x'], ['--name', 'x', 'test/gone.test.js'], ['--name', '', 'test/run.test.js'], ['stray'], []]) {
+  for (const args of [['--name', 'x'], ['--name', 'x', 'test/gone.test.js'], ['--name', '', 'test/run.test.js'], ['stray'], ['--since', '--list']]) {
     const r = cli(...args);
     assert.equal(r.status, 2, args.join(' '));
     assert.match(r.stderr, /usage: node test\/run\.js/, args.join(' '));
   }
+});
+
+test('the map names the declaration that each recorded function starts in', () => {
+  const src = "'use strict';\nconst one = () => 1;\nfunction two() {\n  return [1].map((x) => x);\n}\nfunction valueOf() {}\n";
+  fs.mkdirSync(path.join(root, 'src'));
+  fs.writeFileSync(path.join(root, 'src/a.js'), src);
+  fs.writeFileSync(path.join(root, 'own.test.js'), '');
+  const at = (s) => src.indexOf(s);
+  assert.deepEqual(reachOf(['t0', 't1', 't2', 't3'], [{ 'src/a.js': [0] }, { 'src/a.js': [0, at('() => 1'), at('function valueOf')] }, { 'src/a.js': [0, at('(x) =>')] }, { 'src/a.js': [0, at('function two')], 'gone.js': [0], 'own.test.js': [0] }], root),
+    { tests: ['t0', 't1', 't2', 't3'], files: { 'src/a.js': { '': '0-3', one: '1', two: '2-3', valueOf: '1' } } });
+});
+
+// The recorder itself: a test that runs a function in its own process and another in a process it starts with a short environment.
+test('the recorder sees what a test ran, and what a process it started ran', { timeout: 60_000 }, () => {
+  const dir = path.join(root, 'reach');
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(root, 'child.js'), 'const far = () => 1;\nfar();\nprocess.on("SIGTERM", () => process.exit(143));\nsetTimeout(() => {}, 200);\n');
+  fs.writeFileSync(path.join(root, 'own.js'), `const near = () => 1;
+const never = () => 2;
+near();
+const cp = require('node:child_process');
+cp.spawnSync(process.execPath, [__dirname + '/child.js'], { env: { PATH: '' } });
+const c = cp.spawn(process.execPath, [__dirname + '/child.js'], { env: { PATH: '' } });
+setTimeout(() => c.kill(), 120);
+`);
+  const r = spawnSync(process.execPath, [path.join(root, 'own.js')], { encoding: 'utf8', env: { ...process.env, REACH_DIR: dir, REACH_ROOT: root, NODE_OPTIONS: `--require=${path.join(__dirname, 'record-reach.js')}` } });
+  assert.equal(r.status, 0, r.stderr);
+  const records = fs.readdirSync(dir).map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')));
+  assert.equal(records.length, 3, 'its own process and two children');
+  const merged = reachOf(records.map((_, i) => `${i}`), records, root).files;
+  assert.deepEqual(Object.keys(merged['own.js']).sort(), ['', 'near', 'setTimeout(() => c.kill(), 120);']);
+  assert.equal(merged['child.js'].far.split(/[-,]/).length, 2, 'both children');
 });
