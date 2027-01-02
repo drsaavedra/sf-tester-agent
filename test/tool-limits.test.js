@@ -184,7 +184,7 @@ test('the agent asks a PASS for one typed check', () => {
 // Access is not the page, so only a requirement about the API itself may end at its checks, and only where they prove it.
 test('the agent ends only a requirement about the user\'s own API call at its checks, and makes the call where they do not answer', () => {
   const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
-  assert.match(agent, /A requirement about the user's own API call \(what the API gives or refuses that user, no page named\) gets no scenario and no page, also with the verdict `nothing checked`: its checks' lines are its row\./);
+  assert.match(agent, /A requirement about the user's own API call \(what the API gives or refuses that user, no page named\) gets no scenario and no page, also with the verdict `nothing checked`: its checks' lines are its row, with the access of each persona it leaves out, read with `sf_object_context`\./);
   assert.match(agent, /A `\[verified\]` line settles it, PASS or FAIL, also from a check you wrote, but neither a held grant nor a `recordAccess` yes settles a save, which a rule or a trigger can still refuse: use a `record` check\. A missing grant does settle it: the API refuses\./);
   assert.match(agent, /With a `\[predicted\]`, `NEEDS BROWSER` or `ERROR` line, or none, make the call as that user \(`sf_login_as`, then `sf_api` `as=user`\) when that tool can: it only reads, and only `\/ui-api`\. Its answer is the result, in place of a predicted one, but a refusal is "not answered", never a FAIL, when the line names a session-based source\. When it cannot, a predicted PASS or FAIL stays the result, with the word predicted, and anything else is "not answered"\./);
   assert.match(agent, /Every other requirement runs in the browser as below, also with a `PASS` or the verdict `nothing checked` or `not run`: access is not the page\./);
@@ -195,6 +195,51 @@ test('the agent ends only a requirement about the user\'s own API call at its ch
 test('the agent reads a persona from active assignments only', () => {
   const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
   assert.match(agent, /of `PermissionSetAssignment` for `PermissionSet\.Name`, `PermissionSetGroupId` where `IsActive = true AND PermissionSet\.IsOwnedByProfile = false`/);
+});
+
+// The extra scenario carries no requirement: with one, the access lines of its user would fail it (accessOf in src/checks.js).
+test('the agent also runs a requirement that names users as the least-access user it leaves out, and a block there is no FAIL', () => {
+  const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
+  assert.match(agent, /Expect a persona to be blocked only when the brief or its prototype says so, or in an extra scenario \(How to work, step 5\)\. A requirement that names no persona runs as every persona the brief names\./);
+  const step5 = agent.slice(agent.indexOf('5. Turn each requirement'), agent.indexOf('6. A colour'));
+  assert.match(step5, /When a requirement that runs in the browser lets the users it names see or do something, plan one extra scenario: its steps as another user the brief names and you can log in as \(one no requirement covers, or one only another requirement does\), the one with the least access to the objects, fields and app it touches \(equal, or not read: the first the brief names\), never the alias owner or an admin\./);
+  // Equal access runs too: it shows a change that gives access to too many, or a gate that the access read cannot see.
+  assert.doesNotMatch(step5, /less access than/);
+  assert.match(step5, /Take the access from step 0, else from `sf_object_context`\./);
+  assert.match(step5, /It is `negative`, with `technique: "access"`, a title that starts `Extra:` and no `requirement`, so that user's access lines do not fail it\./);
+  assert.match(step5, /Run the extras last, one user after the other, so that a spent budget cuts them first\./);
+  assert.match(step5, /A step that writes runs on a record the run made for it, in the state the requirement starts from; when none may be made, leave the extra out and say so\./);
+  assert.match(step5, /A block carries neither from an extra to another scenario nor the other way\./);
+  assert.match(step5, /Make no record that no scenario of the brief and no extra one needs, and none when the brief says not to create records/);
+  // A hidden button gives NOT_FOUND with no word on access, so what a user of the requirement got is the proof of the gate.
+  assert.match(step5, /Judge an extra by this alone, here and in steps 0, 2 and 7: - Blocked: PASS\. The app is not open to them \(`start` the extra, then `end` it in a second call\), an error or a read of their access says that access is missing, or a control, tab or component is not there for them that a user of the requirement got on the same page and record in this run\./);
+  assert.match(step5, /The row says what blocks them: the gate when you can read it, the record's owner when it is sharing\. Not in what to fix, and no rerun on `weak: true`, even when `stillOpen` asks\./);
+  assert.match(step5, /- Nothing blocked them: PASS, on a line of its own in the report; FAIL when the requirement says that only its users may\./);
+  assert.match(step5, /- A wrong value, or an error or a page that fails for another cause: FAIL\./);
+  assert.match(step5, /- Nobody left to log in as: not tested, with the setup line\./);
+  // The rule that a step which cannot run is a FAIL, the preflight stop and production each leave it room.
+  assert.match(step5, /FAILs that scenario \(an extra one: as above\) with that cause, whatever its source/);
+  assert.match(agent, /report the code and its evidence as the finding \(in an extra scenario, step 5 says what it is\)\./);
+  assert.match(agent, /A persona the brief or its prototype \(Read its source\) expects to be blocked from one of them, or whom no requirement about it covers, goes in a call without it, and your check for one expected to be blocked expects that\./);
+  assert.match(agent, /it is not BLOCKED\. But nothing about a user no requirement covers ends the run, an `AMBIGUOUS` app included: list what they lack in the report, with its setup line, also when no extra runs as them\./);
+  assert.match(agent, /`APP_UNAVAILABLE` there means that persona cannot open the app, a finding for the requirement \(an extra scenario: step 5\);/);
+  assert.match(agent, /Add no checks of your own and no extra scenario from step 5\./);
+  // The caller reads only the description: it must not take an extra row's missing access for a FAIL or a gap to set up.
+  assert.match(agent, /for the developer to fix and rerun, except missing access in an `Extra:` row, which runs a requirement as a user it does not name\./);
+  assert.match(agent, /on a gap, except one of a user no requirement covers, ends with a `SETUP NEEDED:` list instead of a run\./);
+  assert.match(agent, /with the app missing it tests in the one app every user a requirement covers can open, or ends BLOCKED listing the ones each user a requirement covers can open\./);
+  assert.match(agent, /for each persona a requirement covers `sf_login_as` then `sf_whoami`\. When exactly one app is open to all of those, test in it, and say in the report that you chose it and why; otherwise end BLOCKED with the candidates, saying which each persona a requirement covers can open\./);
+  assert.match(agent, /What `sf_preflight` finds missing before the browser opens \(How to work, step 0\) ends the run with the setup list instead, except for a user no requirement covers\./);
+});
+
+// A second copy of the rule drifts from the first, and a tester follows the copy it read last: the other steps point to step 5.
+test('the agent says how to judge an extra scenario in step 5 only', () => {
+  const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8');
+  const steps = agent.slice(agent.indexOf('## How to work'), agent.indexOf('## Improvements')).split(/^(?=\d\. )/m).slice(1).map((s) => s.replace(/\s+/g, ' '));
+  assert.deepEqual(steps.map((s) => s[0]).join(''), '0123456789', 'each step is read');
+  const holding = (text) => steps.filter((s) => s.includes(text)).map((s) => s[0]);
+  assert.deepEqual(holding('Judge an extra by this alone'), ['5']);
+  assert.deepEqual(holding('missing access').filter((n) => n !== '5'), []);
 });
 
 // sf_start and sf_login_as empty the session's steps (src/server.js), so a scenario open across one saves no route.
@@ -265,8 +310,8 @@ test('the agent plans a scenario for each state the design draws, and no other',
   assert.match(five, /One that does not show after you did what leads to it is a FAIL, bar a short one \(step 6\)\./);
   // The states of a screen share a requirement, so the server tells their routes apart by title.
   assert.match(five, /Its route is found by its title: keep that simple and the same from run to run \(requirement, state, and the user by role as the brief names it, never a username\)\./);
-  assert.match(agent, /Expect a persona to be blocked only when the brief or its prototype says so\./);
-  assert.match(agent, /A persona the brief or its prototype \(Read its source\) expects to be blocked from one of them goes in a call without it, and your check for it expects that\./);
+  assert.match(agent, /Expect a persona to be blocked only when the brief or its prototype says so, or in an extra scenario/);
+  assert.match(agent, /A persona the brief or its prototype \(Read its source\) expects to be blocked from one of them, or whom no requirement about it covers, goes in a call without it, and your check for one expected to be blocked expects that\./);
   // A drawing of a part leaves controls out, "New" is found in "New Case", and a text wait never sees an icon.
   assert.match(agent, /Prove the same way, with `exact` and in the place you `compare`, each control that the normal state draws and this one does not, only inside the area both drawings cover; report the others as not checked\./);
   assert.match(agent, /A control with no drawn text \(an icon\) takes `sf_measure` in place of `sf_wait`, by role and its `label` in `read`: `selector: 'role=button\[name="Delete"\]'`, `expect` `rendered` 0\./);
@@ -410,7 +455,7 @@ test('a pure access requirement goes to grants and a save to runAs', { timeout: 
   assert.match(start, /sf_verify_checks is counted/);
   assert.doesNotMatch(start, /sf_verify_checks, which runs a validate/);
   const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
-  assert.match(agent, /a `recordAccess` check for each requirement about one record \(any other requirement: the kind whose question it asks\), in the shape the tool's text gives/);
+  assert.match(agent, /a `recordAccess` check when it is about one record \(any other requirement: the kind whose question it asks\), in the shape the tool's text gives/);
   assert.match(agent, /A `NEEDS BROWSER` line is yours to answer when its requirement runs in the browser: make the read it names first, if it names one, then test on the page what is still open\. Start a screen flow from its quick action or page, as no tool opens a `\/flow\/` URL/);
   assert.doesNotMatch(agent, /declared yes, computed no|no persona control/);
 });
@@ -420,7 +465,8 @@ test('the agent runs sf_preflight before sf_start and stops on a missing item wi
   const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
   const step0 = agent.slice(agent.indexOf('0. Access first'), agent.indexOf('1. Read `sf_combinations`'));
   assert.ok(step0.indexOf('call `sf_preflight` before `sf_start`') > -1 && step0.indexOf('`sf_preflight`') < step0.indexOf('Then `sf_start` (step 1)'), step0.slice(0, 300));
-  assert.match(step0, /On any `missing` item, open no browser and end the run with the setup list \(Report\); it is not BLOCKED\. An `unknown` item does not stop the run/);
+  assert.match(step0, /On any `missing` item, open no browser and end the run with the setup list \(Report\); it is not BLOCKED\./);
+  assert.match(step0, /An `unknown` item does not stop the run/);
   assert.match(step0, /only what every user in the call is expected to reach/);
   assert.match(step0, /When `sf_preflight` itself fails, report its error, say the preflight did not run and why, and go on to `sf_start`, as for `unknown`/);
   assert.match(step0, /When two calls' app items carry different `app` values, treat that as an `AMBIGUOUS` from each, listing them, as one call with every user would answer\. On `AMBIGUOUS`, call/);
@@ -430,13 +476,13 @@ test('the agent runs sf_preflight before sf_start and stops on a missing item wi
   // The alias owner may lack the persona's app: sf_start drops it, sf_login_as keeps it.
   assert.match(step0, /When `sf_start` answers `APP_UNAVAILABLE` on the developer name from `sf_preflight`, call `sf_start` again with no `app` and pass the name, with the quoted label as `appLabel`, to every `sf_login_as` only \(a later `sf_start` goes without it too\), since no requirement runs as the alias owner\./);
   assert.match(agent, /When you end BLOCKED \(no app, no users, an app label `sf_start` or `sf_login_as` finds `AMBIGUOUS`,/);
-  assert.match(agent, /make the very last line `SETUP NEEDED: <the setup lines, joined with "; ">`/);
+  assert.match(agent, /then the `setup` list without the lines of a user no requirement covers, then the requirements not run; make the very last line `SETUP NEEDED: <those setup lines, joined with "; ">`/);
 });
 
 // 0 access steps in 82 client runs: testers skipped with "no check file or project path" while the brief gave a repo path.
 test('agent step 0 takes the brief repo path as the project and skips only on production or when told', () => {
   const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
-  assert.match(agent, /With none, write `checks` yourself: for every persona the brief names, a `grants` check for each requirement about an object, field or permission, and a `recordAccess` check for each requirement about one record/);
+  assert.match(agent, /With none, write `checks` yourself: for every persona a requirement covers \(one it leaves out gets no check\), a `grants` check when it is about an object, field or permission, and a `recordAccess` check when it is about one record/);
   // The project is picked in a fixed order, a tie of several with none at a root ends BLOCKED, and the report names it.
   // A repo path in the brief is the caller's choice: the start folder is never a fall back, yet a repo path that is the
   // start folder still picks its own project.

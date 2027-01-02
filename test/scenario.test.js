@@ -222,6 +222,32 @@ test('a failed access check of the session fails the scenario of its requirement
   assert.deepEqual((await call('sf_end', {})).access, ['fail extra', 'fail support']);
 });
 
+test('a failed access check leaves an extra negative with no requirement alone, and fails the same one that gives it', { timeout: 30_000 }, async (t) => {
+  const { call, check, verify, scenario } = await accessRun(t);
+  const extra = { title: 'Extra: Alias edits', kind: 'negative', technique: 'access' };
+  await call('sf_scenario', { plan: [extra, { ...extra, title: 'Alias edits', requirement: 'Reps edit' }] });
+  await verify([check('edit', 'Reps edit', 'fail')]);
+  const free = await scenario('Extra: Alias edits');
+  assert.deepEqual([free.verdict, 'overruled' in free, 'access' in free, 'accessWarning' in free], ['PASS', false, false, false], JSON.stringify(free));
+  const named = await scenario('Alias edits');
+  assert.deepEqual([named.verdict, named.overruled, named.access], ['FAIL', true, ['fail edit']], JSON.stringify(named));
+});
+
+// The usual block comes before any check: a button the user does not get. The PASS is weak, so the close waits for sf_end.
+test('an extra negative blocked before any check stays a weak PASS, and the close lists the access fail once', { timeout: 30_000 }, async (t) => {
+  const { call, check, verify, scenario } = await accessRun(t);
+  await call('sf_scenario', { plan: [{ title: 'Extra: Alias edits', kind: 'negative', technique: 'access' }] });
+  await verify([check('edit', 'Reps edit', 'fail')]);
+  await call('sf_scenario', { start: 'Extra: Alias edits' });
+  assert.equal((await call('sf_click', { role: 'button', name: 'Nowhere' })).code, 'NOT_FOUND', 'control: the user is blocked');
+  const end = await call('sf_scenario', { end: 'Extra: Alias edits', result: 'PASS', close: true });
+  assert.deepEqual([end.verdict, end.checks, end.weak, end.closed], ['PASS', [], true, false], JSON.stringify(end));
+  assert.deepEqual(['overruled', 'access', 'accessWarning'].filter((k) => k in end), [], JSON.stringify(end));
+  assert.match(end.stillOpen, /^no check proves the PASS/);
+  assert.equal((await scenario('Extra: Alias edits')).weak, undefined, 'control: with a check it is not weak');
+  assert.deepEqual((await call('sf_end', {})).access, ['fail edit'], 'the extra scenario covers no requirement, so the line is still told');
+});
+
 test('a cause is still looked for when a check on the page failed beside the access check', { timeout: 30_000 }, async (t) => {
   const { call, check, verify } = await accessRun(t);
   await verify([check('edit', 'Reps edit', 'fail')]);
