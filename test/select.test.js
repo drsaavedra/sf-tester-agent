@@ -190,12 +190,36 @@ test('a tool module also selects the routes with a step it runs, and every src f
   assert.deepEqual(by(run([fx('objects/SfUiProbe__c/listViews/Gone.listView-meta.xml')], { combinations: [...NOW.combinations, { ...entry('u@list', 'list view', 'x'), cleanup: [{ tool: 'sf_open_list', args: { objectApiName: 'SfUiProbe__c', listView: 'Gone' } }] }], candidates: [] }, { combinations: [...NOW.combinations, { ...entry('u@list', 'list view', 'x'), cleanup: [{ tool: 'sf_open_list', args: { objectApiName: 'SfUiProbe__c', listView: 'Gone' } }] }], candidates: [] })).fixture, ['u@list'], 'metadata only its cleanup names selects the route');
   const { TOOLS, WIDE } = require('../src/select');
   const files = require('node:fs').readdirSync(`${__dirname}/../src`).filter((f) => f.endsWith('.js')).map((f) => `src/${f}`);
-  assert.deepEqual([...Object.keys(TOOLS), ...WIDE].sort(), files.sort());
+  assert.deepEqual([...Object.keys(TOOLS), ...WIDE, 'src/select.js'].sort(), files.sort(), 'select.js runs in no route');
   const known = Object.values(require('../src/tool-limits').CLASSES).flat();
   const params = require('node:fs').readFileSync(`${__dirname}/../src/server.js`, 'utf8').match(/const scopeOf = async \(s, \{([^}]*)\}/);
   assert.ok(params, 'server.js declares const scopeOf = async (s, { ... })');
   const scope = ['expect.to', ...params[1].split(',').map((k) => `.${k.trim()}`)];
   assert.deepEqual(Object.values(TOOLS).flat().filter((t) => !known.includes(t) && !scope.includes(t) && t !== 'sf_press.to'), [], 'every mapped tool exists, and every argument is one scopeOf reads, or a layout check\'s to');
+});
+
+test('a file that only its tools call selects their routes without the smoke slice, and one that no green route runs selects nothing', () => {
+  const entries = [entry('v@rec', 'record page', 'Who can read', [{ tool: 'sf_verify_checks', args: {} }]), entry('n@rec', 'record page', 'New', [{ tool: 'sf_create_record', args: {} }])];
+  const CAT = { combinations: [...NOW.combinations, ...entries], candidates: [] };
+  assert.deepEqual(run(['src/verify.js'], CAT, CAT).ids, ['v@rec', 'n@rec']);
+  assert.deepEqual(run(['src/access.js'], CAT, CAT).ids, ['v@rec']);
+  assert.deepEqual(run(['src/explain/field.js', 'src/explain/index.js', 'src/select.js'], CAT, CAT).ids, []);
+  assert.deepEqual(run(['src/preflight.js'], CAT, CAT).ids, [], 'no route runs sf_preflight');
+  for (const f of ['src/server.js', 'src/checks.js', 'src/anchors.js', 'src/explain.js']) assert.deepEqual(run([f], CAT, CAT).ids, ['a@rec', 'c@list', 'd@app'], f);
+});
+
+test('no module but the ones named here requires a file that leaves the smoke slice out', () => {
+  const { ALONE } = require('../src/select');
+  const fs = require('node:fs');
+  const dir = `${__dirname}/../src/`;
+  const from = (m) => fs.readdirSync(dir, { recursive: true }).filter((f) => f.endsWith('.js') && new RegExp(`require\\('\\.\\.?/${m}'\\)`).test(fs.readFileSync(dir + f, 'utf8')));
+  // The barrel and the tool server load them all; layer.js is sf_measure, and the rest of verify.js's callers reach what its routes run.
+  const known = { contrast: ['layer.js'], verify: ['cli.js', 'discover.js', 'nav.js', 'replay.js'] };
+  for (const f of ALONE) {
+    const m = f.slice(4, -3);
+    const others = from(m).filter((x) => !['index.js', 'server.js', ...(known[m] ?? [])].includes(x) && !x.startsWith('explain') && !ALONE.includes(`src/${x}`));
+    assert.deepEqual(others, [], `${f} runs under another tool: give it the smoke slice`);
+  }
 });
 
 test('the smoke slice takes a container\'s first route without sideEffects, and a sideEffects one only when it is all there is', () => {

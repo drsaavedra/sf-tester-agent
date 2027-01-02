@@ -62,24 +62,34 @@ const TOOLS = {
   'src/api.js': ['sf_api'],
   'src/apex.js': ['sf_apex'],
   'src/assert.js': ['sf_assert_field'],
+  'src/cascade.js': ['sf_verify_checks'],
   'src/contrast.js': ['sf_measure'],
   'src/discover.js': ['sf_open_record', 'sf_actions', 'sf_form_model', 'sf_object_context'],
   'src/files.js': ['sf_upload_file'],
   'src/form.js': ['sf_edit_record', 'sf_create_record', 'sf_edit_inline', 'sf_set_fields', 'sf_save', 'sf_cancel'],
   'src/drag.js': ['sf_drag', 'expect.to'], // check holds the to of both: a layout expect without one never meets it
+  'src/gate.js': ['sf_verify_checks'],
   'src/go.js': ['sf_go', 'sf_open_record'],
+  'src/improvements.js': ['sf_improvements', 'sf_fix_improvement', 'sf_record_improvement'],
   'src/layer.js': ['sf_on_top', 'sf_measure', '.frame'],
   'src/list.js': ['sf_list'],
   'src/lwc.js': ['sf_lwc_read', '.lwcApiName'],
   'src/modal.js': ['sf_modal', 'sf_launch_action', 'sf_prototype', '.inModal'],
   'src/nav.js': ['sf_open_record', 'sf_open_tab', 'sf_open_list', 'sf_open_related_list', 'sf_search', 'sf_form_model', 'sf_page_snapshot'],
+  'src/navmap.js': ['sf_map_feature'],
+  'src/preflight.js': ['sf_preflight'],
   'src/prototype.js': ['sf_prototype'],
   'src/semantics.js': ['sf_measure', 'sf_press.to', 'sf_prototype'],
+  'src/verify.js': ['sf_verify_checks', 'sf_create_record'], // the object home that New opens on reads its describe; every replay connects with it
   'src/watch.js': ['sf_watch'],
 };
-// Under every route (act.js is sf_click and sf_wait) or under none: the smoke slice alone.
-const WIDE = ['act', 'anchors', 'cascade', 'cascade-log', 'checks', 'cli', 'combinations', 'composed', 'errors', 'fit', 'gate', 'improvements', 'index', 'iso', 'navmap', 'page',
-  'preflight', 'replay', 'rule', 'select', 'server', 'session', 'tool-limits', 'validity', 'verify', 'wait', 'window', 'xml'].map((m) => `src/${m}.js`);
+// Of those, the files that nothing else calls: the routes of their tools alone, without the smoke slice.
+const ALONE = ['access', 'cascade', 'contrast', 'drag', 'files', 'gate', 'go', 'improvements', 'navmap', 'preflight', 'verify', 'watch'].map((m) => `src/${m}.js`);
+// No route that passes runs a line of these: a replay explains a red alone, and this file picks the routes.
+const IN_NONE = /^src\/(explain\/|select\.js$)/;
+// Under every route, or under many tools (act.js is sf_click and sf_wait): the smoke slice alone.
+const WIDE = ['act', 'anchors', 'cascade-log', 'checks', 'cli', 'combinations', 'composed', 'errors', 'fit', 'index', 'iso', 'page',
+  'replay', 'rule', 'server', 'session', 'tool-limits', 'validity', 'wait', 'window', 'xml'].map((m) => `src/${m}.js`);
 
 // The first tested route of each container, in catalogue order: one route through every kind of page.
 function smoke(entries) {
@@ -154,7 +164,8 @@ function select(files, before, after, labels = {}, packages = [], at = (p) => p)
       || /^automation-scan\/.*\.(js|json)$/.test(f) || f.startsWith('.github/workflows/') || f.startsWith('test/fixture/')) {
       // src/ requires the scan's code, so a change there reaches what a change of src/ does.
       // The CI steps and the fixture project (sfdx-project.json, config) run before any route.
-      wide.from.push(f);
+      if (IN_NONE.test(f)) continue;
+      if (!ALONE.includes(f)) wide.from.push(f);
       if (TOOLS[f]) { TOOLS[f].forEach((t) => stepping.add(t)); tools.from.push(f); }
     } else if (/(^|\/)(sfdx-project\.json|\.forceignore)$/.test(f)) {
       // A project file decides what deploys (a package added or removed, a path ignored): smoke, as the fixture's do.
@@ -171,4 +182,4 @@ function select(files, before, after, labels = {}, packages = [], at = (p) => p)
   return { reasons: [catalogue, fixture, wide, tools], ids: now.filter((e) => all.has(e.id)).map((e) => e.id) };
 }
 
-module.exports = { select, names, rootOf, under, within, smoke, FIXTURE, TOOLS, WIDE };
+module.exports = { select, names, rootOf, under, within, smoke, FIXTURE, TOOLS, WIDE, ALONE };
