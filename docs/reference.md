@@ -2044,6 +2044,6 @@ To replay every route:
      node --test test/combinations.test.js
    ```
 
-   It skips only the routes marked `sideEffects` and takes about 20 minutes on a scratch org.
+   It skips only the routes marked `sideEffects`. It takes as long as a full `replay`: 60 to 85 minutes on a scratch org.
 3. If a route fails, run it again alone with `SF_TESTER_REPLAY_ONLY='^(<id>|<id>)$'`. Close the round only when
    every route passes.
