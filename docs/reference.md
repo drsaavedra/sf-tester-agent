@@ -2003,16 +2003,16 @@ node test/run.js --since main --list   # print them, and do not run them
 - `test/reach.json` records which declarations each test file ran. A changed function selects the test files that ran
   it. A changed constant, or a function that runs in the page, selects the test files of the code that names it.
 - A changed test file selects itself. A test file that names a changed file by its path is always selected.
-- For code that the record does not know, the command follows `require` from each test file. It stops at
-  `src/index.js` and `src/server.js`, because these two load every module.
+- A source file that is newer than the record selects the test files of the code that names it. A test file that is newer
+  than the record is selected by each file that it loads.
 - A change to what `npm` installs (`package-lock.json`, or `package.json` but not only its scripts) selects every test file.
-- The last lines give the routes that the change reaches, and the `replay` command for them.
+- Before the tests run, the command prints the routes that the change reaches, and the `replay` command for them.
+- It also names the test files that load a changed file and have tests that need an org. The record does not know what
+  these tests run, because they skip without an org: run them by hand.
 
 `node test/run.js --record` runs the whole suite and writes `test/reach.json` again. Do this at the end of a round of
-pull requests. The record can be older than the code: for a new test file the command follows `require`. But a test that
-started to call a function after the record was made is not selected by a change to that function. The whole suite at the
-end of the round finds a failure of that type. The record also does not know the tests that need an org, because they
-skip without one: run those by hand.
+pull requests. The record can be older than the code: a test that started to call a function after the record was made is
+not selected by a change to that function. The whole suite at the end of the round finds a failure of that type.
 
 To run one test, give its name and its file:
 
@@ -2020,8 +2020,8 @@ To run one test, give its name and its file:
 node test/run.js --name "names reads the component a fixture file defines from its path" test/select.test.js
 ```
 
-Give a subtest by its own name, or as `"parent > subtest"` when the code makes its name. The command exits 1 when no
-test of that name ran, or when that test was skipped. Do not use `node --test --test-name-pattern` for this: it prints
+Give a subtest by its own name. Give it as `"parent > subtest"` when the code makes its name, or when two tests have a
+subtest of that name. The command exits 1 when no test of that name ran, or when that test was skipped. Do not use `node --test --test-name-pattern` for this: it prints
 `pass 1` when no test has the name.
 
 `npm test` runs everything. Run it once at the end of a round of pull requests, over all of them together. The org tests skip unless `SF_TESTER_ORG` (an org alias) and `SF_TESTER_USER` point at

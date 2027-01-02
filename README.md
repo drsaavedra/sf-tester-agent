@@ -226,7 +226,7 @@ Placeholders and remaps: [First run, then every push](docs/reference.md#first-ru
 - `sf_run_route` checks every step's arguments before any step runs. Under a budget, a route counts as one call.
 - On the bench, every arm caught a renamed tab.
 - This repo's unit suite runs in 6 shards, and a PR runs only the test files its diff reaches. Full runs took 28 to 40 min over 20 nightlies.
-- The catalogue is also the benchmark: each new route adds a bench target. My own rule for this repo is a full replay at each goal's final commit.
+- The catalogue is also the benchmark: each new route adds a bench target. My own rule for this repo is a full replay at the end of each round of pull requests.
 
 </details>
 

@@ -53,9 +53,9 @@ function reaching(before = {}, after = {}) {
   return { changed, reach };
 }
 
-// The steps whose handler calls each tool module: its tools, a tool with one argument (sf_press.to), with a leading dot the scopeOf argument (a drag's to and a layout
+// The steps whose handler calls each tool module: its tools, a tool with one argument (sf_press.to) or without one (sf_open_list!listView), with a leading dot the scopeOf argument (a drag's to and a layout
 // expect's have their own) that reaches it, or expect.to, a layout check with a second element.
-// ponytail: not a file that requires it, a call under every step (nav.isId, layer.read) or a bare recordId (lwc.onRecord): the end-of-goal replay finds those.
+// ponytail: not a file that requires it, a call under every step (nav.isId, layer.read) or a bare recordId (lwc.onRecord): the full replay at the end of a round finds those.
 const TOOLS = {
   'src/access.js': ['sf_verify_checks'],
   'src/action.js': ['sf_launch_action'],
@@ -80,10 +80,10 @@ const TOOLS = {
   'src/preflight.js': ['sf_preflight'],
   'src/prototype.js': ['sf_prototype'],
   'src/semantics.js': ['sf_measure', 'sf_press.to', 'sf_prototype'],
-  'src/verify.js': ['sf_verify_checks', 'sf_create_record'], // the object home that New opens on reads its describe; every replay connects with it
+  'src/verify.js': ['sf_verify_checks', 'sf_create_record', 'sf_open_list!listView'], // an object's home reads its describe; every replay connects with it
   'src/watch.js': ['sf_watch'],
 };
-// Of those, the files that nothing else calls: the routes of their tools alone, without the smoke slice.
+// Of those, the files that no other tool calls: the routes of their tools alone, without the smoke slice.
 const ALONE = ['access', 'cascade', 'contrast', 'drag', 'files', 'gate', 'go', 'improvements', 'navmap', 'preflight', 'verify', 'watch'].map((m) => `src/${m}.js`);
 // No route that passes runs a line of these: a replay explains a red alone, and this file picks the routes.
 const IN_NONE = /^src\/(explain\/|select\.js$)/;
@@ -177,7 +177,8 @@ function select(files, before, after, labels = {}, packages = [], at = (p) => p)
   }
   fixture.ids = now.filter((e) => hits.has(e.id)).map((e) => e.id);
   if (wide.from.length) wide.ids = smoke(now);
-  tools.ids = now.filter((e) => stepsOf(e).some((s) => stepping.has(s.tool) || (s.args?.expect?.to && stepping.has('expect.to')) || [s.args, s.args?.to, s.args?.expect?.to].some((a) => Object.entries(a || {}).some(([k, v]) => v && (stepping.has(`.${k}`) || stepping.has(`${s.tool}.${k}`)))))).map((e) => e.id);
+  const without = [...stepping].filter((t) => t.includes('!')).map((t) => t.split('!'));
+  tools.ids = now.filter((e) => stepsOf(e).some((s) => stepping.has(s.tool) || without.some(([t, k]) => s.tool === t && !s.args?.[k]) || (s.args?.expect?.to && stepping.has('expect.to')) || [s.args, s.args?.to, s.args?.expect?.to].some((a) => Object.entries(a || {}).some(([k, v]) => v && (stepping.has(`.${k}`) || stepping.has(`${s.tool}.${k}`)))))).map((e) => e.id);
   const all = new Set([catalogue, fixture, wide, tools].flatMap((r) => r.ids));
   return { reasons: [catalogue, fixture, wide, tools], ids: now.filter((e) => all.has(e.id)).map((e) => e.id) };
 }

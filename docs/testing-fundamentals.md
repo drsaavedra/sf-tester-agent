@@ -115,7 +115,7 @@ with the prefix of the run, `SMOKE TEST` by default. On a production org, the te
 ### Regression testing
 
 CTFL 2.2.3 says: do an impact analysis first, to find the extent of the regression testing. Use `--since` to select
-the routes that a diff can affect. Replay the full catalogue once for each goal.
+the routes that a diff can affect. Replay the full catalogue once at the end of a round of pull requests.
 
 ### Maintenance across Salesforce releases
 

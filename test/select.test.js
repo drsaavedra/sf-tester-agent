@@ -195,13 +195,16 @@ test('a tool module also selects the routes with a step it runs, and every src f
   const params = require('node:fs').readFileSync(`${__dirname}/../src/server.js`, 'utf8').match(/const scopeOf = async \(s, \{([^}]*)\}/);
   assert.ok(params, 'server.js declares const scopeOf = async (s, { ... })');
   const scope = ['expect.to', ...params[1].split(',').map((k) => `.${k.trim()}`)];
-  assert.deepEqual(Object.values(TOOLS).flat().filter((t) => !known.includes(t) && !scope.includes(t) && t !== 'sf_press.to'), [], 'every mapped tool exists, and every argument is one scopeOf reads, or a layout check\'s to');
+  assert.deepEqual(Object.values(TOOLS).flat().filter((t) => !known.includes(t.split('!')[0]) && !scope.includes(t) && t !== 'sf_press.to'), [], 'every mapped tool exists, and every argument is one scopeOf reads, or a layout check\'s to');
 });
 
 test('a file that only its tools call selects their routes without the smoke slice, and one that no green route runs selects nothing', () => {
   const entries = [entry('v@rec', 'record page', 'Who can read', [{ tool: 'sf_verify_checks', args: {} }]), entry('n@rec', 'record page', 'New', [{ tool: 'sf_create_record', args: {} }])];
   const CAT = { combinations: [...NOW.combinations, ...entries], candidates: [] };
-  assert.deepEqual(run(['src/verify.js'], CAT, CAT).ids, ['v@rec', 'n@rec']);
+  assert.deepEqual(run(['src/verify.js'], CAT, CAT).ids, ['c@list', 'v@rec', 'n@rec'], 'c@list gives no listView');
+  const list = (id, listView) => entry(id, 'list view', 'Open it', [{ tool: 'sf_open_list', args: { objectApiName: 'Account', listView } }]);
+  const LISTS = { combinations: [list('home@list'), list('view@list', 'Mine')], candidates: [] };
+  assert.deepEqual(run(['src/verify.js'], LISTS, LISTS).ids, ['home@list'], 'an object home reads the describe, a list view does not');
   assert.deepEqual(run(['src/access.js'], CAT, CAT).ids, ['v@rec']);
   assert.deepEqual(run(['src/explain/field.js', 'src/explain/index.js', 'src/select.js'], CAT, CAT).ids, []);
   assert.deepEqual(run(['src/preflight.js'], CAT, CAT).ids, [], 'no route runs sf_preflight');
@@ -209,15 +212,22 @@ test('a file that only its tools call selects their routes without the smoke sli
 });
 
 test('no module but the ones named here requires a file that leaves the smoke slice out', () => {
-  const { ALONE } = require('../src/select');
+  const { ALONE, TOOLS } = require('../src/select');
+  const { units } = require('./select-tests');
   const fs = require('node:fs');
   const dir = `${__dirname}/../src/`;
   const from = (m) => fs.readdirSync(dir, { recursive: true }).filter((f) => f.endsWith('.js') && new RegExp(`require\\('\\.\\.?/${m}'\\)`).test(fs.readFileSync(dir + f, 'utf8')));
-  // The barrel and the tool server load them all; layer.js is sf_measure, and the rest of verify.js's callers reach what its routes run.
-  const known = { contrast: ['layer.js'], verify: ['cli.js', 'discover.js', 'nav.js', 'replay.js'] };
+  // The barrel loads them all; layer.js is sf_measure, access.js and preflight.js are tools of their own, and the rest of verify.js's
+  // callers reach what its routes run.
+  const known = { cascade: ['verify.js'], contrast: ['layer.js'], gate: ['verify.js'], verify: ['access.js', 'cli.js', 'discover.js', 'nav.js', 'preflight.js', 'replay.js'] };
+  // In the tool server, what is no tool: the limits of a step, which refuse before it runs, and the hint of a failed sf_api query.
+  const limits = ['stepLimits', 'limitMeasure', 'nameHint'];
+  const tools = units(fs.readFileSync(`${dir}server.js`, 'utf8'));
   for (const f of ALONE) {
     const m = f.slice(4, -3);
-    const others = from(m).filter((x) => !['index.js', 'server.js', ...(known[m] ?? [])].includes(x) && !x.startsWith('explain') && !ALONE.includes(`src/${x}`));
+    const others = from(m).filter((x) => !['index.js', 'server.js', ...(known[m] ?? [])].includes(x) && !x.startsWith('explain'));
+    const callers = tools.filter((u) => new RegExp(`\\blib\\.${m}\\b|require\\('\\./${m}'\\)|\\b${m}\\b[^=]*\\} = (?:lib|require\\('\\.'\\));`).test(u.text)).flatMap((u) => u.names);
+    assert.deepEqual(callers.filter((n) => !limits.includes(n) && !TOOLS[f].includes(n)), [], `${f} runs under a tool that TOOLS does not name`);
     assert.deepEqual(others, [], `${f} runs under another tool: give it the smoke slice`);
   }
 });
