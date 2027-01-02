@@ -3,10 +3,11 @@
 // Act by role and accessible name inside a scope (component host, modal, page), optionally inside the one
 // table row containing some text. A miss or a tie throws with what was there, so the agent can re-aim.
 // ponytail: rows are ARIA rows (tables, grids); a list of cards with no row role is scoped by component instead.
-const { SfUiError, coverOf, AT } = require('./errors');
+const { SfUiError, coverOf, lost, AT } = require('./errors');
 const { composed } = require('./composed');
 const { within: inTime } = require('./wait');
 const windows = require('./window');
+const semantics = require('./semantics');
 
 // A page is read from its one main landmark (the app shell's header and nav otherwise fill the snapshot first);
 // an open modal hides main, so the body then shows the modal. ponytail: menus or toasts outside main are left out.
@@ -35,8 +36,6 @@ const MASK = `({ queryAll(root) {
   }
   return [root];
 } })`;
-// A page or frame that closed, navigated or detached mid-read: what was read stands; any other error is a bug and surfaces.
-const lost = (e) => /context was destroyed|been closed|Target closed|detached/i.test(e?.message);
 // The page-side reader, loaded on first use. ponytail: lazy, layer.js requires this file.
 const layerRead = () => require('./layer').read;
 const setPicklist = (...a) => require('./form').setPicklist(...a); // form requires act, so loaded on first use
@@ -644,7 +643,7 @@ async function hover(scope, { name, role, text, selector, row, column, nth, focu
     await target.focus({ timeout });
     // :focus-within reads the real tree, so it holds under synthetic shadow too. A label standing in for a hidden input
     // passes focus to its control, so the control is what must hold it.
-    const landed = await target.evaluate((el) => ((el.localName === 'label' && el.control) || el).matches(':focus-within') || (document.activeElement || document.body).localName);
+    const landed = await target.evaluate(composed((el) => standsFor(el).matches(':focus-within') || (document.activeElement || document.body).localName));
     if (landed !== true) throw new SfUiError('NOT_FOCUSABLE', `the element took no focus (focus is on ${landed}); aim at the button or link that holds it`, { role, name: name instanceof RegExp ? String(name) : name, text, focusedTag: landed });
     await target.page().keyboard.press('Shift'); // keyboard modality, so a :focus-visible ring draws after a click
   }
@@ -708,6 +707,153 @@ async function press(page, { key }) {
   const taken = !browsers || edits ? !(await send()) : await took(page, focus, send);
   const next = RELOAD_KEY.test(k) ? 'sf_go reload loads the page again' : /left$/.test(k) ? 'sf_go back goes back' : 'no tool goes forward: open the page again';
   return { ...(!taken && { warning: `this browser does not act on ${key} itself, and it cannot be read that the page took it: no handler stopped it, and the focus and the address are as before; ${next}` }), [AT]: { pressed: new Date().toISOString() } };
+}
+
+const MAX_TABS = 200;
+const STUCK_TABS = 10; // presses on one stop: a date box takes a few, one for each of its parts
+const TAB_MS = 200; // a frame of another site says a moment later that it took the focus or left it
+const said = (c) => (c ? `${c.role}${c.named ? ` "${c.name}"` : ' with no name'}` : 'a control that left the page');
+
+// Presses Tab (or Shift+Tab) until the aimed control, or what it holds, has the focus. One that it has already, by a script or
+// a click, proves no reach: it must move there. Gives how many presses, the control as a screen reader gets it, and with shows whether its focus shows.
+async function tabTo(page, scope, { key, to: { selector, nth, ...by }, shows, timeout = 10_000 }) {
+  const find = async () => {
+    const el = selector ? await bySelector(scope, { selector, nth, timeout }) : await resolve(scope, { ...by, role: by.role ?? 'button', nth, timeout });
+    return el.evaluateHandle(composed((n, climb) => standsFor(n, climb)), by.text != null && 'focus', { timeout });
+  };
+  const top = page.mainFrame();
+  const walk = `w${(marks += 1)}`;
+  // Which stop of this walk has the focus: its number (-1 where it started), 0 for a new one, null for none (the page itself).
+  const stopOf = ({ at }) => at.evaluate((e, w) => (!e || (e.localName === 'body' && !e.isContentEditable) || e.localName === 'iframe' ? null : e.__sfUiTab?.[0] === w ? e.__sfUiTab[1] : 0), walk);
+  const visit = ({ at }, n) => at.evaluate((e, m) => { e.__sfUiTab = m; }, [walk, n]);
+  // The key can load the page or the frame again: the stop went with it, and nothing has the focus there.
+  const wentAway = (e) => { if (!lost(e)) throw e; return null; };
+  let control = await find();
+  let reached;
+  const stops = [];
+  let [last, stays, presses] = [-1, 0, 0]; // last: the stop that has the focus, by the press that made it
+  await armToasts(page);
+  let here = await focused(top);
+  const from = await stopOf(here) !== null && here.at;
+  if (from) { // only a focus that moves is a reach, and one that a trap sends back at once has moved
+    await visit(here, last);
+    await from.evaluate((e, w) => { e.__sfUiBlur = (b) => { if (b.relatedTarget) e.__sfUiLeft = w; }; e.addEventListener('blur', e.__sfUiBlur); }, walk);
+  }
+  const fail = async (why) => {
+    const read = (el) => semantics.read([el]).then(([c]) => c, () => null);
+    const names = [];
+    for (const el of stops) names.push(said(await read(el)));
+    const own = await read(control.asElement());
+    const no = await control.evaluate((e) => (e.matches(':disabled') ? 'it is disabled' : e.tabIndex >= 0 ? '' : e.hasAttribute('tabindex') ? 'its tabindex is -1' : 'it is no control that takes the focus')).catch(() => '');
+    const arrows = /^(tab|radio|option|menuitem.*|treeitem|gridcell)$/.test(own?.role) ? 'in a group of these Tab reaches one, and the arrow keys the others' : '';
+    throw new SfUiError('NOT_REACHED', `${key} did not reach ${selector || `"${by.name ?? by.text ?? by.role}"`} in ${presses} presses: ${[why(names.at(-1) ?? said(await read(here.at.asElement()))), no, arrows].filter(Boolean).join('; ')}`, { presses, stops: names, ...(own && { control: own }) });
+  };
+  try {
+    for (;;) {
+      await page.keyboard.press(key);
+      presses += 1;
+      let n;
+      for (const end = Date.now() + TAB_MS; ; await new Promise((r) => { setTimeout(r, 20); })) {
+        n = await focused(top).then((at) => { here = at; return stopOf(at); }).catch(wentAway);
+        if ((n !== null && n !== last) || Date.now() >= end) break;
+      }
+      // Drawn anew on the way, it is another element: found again.
+      if (!await control.evaluate((e) => e.isConnected).catch(() => false)) control = await find();
+      const mine = n !== null && (await control.asElement().ownerFrame()) === here.frame;
+      const on = mine && await control.evaluate(composed((el, [at, whole]) => el === at || (!whole && chain(at).includes(el))), [here.at, by.text != null]).catch(wentAway); // a text's own holder, not what else it holds
+      if (on === null) n = null;
+      if (on && (n !== last || (n === -1 && await here.at.evaluate((e, w) => e.__sfUiLeft === w, walk)))) {
+        reached = await semantics.read([here.at.asElement()]).then(([c]) => c, wentAway);
+        if (reached) break;
+        n = null;
+      }
+      if (n === null || n === last) {
+        if (n === null) last = null; // it left that stop, so the same one again is a move
+        stays += 1;
+        if (stays >= STUCK_TABS) await fail((at) => (n === null ? `nothing took the focus in the last ${STUCK_TABS}` : `the focus stays on ${at}${on && n === -1 ? ', which had it already: a dialog that keeps the focus on its one control does that too' : ''}`));
+      } else {
+        stays = 0;
+        stops.push(here.at);
+        if (stops.length > 5) await stops.shift().dispose();
+        if (n) await fail((at) => `the focus came round to ${at}`);
+        last = presses;
+        await visit(here, last).catch(wentAway);
+      }
+      if (presses >= MAX_TABS) await fail((at) => `the focus is on ${at}. If it comes later on the page, sf_click something nearer first`);
+    }
+  } finally {
+    if (from) await from.evaluate((e) => e.removeEventListener('blur', e.__sfUiBlur)).catch(wentAway);
+  }
+  const pressed = new Date().toISOString();
+  // Not unasked: it takes the focus away, and a page can save or complain then.
+  return { presses, control: reached, ...(shows && await focusShows(page, here).catch((e) => wentAway(e) ?? { focusShows: null, unknown: 'the page loaded again when it lost the focus', focusLost: true })), [AT]: { pressed } };
+}
+
+// Whether the control with the focus is drawn otherwise than without it: pictures of its box, with the focus, without and with it
+// again, so what only the first leave changed (an error under a required box) is no sign of focus. It has the focus again at the end, or the answer says focusLost.
+const RING_PX = 8; // how far round the box a ring is looked for
+const STILL_MS = 2_000;
+// Selected text is no ring: Tab selects what a box holds.
+const PICTURE = { animations: 'disabled', caret: 'hide', timeout: 10_000, style: '::selection { background: transparent !important; color: inherit !important }' };
+// The cursor in a box a user types in is a sign of focus too (WCAG 2.4.7): read from the page, since it blinks out of a picture.
+const hasCursor = (e) => {
+  const typedIn = e.isContentEditable ? !e.parentElement?.isContentEditable : e.matches(':read-write') && !/^(date|datetime-local|month|time|week)$/.test(e.type); // a date box marks its part instead
+  const clear = /^rgba\(.*, 0\)$|\/ 0\)$/.test(getComputedStyle(e).caretColor);
+  return typedIn && !clear && e.getBoundingClientRect().width > 1 && e.checkVisibility({ opacityProperty: true });
+};
+async function focusShows(page, { frame, at }) {
+  const has = async () => frame.evaluate(([a, b]) => a === b, [at, await active(frame)]);
+  // The focus can go at any moment, by a timer too: read last, since a route keeps the press only when the control still has it.
+  const cannot = async (unknown) => ({ focusShows: null, unknown, ...(!await has() && { focusLost: true }) });
+  // SLDS hides a checkbox and draws its label; Aura draws a box beside it.
+  const drawn = (await at.evaluateHandle((e) => [e, ...(e.labels || []), e.nextElementSibling].find((n) => n?.getBoundingClientRect().width > 1) || e)).asElement();
+  const room = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+  let why = 'the page keeps changing around it';
+  // What shows there once two pictures in a row are the same; null when they never are, in five at least on a slow machine, or one fails.
+  const picture = async (clip) => {
+    for (let was, n = 1, end = Date.now() + STILL_MS; ; n += 1, await new Promise((r) => { setTimeout(r, 100); })) {
+      const now = await page.screenshot({ ...PICTURE, clip }).catch((e) => { why = `no picture of it could be taken: ${e.message.split('\n')[0]}`; });
+      if (!now) return null;
+      if (was?.equals(now)) return now;
+      if (n >= 5 && Date.now() >= end) return null;
+      was = now;
+    }
+  };
+  let boxed = true;
+  const inside = (from, size, end) => from + size > 0 && from < end;
+  const look = async () => {
+    const b = await drawn.boundingBox();
+    boxed = !!b;
+    if (!b || !inside(b.x, b.width, room.width) || !inside(b.y, b.height, room.height)) return null; // the strip round it is no sight of it
+    const [x, y] = [Math.max(0, Math.floor(b.x - RING_PX)), Math.max(0, Math.floor(b.y - RING_PX))];
+    const clip = { x, y, width: Math.min(room.width, Math.ceil(b.x + b.width + RING_PX)) - x, height: Math.min(room.height, Math.ceil(b.y + b.height + RING_PX)) - y };
+    return { clip, png: await picture(clip) };
+  };
+  const turn = async (on) => {
+    await at.evaluate((e, go) => (go ? e.focus({ preventScroll: true }) : e.blur()), on);
+    return has();
+  };
+  let on = await look();
+  for (const end = Date.now() + STILL_MS; !on && Date.now() < end; on = await look()) await new Promise((r) => { setTimeout(r, 100); }); // a skip link can slide in
+  // One that hides itself once it has the focus loses it, and no user sees it; one that the page took away can be there anew.
+  const hid = async () => !await has() && at.evaluate((e) => e.isConnected && !e.checkVisibility({ visibilityProperty: true }));
+  if ((!on && boxed) || await hid()) return { focusShows: false, offPage: true };
+  if (!on) return cannot('it has no box of its own');
+  for (let tries = 0; tries < 3; tries += 1) {
+    if (!on.png) return cannot(why);
+    if (await turn(false)) return cannot('the page gives the focus back to it, so it was not seen without');
+    const off = await picture(on.clip);
+    if (!await turn(true)) return cannot('it did not take the focus back after it lost it, so the focus is elsewhere now');
+    const again = await look();
+    if (!again) return cannot('it left the window when it lost the focus, and did not come back with it');
+    if (!off || !again.png) return cannot(why);
+    if (JSON.stringify(again.clip) === JSON.stringify(on.clip)) {
+      if (again.png.equals(off)) return await at.evaluate(hasCursor) ? { focusShows: true, shownBy: 'text cursor' } : { focusShows: false };
+      if (again.png.equals(on.png)) return { focusShows: true };
+    }
+    on = again;
+  }
+  return cannot(why);
 }
 
 // A Rich Text Area's group: one of that name that holds a toolbar. form's shownOf counts it, openRich opens it (R13).
@@ -1284,4 +1430,4 @@ async function waitFor(scope, { text, gone = false, exact = false, stays = false
   throw new SfUiError('TIMEOUT', `none of ${what.join(', ')} within ${timeout} ms${note}`, { conditions: conds, timeout, toasts: raised(page), snapshot: await shot() });
 }
 
-module.exports = { SECRET, lost, near, coverOver, click, hover, oneAim, MAX_MEASURED, bySelector, knowCustomHome, press, refuseTabKey, fill, within, openRich, richGroup, replaceText, boxValue, readBack, NUMBER, hostNumber, plainNumber, typeNumber, WAIT_MS, GONE_MS, STAYS_MS, STAYS_MAX_MS, TOAST_TYPES, conditions, waitFor, toasts, armToasts, readPage, forgetTexts, recordToasts, raised, mainOf, ariaOf, snapshot, marked, cut, DIALOG_MAX, resolve, rowsOf, newContext };
+module.exports = { SECRET, lost, near, coverOver, click, hover, oneAim, MAX_MEASURED, bySelector, knowCustomHome, press, tabTo, refuseTabKey, fill, within, openRich, richGroup, replaceText, boxValue, readBack, NUMBER, hostNumber, plainNumber, typeNumber, WAIT_MS, GONE_MS, STAYS_MS, STAYS_MAX_MS, TOAST_TYPES, conditions, waitFor, toasts, armToasts, readPage, forgetTexts, recordToasts, raised, mainOf, ariaOf, snapshot, marked, cut, DIALOG_MAX, resolve, rowsOf, newContext };

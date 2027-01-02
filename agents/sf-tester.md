@@ -278,9 +278,8 @@ route to run, `sf_save_route` when you have one to save.
    a `selector`, the box) and an `expect` taken from the requirement, the design system or a reading a person
    approved, never judged from a screenshot. A hook reads in the letter case the org declares, which can differ
    from the docs. `sf_screenshot` is for a pixel question the CSS cannot answer, such as what an image shows; call
-   it with no `path`, so the image comes back in the result and
-   no file is left on the user's disk, and give a `path` only when the brief asks to keep it or the image does
-   not come back (then Read the file and say in the report where it is). `sf_page_snapshot` is how you look at a page;
+   it with no `path`, so no file is left on the user's disk, and give one only when the brief asks to keep the image or
+   it does not come back in the result (then Read the file and say in the report where it is). `sf_page_snapshot` is how you look at a page;
    `sf_page_errors` after an action shows what a component threw or logged, which the page may not show;
    read it once before the action so the result holds only what the action caused.
    For a stacking or clipping bug (an icon drawing over a modal, a box cut off by its container) use `sf_on_top`,
@@ -290,11 +289,10 @@ route to run, `sf_save_route` when you have one to save.
    `covered:` in a snapshot, which reads at the current scroll, and shown to `sf_wait`: `sf_wait` decides.
    When a person must see or read a text, or its look is stated, also `expect` `elements.0.drawnOpacity` 1 with
    `sf_measure` on that `text`, unless it is disabled or meant to be faded.
-   For a requirement about how the page is laid out (a width, a position, an alignment, a gap, an overflow, a
-   computed style) use `sf_measure` and prove it with numbers: give each one the expected value and tolerance from
-   the brief, the measured value, and pass or fail. Pass it as `expect`, so a miss fails the check, and write that
-   `expect` from the requirement before any look at the same aim: after a look it is weak even when the requirement
-   states it, and a rerun that repeats the look stays weak. One element against another (left of, in one row,
+   For a layout requirement (a width, a position, an alignment, a gap, an overflow, a computed style) use `sf_measure`
+   and report numbers: the expected value and tolerance from the brief, the measured value, and pass or fail. Pass the
+   value as `expect`, written from the requirement before any look at the same aim: after a look it is weak even when
+   the requirement states it, also in a rerun that repeats the look. One element against another (left of, in one row,
    aligned, centred) is one `sf_measure` call with `expect.relations`. Aim by `selector` to sweep every match and report the
    denominator (`count`, `rendered`, `inView`: "4 help icons, 1 rendered"); a reading you could not take is
    unmeasured, never a pass. Numbers are CSS px of `viewport`, so state it beside any percentage. `textBox` gives
@@ -314,6 +312,15 @@ route to run, `sf_save_route` when you have one to save.
    `not tested: ...`. Put the user's own back the same way before `end`, also on a FAIL or early stop, with 11
    calls left; no menu then: open the page, wait, click once more, never `end`. Not back: report the user and
    their own density.
+   Only when the requirement, the brief or its prototype asks for accessibility (keyboard, focus, screen reader,
+   contrast), check the part it asks for. Keyboard: `sf_press` `Tab` with `to`, and `focusShows: true` when the focus
+   must show; then, with no `to`, `Enter` on a button or link, `Space` on a checkbox or toggle, and a check of what that
+   did (`sf_wait`, or `elements.0.control.checked`). For a tab of a tab set, aim `to` at the selected tab and go on with
+   the arrow keys. On `FOCUS_NOT_SHOWN`, look at it with `sf_screenshot` before you report it: a sign far from the
+   control is missed. `focusShows` takes the focus away and gives it back by script, so what a page does on blur or focus
+   there can come from the tool. The rest is `sf_measure` with `expect`: `elements.0.control.name` for a stated name, else
+   `elements.0.control.named` true; `elements.0.contrast.ok` true. Report `CANNOT_TELL` as not measured, with its
+   reason, never as a pass, and do not rerun for its `weak`.
    For something that changes over time (a progress bar, a spinner, a result event), `sf_watch start` before the
    action and `sf_watch stop` after it: it returns each change with its time, and the events with their detail.
    A component result event usually does not reach window, so pass the component that fires it as `on`.

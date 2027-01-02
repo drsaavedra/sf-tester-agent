@@ -172,6 +172,9 @@ test('a tool module also selects the routes with a step it runs, and every src f
   assert.deepEqual(by(run(['src/drag.js'], SIZED, SIZED)).tools, [], 'a layout check of one element never runs drag.js');
   const FRAME = { combinations: [...NOW.combinations, entry('f@rec', 'record page', 'Read the report', [{ tool: 'sf_wait', args: { frame: 'iframe' } }])], candidates: [] };
   assert.deepEqual(by(run(['src/layer.js'], FRAME, FRAME)).tools, ['f@rec'], 'a step inside an iframe runs layer.js');
+  const TAB = { combinations: [...NOW.combinations, entry('p@rec', 'record page', 'Tab to Save', [{ tool: 'sf_press', args: { key: 'Tab', to: { name: 'Save' } } }]),
+    entry('k@rec', 'record page', 'Press Tab', [{ tool: 'sf_press', args: { key: 'Tab' } }]), entry('g@rec', 'record page', 'Drop a card', [{ tool: 'sf_drag', args: { text: 'Card', to: { text: 'Done' } } }])], candidates: [] };
+  assert.deepEqual(by(run(['src/semantics.js'], TAB, TAB)).tools, ['p@rec'], 'a press with a to reads the control it reached; a plain press and a drag onto a target do not');
   const TIDY = { combinations: [...NOW.combinations, { ...entry('t@list', 'list view', 'Add a filter', [{ tool: 'sf_click', args: {} }]), cleanup: [{ tool: 'sf_list', args: { action: 'removeFilter' } }] }], candidates: [] };
   assert.deepEqual(by(run(['src/list.js'], TIDY, TIDY)).tools, ['t@list'], 'a tool only its cleanup runs selects the route');
   assert.deepEqual(by(run([fx('objects/SfUiProbe__c/listViews/Gone.listView-meta.xml')], { combinations: [...NOW.combinations, { ...entry('u@list', 'list view', 'x'), cleanup: [{ tool: 'sf_open_list', args: { objectApiName: 'SfUiProbe__c', listView: 'Gone' } }] }], candidates: [] }, { combinations: [...NOW.combinations, { ...entry('u@list', 'list view', 'x'), cleanup: [{ tool: 'sf_open_list', args: { objectApiName: 'SfUiProbe__c', listView: 'Gone' } }] }], candidates: [] })).fixture, ['u@list'], 'metadata only its cleanup names selects the route');
@@ -182,7 +185,7 @@ test('a tool module also selects the routes with a step it runs, and every src f
   const params = require('node:fs').readFileSync(`${__dirname}/../src/server.js`, 'utf8').match(/const scopeOf = async \(s, \{([^}]*)\}/);
   assert.ok(params, 'server.js declares const scopeOf = async (s, { ... })');
   const scope = ['expect.to', ...params[1].split(',').map((k) => `.${k.trim()}`)];
-  assert.deepEqual(Object.values(TOOLS).flat().filter((t) => !known.includes(t) && !scope.includes(t)), [], 'every mapped tool exists, and every argument is one scopeOf reads, or a layout check\'s to');
+  assert.deepEqual(Object.values(TOOLS).flat().filter((t) => !known.includes(t) && !scope.includes(t) && t !== 'sf_press.to'), [], 'every mapped tool exists, and every argument is one scopeOf reads, or a layout check\'s to');
 });
 
 test('the smoke slice takes a container\'s first route without sideEffects, and a sideEffects one only when it is all there is', () => {

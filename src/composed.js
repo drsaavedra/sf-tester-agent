@@ -11,6 +11,17 @@ const SHARED = `
   const up = (n) => { tree.currentNode = n; return n.assignedSlot || tree.parentNode() || (n.nodeType === 11 ? n.host : null); };
   const parentOf = (n) => { tree.currentNode = n; return tree.parentNode() || (n.nodeType === 11 ? n.host : null); };
   const chain = (n) => { const out = []; for (; n; n = up(n)) out.push(n); return out; };
+  const holderOf = (n) => { do n = up(n); while (n && n.nodeType !== 1); return n; }; // the parent as drawn
+  // holders: the elements that hold n, itself first. effectOf: what n does to all that is drawn in it: its opacity (fade), or why its
+  // colours cannot be worked out. An element with no box does neither. mixers: the holders that do, but none outside a modal dialog or a popover.
+  const holders = (n) => chain(n).filter((e) => e.nodeType === 1);
+  const effectOf = (n, css = getComputedStyle(n)) => (css.display === 'contents' ? { fade: 1, why: null } : { fade: Number(css.opacity),
+    why: css.mixBlendMode !== 'normal' ? 'a blend mode' : css.filter !== 'none' ? 'a filter' : css.maskImage !== 'none' ? 'a mask' : null });
+  const mixers = (n, effect = effectOf) => {
+    const all = holders(n);
+    const top = all.findIndex((e) => e.matches(':modal, :popover-open'));
+    return (top < 0 ? all : all.slice(0, top + 1)).filter((e) => effect(e).fade < 1 || effect(e).why);
+  };
   const hitAt = (x, y) => {
     let hit = document.elementFromPoint(x, y);
     for (let in_; hit?.shadowRoot && (in_ = hit.shadowRoot.elementFromPoint(x, y)) && in_ !== hit;) hit = in_;
@@ -20,6 +31,13 @@ const SHARED = `
     || (d.getAttribute('aria-labelledby') || '').split(' ').map((id) => id && d.getRootNode().querySelector('[id="' + id + '"]')?.textContent.trim()).filter(Boolean).join(' ')
     || d.querySelector('h1, h2')?.textContent.trim() || d.innerText).replace(/\\s+/g, ' ').trim().slice(0, 80);
   const ownLine = (n, css) => !/^(inline|contents)$/.test(css.display) || n.matches('button, br, svg *, [role=button], [role=cell], [role=gridcell], [role=rowheader]');
+  // The control an element stands for: a label's own. climb: first up from a text to what holds it: 'control', the nearest that is a
+  // label or has the tag or role of a control, or 'focus', also one that only takes the focus (not by tabindex -1, which a dialog has).
+  const standsFor = (n, climb) => {
+    const holds = 'a, button, input, select, textarea, label, summary, [contenteditable]:not([contenteditable=false]), ' + 'button link tab menuitem menuitemcheckbox menuitemradio option treeitem checkbox switch radio combobox textbox searchbox spinbutton slider'.split(' ').map((r) => '[role=' + r + ']');
+    const own = (climb && chain(n).find((e) => e.nodeType === 1 && ((climb === 'focus' && e.tabIndex >= 0) || e.matches(holds)))) || n;
+    return (own.localName === 'label' && own.control) || own;
+  };
   const below = (n) => {
     const out = [];
     tree.currentNode = n.shadowRoot?.nodeType === 11 && !n.shadowRoot.synthetic ? n.shadowRoot : n;
@@ -37,14 +55,22 @@ const SHARED = `
   // A text in the letters that CSS draws (as: its text-transform). before: the character before it.
   const cased = (said, as, before = ' ') => (as === 'none' ? said : as === 'uppercase' ? said.toUpperCase() : as === 'lowercase' ? said.toLowerCase()
     : as === 'capitalize' ? said.replace(/[\\p{L}\\p{N}\\p{M}'’·_]+/gu, (w, k) => (!k && /[\\p{L}\\p{N}\\p{M}]/u.test(before) ? w : w.replace(/[\\p{L}\\p{N}]/u, (ch) => ch.toUpperCase()))) : said);
-  // The text a user reads in a box (an input or a textarea), null for any other element or text drawn as dots. Never a password's:
-  // marked here too, as act.js does at a press, so one that the page then switches to show is still one. boxText: not one just as typed.
-  const heldIn = (n, css = getComputedStyle(n)) => {
-    if (!n.matches('textarea, input')) return null;
+  // Whether n draws its text as dots, so that no tool tells it. A password is marked, as act.js does at a press: one that the page
+  // then switches to show is still one.
+  const secret = (n, css = getComputedStyle(n)) => {
     if (n.type === 'password') n.setAttribute('data-sf-ui-password', '');
-    return /^(textarea|text|search|tel|url|email|number)$/.test(n.type) && !n.hasAttribute('data-sf-ui-password')
-      && /^(none)?$/.test(css.webkitTextSecurity ?? '') && css.visibility === 'visible' ? cased(n.value, css.textTransform) : null;
+    return n.hasAttribute('data-sf-ui-password') || !/^(none)?$/.test(css.webkitTextSecurity ?? '');
   };
+  // The text in n, each part that CSS draws as dots as the word password. A text right in an LWC template has no parentElement.
+  const wordsIn = (n) => {
+    const texts = document.createTreeWalker(n, NodeFilter.SHOW_TEXT);
+    const parts = [];
+    for (let t = texts.nextNode(); t; t = texts.nextNode()) parts.push(/\\S/.test(t.data) && secret(holderOf(t)) ? 'password' : t.data);
+    return parts.includes('password') ? parts.join('') : n.textContent || '';
+  };
+  // The text a user reads in a box (an input or a textarea), null for any other element or a secret. boxText: not one just as typed.
+  const heldIn = (n, css = getComputedStyle(n)) => (n.matches('textarea, input') && !secret(n, css)
+    && /^(textarea|text|search|tel|url|email|number)$/.test(n.type) && css.visibility === 'visible' ? cased(n.value, css.textTransform) : null);
   const boxText = (n) => { const held = heldIn(n); return held !== null && typedIn(n) === 'typed' ? null : held; };
   // The text under root as the page draws it, a new line after a box, a line end or a gap (parted), without skip; bare: with text nodes of no box.
   // at: each element's part of it and of boxes (each box, what it holds, typedIn: in no line of the text). nodes: each text node's start.

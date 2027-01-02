@@ -52,7 +52,7 @@ function reaching(before = {}, after = {}) {
   return { changed, reach };
 }
 
-// The steps whose handler calls each tool module: its tools, with a leading dot the scopeOf argument (a drag's to and a layout
+// The steps whose handler calls each tool module: its tools, a tool with one argument (sf_press.to), with a leading dot the scopeOf argument (a drag's to and a layout
 // expect's have their own) that reaches it, or expect.to, a layout check with a second element.
 // ponytail: not a file that requires it, a call under every step (nav.isId, layer.read) or a bare recordId (lwc.onRecord): the end-of-goal replay finds those.
 const TOOLS = {
@@ -61,6 +61,7 @@ const TOOLS = {
   'src/api.js': ['sf_api'],
   'src/apex.js': ['sf_apex'],
   'src/assert.js': ['sf_assert_field'],
+  'src/contrast.js': ['sf_measure'],
   'src/discover.js': ['sf_open_record', 'sf_actions', 'sf_form_model', 'sf_object_context'],
   'src/files.js': ['sf_upload_file'],
   'src/form.js': ['sf_edit_record', 'sf_create_record', 'sf_edit_inline', 'sf_set_fields', 'sf_save', 'sf_cancel'],
@@ -71,6 +72,7 @@ const TOOLS = {
   'src/lwc.js': ['sf_lwc_read', '.lwcApiName'],
   'src/modal.js': ['sf_modal', 'sf_launch_action', '.inModal'],
   'src/nav.js': ['sf_open_record', 'sf_open_tab', 'sf_open_list', 'sf_open_related_list', 'sf_search', 'sf_form_model', 'sf_page_snapshot'],
+  'src/semantics.js': ['sf_measure', 'sf_press.to'],
   'src/watch.js': ['sf_watch'],
 };
 // Under every route (act.js is sf_click and sf_wait) or under none: the smoke slice alone.
@@ -159,7 +161,7 @@ function select(files, before, after, labels = {}, packages = []) {
   }
   fixture.ids = now.filter((e) => hits.has(e.id)).map((e) => e.id);
   if (wide.from.length) wide.ids = smoke(now);
-  tools.ids = now.filter((e) => stepsOf(e).some((s) => stepping.has(s.tool) || (s.args?.expect?.to && stepping.has('expect.to')) || [s.args, s.args?.to, s.args?.expect?.to].some((a) => Object.entries(a || {}).some(([k, v]) => v && stepping.has(`.${k}`))))).map((e) => e.id);
+  tools.ids = now.filter((e) => stepsOf(e).some((s) => stepping.has(s.tool) || (s.args?.expect?.to && stepping.has('expect.to')) || [s.args, s.args?.to, s.args?.expect?.to].some((a) => Object.entries(a || {}).some(([k, v]) => v && (stepping.has(`.${k}`) || stepping.has(`${s.tool}.${k}`)))))).map((e) => e.id);
   const all = new Set([catalogue, fixture, wide, tools].flatMap((r) => r.ids));
   return { reasons: [catalogue, fixture, wide, tools], ids: now.filter((e) => all.has(e.id)).map((e) => e.id) };
 }

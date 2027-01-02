@@ -3,12 +3,17 @@
 // Typed check records: what a checking tool compared and with which oracle. Pure, so the server and a route share it.
 const { SfUiError } = require('./errors');
 const { GONE_MS, oneAim } = require('./act');
-const FAIL = { sf_assert_field: ['FIELD_VALUE_MISMATCH', 'FIELD_NOT_SHOWN'], sf_api: ['VALUE_MISMATCH'], sf_wait: ['TIMEOUT', 'TEXT_COVERED', 'TEXT_LEFT'], sf_measure: ['MEASURE_MISMATCH'], sf_on_top: ['MEASURE_MISMATCH'], sf_list: ['SORT_NOT_APPLIED', 'LIST_MISMATCH', 'SEARCH_NOT_APPLIED', 'SELECTION_MISMATCH', 'NOT_DELETED', 'ROW_STILL_SHOWN', 'NOT_SAVED', 'FILTER_NOT_SAVED', 'NOT_MOVED', 'RECORD_NOT_SHOWN', 'OWNER_NOT_CHANGED'] };
+const FAIL = { sf_assert_field: ['FIELD_VALUE_MISMATCH', 'FIELD_NOT_SHOWN'], sf_api: ['VALUE_MISMATCH'], sf_wait: ['TIMEOUT', 'TEXT_COVERED', 'TEXT_LEFT'], sf_measure: ['MEASURE_MISMATCH'], sf_on_top: ['MEASURE_MISMATCH'], sf_press: ['NOT_REACHED', 'FOCUS_NOT_SHOWN'], sf_list: ['SORT_NOT_APPLIED', 'LIST_MISMATCH', 'SEARCH_NOT_APPLIED', 'SELECTION_MISMATCH', 'NOT_DELETED', 'ROW_STILL_SHOWN', 'NOT_SAVED', 'FILTER_NOT_SAVED', 'NOT_MOVED', 'RECORD_NOT_SHOWN', 'OWNER_NOT_CHANGED'] };
+// The code of a check whose value the page does not let it read: its record passes nothing and fails nothing.
+const CANNOT_TELL = 'CANNOT_TELL';
 // sf_list actions that confirm only that a view rendered (display) or a dialog opened (mass): no check.
 const LIST_UNCHECKED = ['display', 'mass'];
 // Tools that check only when called with expect; without it they are readings.
 const LAYOUT = ['sf_measure', 'sf_on_top'];
 const NEEDS_EXPECT = ['sf_api', ...LAYOUT];
+// Whether a call is a check, and whether what it finds depends on the page size. sf_press is one only on the way to a control.
+const checking = (tool, args) => tool in FAIL && !(NEEDS_EXPECT.includes(tool) && !args.expect) && !(tool === 'sf_press' && !args.to) && !(tool === 'sf_list' && LIST_UNCHECKED.includes(args.action));
+const sized = (tool, args) => [...LAYOUT, 'sf_press'].includes(tool) && checking(tool, args);
 // The value at a dotted path of keys, or undefined.
 const at = (obj, path) => path.split('.').reduce((o, k) => o?.[k], obj);
 
@@ -24,10 +29,10 @@ const weak = (result, checks) => result === 'PASS' && !checks.some((c) => proves
 
 // A ledger per session id holds its checks, open scenario and improvements, kept apart from the browser entry so a restart
 // cannot lose them. checks holds only the open scenario's records; begin and finish swap in a new array, which is what names an instance.
-const ledger = (ledgers, id) => ledgers.get(id) || ledgers.set(id, { open: null, ranAs: new Set(), gen: 0, checks: [], steps: [], kinds: new Map(), waits: new Map(), errors: [], readings: [], copies: new WeakSet(), dropped: 0, recorded: 0, calls: 0, reads: 0, used: Date.now() }).get(id);
+const ledger = (ledgers, id) => ledgers.get(id) || ledgers.set(id, { open: null, ranAs: new Set(), gen: 0, checks: [], steps: [], kinds: new Map(), waits: new Map(), errors: [], readings: [], names: new Set(), copies: new WeakSet(), dropped: 0, recorded: 0, calls: 0, reads: 0, used: Date.now() }).get(id);
 // The tool errors a run met, newest 20 and a count of older ones, so sf_end can ask for each one to be accounted for.
 const ERRORS_KEPT = 20;
-const READINGS_KEPT = 20; // layout readings kept to tell an expect copied from one
+const READINGS_KEPT = 20; // layout readings kept to tell an expect copied from one; the names that presses gave are kept apart, so they push none out
 const APEX_KEPT = 20;
 // A failed Apex call during the open scenario, for explain; the oldest goes past APEX_KEPT.
 const noteApex = (led, call) => { if ((led.apexFailed ??= []).push(call) > APEX_KEPT) led.apexFailed.shift(); };
@@ -56,7 +61,7 @@ function begin(led, title) {
   led.missed = []; // saves that did not hold, and saves blocked, for explain
   led.blocked = [];
   led.apexFailed = []; // Apex actions in an ERROR state, newest APEX_KEPT
-  led.readings = []; // a look from an earlier scenario is not one this scenario's expect copied
+  Object.assign(led, { readings: [], names: new Set() }); // a look from an earlier scenario is not one this scenario's expect copied
   led.used = Date.now();
 }
 // A requirement as both sides send it: case, runs of space, and quotes or a full stop around it are no difference.
@@ -181,7 +186,7 @@ const latest = (checks) => {
   for (const [i, c] of checks.entries()) {
     if (passedAt(c, i).size > 1) continue;
     const key = (target) => same(c, target, drawn[i]);
-    if (c.pass && c.weak && last.has(key(c.target))) continue;
+    if (c.pass !== false && c.weak && last.has(key(c.target))) continue;
     if (c.pass && !c.weak) last.delete(key());
     last.set(key(c.target), c);
   }
@@ -214,11 +219,14 @@ const recorded = (ledgers, idOf, tool, handler, ranAs) => async (args, extra = {
     const { density, ...who } = ran?.() ?? {};
     Object.assign(rec, who);
     if (rec.weak) led.copies.add(args); // names the call to its captured step
-    // A px number or a style string equal to an earlier reading of the same aim was copied from it. Only those are flagged:
+    // A px number, a style string, a name or a contrast ratio equal to an earlier reading of the same aim was copied from it. Only those are flagged:
     // any other value (a true, a null, a count, a share, a tag) is a shape a requirement states.
     const aim = LAYOUT.includes(tool) && JSON.stringify(pick(args, AIM));
-    if (aim && args.expect && copiable(args.expect) && led.readings.some((r) => r.tool === tool && r.aim === aim && at(r.out, args.expect.path) === args.expect.value)) { Object.assign(rec, { weak: true, reason: 'expect copied from a reading in this run' }); led.copies.add(args); } // copies names the call to its captured step
+    if (aim && args.expect && copiable(args.expect) && (led.readings.some((r) => r.tool === tool && r.aim === aim && at(r.out, args.expect.path) === args.expect.value) || (/\.control\.name$/.test(args.expect.path) && led.names.has(args.expect.value)))) { Object.assign(rec, { weak: true, reason: 'expect copied from a reading in this run' }); led.copies.add(args); } // copies names the call to its captured step
     const kept = record(led.checks, rec).at(-1); led.used = Date.now();
+    // The name that a press gave is a reading too, unless the press was aimed by it: then the run had it before.
+    const { control } = (tool === 'sf_press' && (out ?? err.evidence)) || {};
+    if (control?.named && ![args.to.name, args.to.text].includes(control.name) && led.readings === readings) led.names.add(control.name);
     // Kept before this read, and the end of the scenario waits for it. A fault in it is told, but never in place of the check's own.
     const reading = Promise.resolve(density).then((drawn) => { if (drawn) kept.density = drawn; }).catch((e) => { err ??= e; });
     led.reading = Promise.all([led.reading, reading]);
@@ -234,18 +242,40 @@ const recorded = (ledgers, idOf, tool, handler, ranAs) => async (args, extra = {
 // The keys a layout result gives in px; every other number (count, rendered, inView, a share) is not a measure.
 const PX = ['x', 'y', 'width', 'height', 'left', 'top', 'right', 'bottom'];
 const isPx = (path) => PX.includes(path.split('.').at(-1));
-// A value a run can copy from a reading: a px number, or a computed style string.
-const copiable = ({ path, value }) => (typeof value === 'number' && isPx(path)) || (typeof value === 'string' && path.split('.').at(-2) === 'styles');
+// A value a run can copy from a reading: a px number, a computed style string, an accessible name or a contrast ratio.
+const copiable = ({ path, value }) => (typeof value === 'number' && isPx(path)) || /\.(control\.name|contrast\.ratio)$/.test(path) || (typeof value === 'string' && path.split('.').at(-2) === 'styles');
+
+// The reading a path is in that sf_measure takes only when asked: control, contrast, or undefined.
+const told = (path = '') => path.match(/^elements\.\d+\.(control|contrast)(?:\.|$)/)?.[1];
 
 // A layout reading held to a value: expect.path is dotted keys into the result, and a number may differ by tolerance px.
 // The value comes from the requirement or a design, or from a first reading a person approved, never from the run itself.
 function expectReading(out, { path, value, tolerance = 0 }) {
   const actual = at(out, path);
+  const reading = told(path) && at(out, path.split('.', 3).join('.'));
+  if (reading?.unknown) throw new SfUiError(CANNOT_TELL, `${path} cannot be told${reading.text ? ` for "${reading.text}"` : ''}: ${reading.unknown}. This is no pass and no fail: report it as not measured`, { path, expected: value, ...reading });
   // Tolerance is for px keys. A count, a share (visible, 0 to 1), a boolean, a string or null compares exactly.
   const px = typeof value === 'number' && typeof actual === 'number' && isPx(path);
   const ok = px ? Math.abs(actual - value) <= tolerance : actual === value;
   const fading = at(out, path.split('.', 2).join('.'))?.fading; // of the element the path names: elements.0
-  if (!ok) throw new SfUiError('MEASURE_MISMATCH', `${path} is ${JSON.stringify(actual ?? null)}, not ${JSON.stringify(value)}${px && tolerance ? ` (tolerance ${tolerance} px)` : ''}${fading ? '; a fade was still running: wait for it to end, then measure again' : ''}`, { path, expected: value, tolerance, actual: actual ?? null, ...(fading && { fading }) });
+  if (!ok) throw new SfUiError('MEASURE_MISMATCH', `${path} is ${JSON.stringify(actual ?? null)}, not ${JSON.stringify(value)}${px && tolerance ? ` (tolerance ${tolerance} px)` : ''}${fading ? '; a fade was still running: wait for it to end, then measure again' : ''}`, { path, expected: value, tolerance, actual: actual ?? null, ...(reading && { reading }), ...(fading && { fading }) });
+  return out;
+}
+
+// The rules of an sf_press with to, which a route meets before its first step.
+function checkPress({ key, to, focusShows }) {
+  if (!to) { if (focusShows !== undefined) throw new SfUiError('BAD_ARGS', 'focusShows is of the control at to: give to', { focusShows }); return; }
+  if (!/^(Shift\+)?Tab$|\{\{/.test(key)) throw new SfUiError('BAD_ARGS', `to takes key Tab or Shift+Tab, not ${key}: reach the control first, then press ${key} with no to`, { key });
+  oneAim(to);
+  if (to.name == null && to.text == null && !to.selector && !to.row) throw new SfUiError('BAD_ARGS', 'to names no control: give a name ("" for an unnamed one), a text or a selector', { to });
+}
+
+// The focus on the control that Tab reached, held to show.
+function expectFocus(out) {
+  const { focusShows, unknown, offPage, focusLost, presses, control } = out;
+  const which = `${control.role} "${control.name}"`;
+  if (focusShows === null) throw new SfUiError(CANNOT_TELL, `Tab reached ${which}, but whether its focus shows cannot be told: ${unknown}. This is no pass and no fail: report it as not measured`, { presses, control, focusShows, unknown, ...(focusLost && { focusLost }) });
+  if (!focusShows) throw new SfUiError('FOCUS_NOT_SHOWN', `Tab reached ${which}, but ${offPage ? 'it is off the page, so no user sees it with the focus' : 'it shows no text cursor and is drawn the same with the focus and without it, selected text aside'}`, { presses, control, focusShows, ...(offPage && { offPage }) });
   return out;
 }
 
@@ -319,10 +349,10 @@ const waited = ({ text, gone, exact, stays }) => (gone || exact || stays ? { tex
 // The record a call makes, or null: a tool that does not check, or an error that is not a check outcome.
 function map(tool, args, out, err) {
   const code = err && err.code; // a raw Playwright TimeoutError has none: the thing was never looked for
-  if (!(tool in FAIL) || (err && !FAIL[tool].includes(code)) || (NEEDS_EXPECT.includes(tool) && !args.expect)) return null;
-  if (tool === 'sf_list' && LIST_UNCHECKED.includes(args.action)) return null;
-  const pass = !err;
+  if (!checking(tool, args) || (err && code !== CANNOT_TELL && !FAIL[tool].includes(code))) return null;
+  const pass = code === CANNOT_TELL ? null : !err;
   const got = (err ? err.evidence : out) || {};
+  const doubt = pass === null && { weak: true, reason: `cannot tell: ${got.unknown}` };
   const make = (oracle, expected, actual, target, extra) => ({ tool, oracle, ...(target && { target }), expected, actual, pass, ...extra });
   if (tool === 'sf_assert_field') {
     // A field the page does not show fails as ui null, with hidden saying whether a copy is in the page (2026-11-11).
@@ -338,11 +368,15 @@ function map(tool, args, out, err) {
   }
   if (LAYOUT.includes(tool)) {
     const { path, value, tolerance, relations, to } = args.expect;
-    const drawn = pick(got, ['density']); // latest puts it in the key
+    const drawn = { ...pick(got, ['density']), ...doubt }; // latest puts the density in the key
     // The same relations in another order are one check; box is the first match's, or the one that failed.
     if (relations) return make('layout', [...new Set(relations)].sort(), pass ? { box: out.elements[0].rect, to: out.to.rect, ...(out.count > 1 && { count: out.count }) } : got.actual, { ...pick(args, AIM), to, tolerance: tolerance ?? RELATION_PX }, drawn);
     // The aim is in the key: a pass on one element must not replace a fail on another that shares the path.
     return make('layout', value, pass ? at(out, path) ?? null : got.actual ?? null, { ...pick(args, AIM), path, ...(tolerance && { tolerance }) }, drawn);
+  }
+  if (tool === 'sf_press') {
+    const reached = code !== 'NOT_REACHED';
+    return make('rendered', { reached: true, ...(args.focusShows && { focusShows: true }) }, { reached, ...pick(got, ['presses', 'stops', 'focusShows', 'shownBy', 'offPage']) }, { key: args.key, ...args.to }, doubt);
   }
   if (tool === 'sf_wait') {
     const cond = waited(args);
@@ -366,4 +400,4 @@ function map(tool, args, out, err) {
   }
 }
 
-module.exports = { noteAccess, accessOf, samePersona, keyed, words, decide, isPx, LAYOUT, NEEDS_EXPECT, LIST_UNCHECKED, at, AIM, RELATIONS, checkExpect, expectRelations, expectReading, record, SAVES_DENSITY, proves, weak, ledger, noteError, noteApex, free, sweep, begin, finish, latest, drain, recorded, waited, map, FAIL };
+module.exports = { CANNOT_TELL, noteAccess, accessOf, samePersona, keyed, words, decide, isPx, LAYOUT, told, at, AIM, RELATIONS, checkExpect, checkPress, checking, sized, expectFocus, expectRelations, expectReading, record, proves, SAVES_DENSITY, weak, ledger, noteError, noteApex, free, sweep, begin, finish, latest, drain, recorded, waited, map, FAIL };

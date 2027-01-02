@@ -218,6 +218,128 @@ test('layer measure, no org', { timeout: 30_000 }, async (t) => {
   });
 });
 
+// What a screen reader gets and the contrast of the text, each only when asked, beside the layout reading and a relation.
+test('layer measure adds control and contrast only when asked, no org', { timeout: 60_000 }, async (t) => {
+  const page = await localPage(t);
+  const body = page.locator('body');
+  const open = (html) => page.setContent(`<style>body { background: #fff; margin: 0 } button { color: #000; background: #fff; border: 0 }</style>${html}`);
+  const pick = ({ elements }) => elements.map((e) => [e.control?.name, e.contrast?.ok, e.contrast?.ratio]);
+  await open('<button>Save</button><button aria-label="Close" style="color:#ccc">x</button><p style="background:linear-gradient(#fff, #000)">Words</p>');
+
+  await t.test('neither without being asked, one without the other, and each on its own element', async () => {
+    const [plain, control, contrast, both] = await Promise.all([{}, { control: true }, { contrast: true }, { control: true, contrast: true }].map((more) => layer.measure(body, { selector: 'button', ...more })));
+    assert.deepEqual(plain.elements.map((e) => ['control' in e, 'contrast' in e]), [[false, false], [false, false]]);
+    assert.deepEqual(pick(control), [['Save', undefined, undefined], ['Close', undefined, undefined]]);
+    assert.deepEqual(pick(contrast), [[undefined, true, 21], [undefined, false, 1.6]]);
+    assert.deepEqual(pick(both), [['Save', true, 21], ['Close', false, 1.6]]);
+    assert.deepEqual(both.elements.map((e) => e.rect), plain.elements.map((e) => e.rect));
+  });
+
+  await t.test('one element by name, a component itself, a gradient, no match, and the first 50 of more', async () => {
+    assert.deepEqual(pick(await layer.measure(body, { name: 'Close', control: true, contrast: true })), [['Close', false, 1.6]]);
+    assert.equal((await layer.measure(page.locator('button').first(), { control: true })).elements[0].control.role, 'button');
+    const words = await layer.measure(body, { selector: 'p', contrast: true });
+    assert.equal(words.elements[0].contrast.unknown, 'a gradient');
+    assert.throws(() => expectReading(words, { path: 'elements.0.contrast.ok', value: true }), { code: 'CANNOT_TELL' });
+    assert.deepEqual((await layer.measure(body, { selector: '.none', timeout: 100, control: true, contrast: true })).elements, []);
+    await open('<button>Many</button>'.repeat(52));
+    const many = await layer.measure(body, { selector: 'button', control: true });
+    assert.deepEqual([many.count, many.elements.length, many.elements[49].control.name], [52, 50, 'Many']);
+  });
+
+  await t.test('with a label that gives no text drawn as dots, as onTop gives none', async () => {
+    await open('<style>.dots { -webkit-text-security: disc } #over { position: fixed; inset: 0 0 auto; height: 200px; background: #eee }</style><p class="dots" id="key"> <b>4111</b> </p><div id="row">Key <b class="dots">4111</b> end</div><select class="dots"><option>4111</option></select><textarea class="dots">4111</textarea><div id="plain">Own</div>');
+    const labels = async (selector) => (await layer.measure(body, { selector, contrast: true })).elements.map((e) => e.label);
+    assert.deepEqual([await labels('#key'), await labels('#row'), await labels('select'), await labels('textarea')], [['password'], ['Key password end'], ['password'], ['password']]);
+    await page.evaluate(() => Object.defineProperty(document.querySelector('#plain'), 'textContent', { get: () => 'Light' }));
+    assert.deepEqual(await labels('#plain'), ['Light'], "what LWC's synthetic shadow gives for a component stays");
+    await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div id="over" class="dots">4222</div>'));
+    const under = JSON.stringify([await layer.onTop(page.locator('#key')), await layer.onTop(page.locator('#row'))]);
+    assert.match(under, /"label":"password"/);
+    assert.doesNotMatch(under, /4111|4222/);
+    const { covered } = await page.locator('#row').evaluate(layer.read, { covered: true });
+    assert.deepEqual(covered.map((c) => [c.text, c.top.label]), [['Key', 'password'], ['password', 'password'], ['end', 'password']], 'the covered texts');
+  });
+
+  await t.test('with the label of a component whose template holds a text of its own', async () => {
+    await open('<x-own>Hello <b>you</b></x-own><x-dots style="-webkit-text-security: disc">4111</x-dots><div id="over" style="position:fixed;inset:0;background:#eee"></div>');
+    // As LWC's synthetic shadow: the parent of a text at the root of a template is the shadow root, which is no element.
+    await page.evaluate(() => { for (const host of document.querySelectorAll('x-own, x-dots')) Object.defineProperty(host.firstChild, 'parentElement', { get: () => null }); });
+    const labels = async (selector) => (await layer.measure(body, { selector })).elements.map((e) => e.label);
+    assert.deepEqual([await labels('x-own'), await labels('x-dots')], [['Hello you'], ['password']]);
+    await page.evaluate(() => document.querySelector('#over').replaceWith(Object.assign(document.querySelector('x-own'), { style: 'position:fixed;inset:0;background:#eee' })));
+    assert.equal((await layer.onTop(page.locator('x-dots'))).points[0].top.label, 'Hello you', 'the layer on top');
+  });
+
+  await t.test('of the control itself when its label stands for it, and the rest of what is drawn', async () => {
+    // As SLDS draws them: a checkbox hidden beside its label, a toggle hidden inside it.
+    await open(`<style>input.off { position: absolute; width: 1px; height: 1px; opacity: 0 }</style>
+      <input class="off" type="checkbox" id="a"><label id="box" for="a" style="color:#ccc">Show inactive</label>
+      <label id="toggle"><span>Notify by email</span><input class="off" type="checkbox" role="switch" checked></label>
+      <label id="typed">Phone <input></label><label id="loose">Nothing</label>`);
+    const read = async (aim) => (await layer.measure(body, { ...aim, control: true, contrast: true })).elements[0];
+    const said = ({ control: { role, name, checked } }) => [role, name, checked];
+    const drawn = ({ tag, rect, contrast }) => ({ tag, rect, contrast });
+    for (const [role, name, selector, was] of [['checkbox', 'Show inactive', '#box', false], ['switch', 'Notify by email', '#toggle', true]]) {
+      const label = drawn((await layer.measure(body, { selector, contrast: true })).elements[0]);
+      for (const checked of [was, !was]) {
+        for (const aim of [{ role, name }, { selector }]) {
+          const e = await read(aim);
+          assert.deepEqual(said(e), [role, name, checked], JSON.stringify(aim));
+          assert.deepEqual(drawn(e), label, 'the box, the styles and the contrast are those of the label');
+        }
+        await page.getByRole(role, { name }).press('Space');
+      }
+    }
+    assert.equal((await read({ selector: '#box' })).contrast.ok, false);
+    assert.deepEqual(said(await read({ selector: '#typed' })), ['textbox', 'Phone', undefined]);
+    assert.equal((await read({ selector: '#loose' })).control.named, false, 'a label of no control is read as itself');
+    await open('<button>Save</button><input aria-label="Other">');
+    await page.evaluate(() => { document.querySelector('button').control = document.querySelector('input'); });
+    assert.deepEqual(said(await read({ selector: 'button' })), ['button', 'Save', undefined], 'a control property of a component is its own affair');
+  });
+
+  await t.test('of the control that holds a text, and of a text in none as itself', async () => {
+    await open(`<label><input type="checkbox" checked><span>Show inactive</span></label><button><b>Save</b></button>
+      <div role="tree"><div role="treeitem" tabindex="0"><span>Accounts</span></div></div><section role="dialog" aria-label="Box" tabindex="-1"><p>Words</p></section>`);
+    const said = async (text) => { const { elements: [{ tag, control }] } = await layer.measure(body, { text, control: true }); return [tag, control.role, control.name]; };
+    assert.deepEqual([await said('Show inactive'), await said('Save'), await said('Accounts')], [['span', 'checkbox', 'Show inactive'], ['b', 'button', 'Save'], ['span', 'treeitem', 'Accounts']]);
+    assert.deepEqual(await said('Words'), ['p', 'paragraph', ''], 'not the dialog round it');
+    for (const [html, want] of [['<input type="button" value="Remove">', ['input', 'button', 'Remove']], ['<input type="submit" value="Remove">', ['input', 'button', 'Remove']],
+      ['<textarea aria-label="Own">Remove</textarea>', ['textarea', 'textbox', 'Own']], ['<select aria-label="Own" size="2"><option>Remove</option></select>', ['option', 'listbox', 'Own']],
+      ...['textbox', 'searchbox', 'spinbutton', 'slider'].map((role) => [`<div role="${role}" aria-label="Own" tabindex="0"><span>Remove</span></div>`, ['span', role, 'Own']])]) {
+      await open(`<div role="listbox"><div role="option" aria-label="Row">${html}</div></div>`);
+      assert.deepEqual(await said('Remove'), want, 'not the option round it');
+    }
+    await open('<div role="region" aria-label="Details" tabindex="0"><h2>Billing</h2></div><div tabindex="0"><h3>Card</h3></div>');
+    assert.deepEqual([await said('Billing'), await said('Card')], [['h2', 'heading', 'Billing'], ['h3', 'heading', 'Card']], 'nor what only takes the focus: a region that scrolls, or a card');
+  });
+
+  await t.test('beside a relation, for each match and not for the one it is held to', async () => {
+    await open('<button>Save</button><button style="color:#ccc">Copy</button><p id="low">Under</p>');
+    const r = await layer.relate(body, { selector: 'button', control: true, contrast: true }, body, { selector: '#low' });
+    assert.equal(expectRelations(r, { relations: ['above'] }), r);
+    assert.deepEqual([pick(r), r.to.control, r.to.contrast], [[['Save', true, 21], ['Copy', false, 1.6]], undefined, undefined]);
+  });
+
+  await t.test('in an iframe, and not told when the frame is faded, mixed or hidden around it', async () => {
+    const framed = async (css, { around = '', button = '' } = {}) => {
+      await open(`<div style="${around}"><iframe style="${css}" srcdoc="<body style='background:#fff'><button ${button} style='color:#000;background:#fff'>In</button>"></iframe></div>`);
+      return (await layer.measure(body, { frame: 'iframe', selector: 'button', control: true, contrast: true })).elements[0];
+    };
+    const plain = await framed('');
+    assert.deepEqual([plain.control.name, plain.contrast.ok], ['In', true]);
+    const mixed = 'its frame is faded or mixed with the page';
+    for (const [css, around] of [['opacity:.3'], ['', 'opacity:.3'], ['filter:invert(1)'], ['mix-blend-mode:multiply'], ['mask-image:linear-gradient(#000, #0000)']]) assert.equal((await framed(css, { around })).contrast.unknown, mixed, css || around);
+    assert.equal((await framed('', { around: 'display:contents;opacity:.3' })).contrast.ok, true, 'an element with no box fades nothing');
+    const again = async (change) => { await framed('', { around: 'opacity:.3' }); await page.evaluate(change); return (await layer.measure(body, { frame: 'iframe', selector: 'button', contrast: true })).elements[0].contrast; };
+    assert.equal((await again(() => { const d = document.createElement('dialog'); document.querySelector('div').append(d); d.append(document.querySelector('iframe')); d.showModal(); return new Promise((ok) => { document.querySelector('iframe').onload = ok; }); })).ok, true, 'nor does one round an open dialog');
+    assert.equal((await again(() => Object.defineProperty(document.querySelector('iframe'), 'parentNode', { value: document.body }))).unknown, mixed, 'a faded one that the synthetic shadow leaves out of parentNode');
+    assert.ok((await framed('content-visibility:hidden')).contrast.unknown, 'a hidden frame');
+    assert.equal((await framed('opacity:.3', { button: 'disabled' })).contrast.exempt, 'disabled', 'a disabled control has no minimum in any frame');
+  });
+});
+
 // Two controls and the button they sit beside, a hidden and a boxless one, and the button's own row, which it is centred in.
 test('layer relate reads two elements in one state of the page, no org', { timeout: 60_000 }, async (t) => {
   const page = await localPage(t);

@@ -5,6 +5,8 @@
 const { SfUiError } = require('./errors');
 const { resolve, bySelector, oneAim, MAX_MEASURED } = require('./act');
 const { composed } = require('./composed');
+const semantics = require('./semantics');
+const contrasts = require('./contrast');
 
 // Runs in the page. ponytail: hit tests skip pointer-events:none layers.
 // hit: false skips the hit tests and adds the rect at 0.1 px, overflow and the named computed styles; textBox adds
@@ -129,7 +131,7 @@ const read = composed(function read(el, { centre = false, hit = true, styles = [
     return false;
   };
   const hosts = (n) => { const out = []; for (let r = n.getRootNode(); r.host && out.length < 3; r = r.host.getRootNode()) out.push(r.host.localName); return out; };
-  const text = (n) => (n.getAttribute('aria-label') || n.getAttribute('title') || n.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+  const text = (n) => (n.getAttribute('aria-label') || n.getAttribute('title') || wordsIn(n)).replace(/\s+/g, ' ').trim().slice(0, 60);
   const describe = (n) => ({ tag: n.localName, label: text(n), hosts: hosts(n) });
   const area = (b) => Math.max(0, b.right - b.left) * Math.max(0, b.bottom - b.top);
   // The boxes from n up that el moves with, each with its style, and the position left with no containing block: an absolute
@@ -345,7 +347,7 @@ const read = composed(function read(el, { centre = false, hit = true, styles = [
         checked++;
         const cover = covering(top, parent, x, y);
         if (cover) pinned ||= pinnedOf(cover.by) || outside(cover.by, scroller);
-        if (cover) out.push({ text: v.trim().replace(/\s+/g, ' ').slice(0, 60), top: describe(cover.by) });
+        if (cover) out.push({ text: !isBoxed && secret(holderOf(c)) ? 'password' : v.trim().replace(/\s+/g, ' ').slice(0, 60), top: describe(cover.by) });
       }
       // field: el is a field's item, with the value as innerText reads it, and its labels. The value is hidden unless what el draws less
       // the labels holds all of it, or its start when the end of a box cuts the rest. One that el words in another way needs any text, and none of it hidden.
@@ -497,12 +499,13 @@ async function measure(scope, { frame, ...opts } = {}) {
   if (!frame) return measureIn(scope, opts);
   const iframe = await oneFrame(scope, frame, opts.timeout ?? 10_000);
   const own = live(await iframe.evaluate(read, { hit: false, withBox: true })); // first, since it waits for the iframe's own fade
-  const map = await iframe.evaluate((f) => {
+  const map = await iframe.evaluate(composed((f) => {
     const r = f.getBoundingClientRect();
     const c = getComputedStyle(f);
     const [sx, sy] = [r.width / f.offsetWidth || 1, r.height / f.offsetHeight || 1]; // a CSS transform on it or above
-    return { x: r.left + (f.clientLeft + parseFloat(c.paddingLeft)) * sx, y: r.top + (f.clientTop + parseFloat(c.paddingTop)) * sy, sx, sy };
-  });
+    const mixed = mixers(f).length > 0; // it, or what holds it, is faded or mixed with the page, which nothing inside it can read
+    return { x: r.left + (f.clientLeft + parseFloat(c.paddingLeft)) * sx, y: r.top + (f.clientTop + parseFloat(c.paddingTop)) * sy, sx, sy, mixed };
+  }));
   const out = await measureIn(iframe.contentFrame().locator('body'), opts, own);
   const px = (v) => Math.round(v * 10) / 10;
   const [X, Y] = [(v) => map.x + v * map.sx, (v) => map.y + v * map.sy];
@@ -523,6 +526,7 @@ async function measure(scope, { frame, ...opts } = {}) {
       const sideways = c.x > l.x + 0.5 || c.right < l.right - 0.5;
       return { ...c, width: px(c.right - c.x), height: px(c.bottom - c.y), ...((l.clipped || sideways) && { clipped: true }) };
     };
+    if (e.contrast?.needs && map.mixed) e.contrast = { unknown: 'its frame is faded or mixed with the page', text: e.contrast.text };
     Object.assign(e, { rect }, e.textLines && { textLines: e.textLines.map(shift).map(cut).filter(Boolean) });
     if (share < e.visible) Object.assign(e, { visible: share, clippedBy: e.clippedBy || own.clippedBy || { tag: 'iframe', label: own.label, hosts: own.hosts } });
   }
@@ -544,9 +548,21 @@ async function find(scope, { name, role, text, row, column, nth, selector, one, 
   return all.elementHandles(); // the nodes themselves: one that goes is told, and shifts no other
 }
 
+const handlesOf = (els, timeout = 10_000) => Promise.all(els.map((el) => (el.elementHandle ? el.elementHandle({ timeout }) : el)));
+
+// A label stands for the control it is for: an aim at a checkbox SLDS hides ends on its label, which has no name or state of its own.
+// byText: so does a text for the control that holds it.
+async function controls(els, byText) {
+  const own = await Promise.all(els.map((el) => el.evaluateHandle(composed((e, climb) => standsFor(e, climb)), byText && 'control')));
+  try { return await semantics.read(own); } finally { await Promise.all(own.map((el) => el.dispose())); }
+}
+
 // iframe: the reading of the one the scope is in, whose fade reaches what it holds. hidden: say which elements CSS hides.
-async function measureIn(scope, { styles = [], textBox = false, hidden = false, ...aim } = {}, iframe) {
-  const els = await find(scope, aim);
+// control and contrast are read only when asked, since they take a CDP session, and contrast up to a second more while a colour changes.
+async function measureIn(scope, { styles = [], textBox = false, hidden = false, control = false, contrast = false, ...aim } = {}, iframe) {
+  const asked = control || contrast;
+  const found = await find(scope, aim);
+  const els = asked ? await handlesOf(found, aim.timeout) : found;
   const count = els.length;
   const elements = [];
   try {
@@ -555,7 +571,10 @@ async function measureIn(scope, { styles = [], textBox = false, hidden = false, 
       if (!iframe) delete e.shown;
       elements.push(Object.assign(e, { drawnOpacity: Math.round(e.drawnOpacity * (iframe?.drawnOpacity ?? 1) * 100) / 100 }, iframe?.fading && { fading: true }, hidden && (hides || iframe?.hides) && { hidden: true }));
     }
-  } finally { if (aim.selector && !aim.one) await Promise.all(els.map((el) => el.dispose())); }
+    for (const [key, on, tell] of [['control', control, (some) => controls(some, aim.text != null)], ['contrast', contrast, contrasts.read]]) {
+      if (on) (await tell(els.slice(0, MAX_MEASURED))).forEach((told, i) => { elements[i][key] = told; });
+    }
+  } finally { if (asked || (aim.selector && !aim.one)) await Promise.all(els.map((el) => el.dispose())); }
   const page = scope.page ? scope.page() : scope;
   return {
     viewport: await page.evaluate(() => ({ width: innerWidth, height: innerHeight })),
@@ -570,23 +589,22 @@ async function measureIn(scope, { styles = [], textBox = false, hidden = false, 
 // The nodes an aim of measure names, so that two aims can be told to be one element.
 async function nodes(scope, { frame, timeout = 10_000, ...aim }) {
   const at = frame ? (await oneFrame(scope, frame, timeout)).contentFrame().locator('body') : scope;
-  const els = await find(at, { ...aim, timeout });
-  return Promise.all(els.map((el) => (el.elementHandle ? el.elementHandle({ timeout }) : el)));
+  return handlesOf(await find(at, { ...aim, timeout }), timeout);
 }
 
 // What measure reads of an aim, with to, the reading of the one other element: both boxes in one state of the page, since
 // both are read again STILL_GAP_MS later, and a move of either in between reads them once more.
 const STILL_MS = 5_000;
 const STILL_GAP_MS = 100; // over some frames: inside one, an element that slides has one box
-async function relate(scope, aim, toScope, toAim) {
+async function relate(scope, { control, contrast, ...aim }, toScope, toAim) {
   const [from, other] = [{ ...aim, one: !!aim.nth, hidden: true }, { ...toAim, one: true, hidden: true, who: 'expect.to' }];
-  const both = async () => { const out = await measure(scope, from); return { ...out, to: (await measure(toScope, other)).elements[0] }; };
+  const both = async (more) => { const out = await measure(scope, { ...from, ...more }); return { ...out, to: (await measure(toScope, other)).elements[0] }; };
   const boxes = (r) => JSON.stringify([...r.elements, r.to].map((e) => [e.rect, e.hidden]));
   let out = await both(); // it can wait for either element, so the time to stand still starts after it
   for (const end = Date.now() + STILL_MS; out.count; ) {
     await new Promise((r) => setTimeout(r, STILL_GAP_MS));
     const was = boxes(out);
-    out = await both();
+    out = await both({ control, contrast });
     if (boxes(out) === was) {
       const held = await nodes(scope, from);
       try {

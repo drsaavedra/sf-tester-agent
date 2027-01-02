@@ -259,8 +259,18 @@ lib.session.density = async () => { const said = densities.length > 1 ? densitie
 lib.session.viewportOf = (s) => s.size ?? { width: 1470, height: 956 }; // sf_viewport reflows nothing
 // sf_measure and sf_on_top read a fixed layout: a 200 px tall box, half in view.
 const STUB_STYLES = { 'background-color': 'rgb(6, 106, 254)', position: 'sticky' };
-lib.layer.measure = async (scope, { styles = [] } = {}) => ({ count: 1, elements: [{ tag: 'h2', rect: { y: 40, height: 200 }, visible: 0.5, drawnOpacity: 1,
+// The contrast of .gradient cannot be told, and .pale fails it.
+const STUB_CONTRAST = { '.gradient': { unknown: 'a gradient', text: 'Words' }, '.pale': { ratio: 1.6, needs: 4.5, ok: false, text: 'Words' } };
+lib.layer.measure = async (scope, { styles = [], selector, control, contrast } = {}) => ({ count: 1, elements: [{ tag: 'h2', rect: { y: 40, height: 200 }, visible: 0.5, drawnOpacity: 1,
+  ...(control && { control: { role: 'button', name: 'Save', named: true, disabled: false } }), ...(contrast && { contrast: STUB_CONTRAST[selector] ?? { ratio: 9.15, needs: 4.5, ok: true, text: 'Words' } }),
   ...(styles.length ? { styles: Object.fromEntries(styles.map((s) => [s, STUB_STYLES[s] ?? ''])) } : {}) }] });
+// Tab never gets to "Out"; the focus on "Bare" does not show, and on "Ticking" and "Leaving" it cannot be told: the last one loses the focus.
+lib.act.tabTo = async (page, scope, { key, to, shows: asked }) => {
+  const control = { role: 'button', name: to.name ?? 'Save', named: true, disabled: false };
+  if (to.name === 'Out' || to.selector === '#out') throw new lib.SfUiError('NOT_REACHED', 'stub', { presses: 9, stops: ['link "Home"'], control });
+  const shows = { Bare: { focusShows: false }, Ticking: { focusShows: null, unknown: 'the page keeps changing around it' }, Leaving: { focusShows: null, unknown: 'the focus is elsewhere now', focusLost: true } }[to.name] ?? { focusShows: true };
+  return { presses: 3, control, ...(asked && shows), given: { key, to } };
+};
 // Two boxes side by side, the first 40 px high and named as it was aimed; "Low" sits under the other. given: what the tool passed on.
 lib.layer.relate = async (scope, aim, toScope, to) => {
   const box = (x, y) => ({ x, y, width: 100, height: 40, right: x + 100, bottom: y + 40 });

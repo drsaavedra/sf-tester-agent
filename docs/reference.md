@@ -1097,7 +1097,8 @@ in the repo, tracked or new, a project in a subfolder too, and takes each one's 
 - A tool's own file under `src/` (`list.js`, `form.js`, `nav.js`; the `TOOLS` map in `src/select.js`) also selects the
   routes with a step that file is for, under `tools`: a step of its tool, or any step aimed at a component
   (`lwcApiName`, for `lwc.js`), a modal (`inModal`, for `modal.js`) or an iframe (`frame`, for `layer.js`).
-  A change to `drag.js` also selects each layout check that has `expect.to`, because `drag.js` checks the keys of `to`. A route that reaches
+  A change to `drag.js` also selects each layout check that has `expect.to`, because `drag.js` checks the keys of `to`.
+  A change to `semantics.js` selects each `sf_measure` and each `sf_press` that has `to`. A route that reaches
   the file another way is not selected, and the full replay finds that: through a file that requires it, or by a
   call every step makes (`layer.js` reads the page under each click).
   A file under every route (`act.js`, `session.js`, `server.js`) selects the smoke slice alone.
@@ -1424,9 +1425,10 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `APP_NOT_OPENED` | 2 | `session.js` | {name} did not open in {...} s: the page shows app {...} at {...} |
 | `APP_UNAVAILABLE` | 1 | `session.js` | {name} is not a Lightning app this user can open |
 | `AUTH_UNREADABLE` | 1 | `session.js` | {alias} has auth, but it could not be read (keychain or file access); try sf org display -o {alias} |
-| `BAD_ARGS` | 83 | `access.js`, `act.js`, `checks.js`, `combinations.js`, `drag.js`, `form.js`, `go.js`, `improvements.js`, `layer.js`, `list.js`, `lwc.js`, `nav.js`, `navmap.js`, `replay.js`, `server.js`, `watch.js` | give a name ("" for an unnamed icon button), a text, or a row for a role alone |
+| `BAD_ARGS` | 86 | `access.js`, `act.js`, `checks.js`, `combinations.js`, `drag.js`, `form.js`, `go.js`, `improvements.js`, `layer.js`, `list.js`, `lwc.js`, `nav.js`, `navmap.js`, `replay.js`, `server.js`, `watch.js` | give a name ("" for an unnamed icon button), a text, or a row for a role alone |
 | `BUDGET_SPENT` | 1 | `server.js` | this session used its budget of {led.budget} tool calls: end an open scenario with a reason that starts "not tested:", then call sf_end |
 | `CANCELLED` | 2 | `server.js` | the caller cancelled sf_start, so {id} was closed |
+| `CANNOT_TELL` | 2 | `checks.js` | {path} cannot be told for "{text}": {unknown}. This is no pass and no fail: report it as not measured |
 | `CLICK_MISSED` | 2 | `act.js` | "{...}" took the press, but the release did not reach it, so no click did: {why} |
 | `COLUMN_NOT_FOUND` | 1 | `list.js` | the list has no column {label} |
 | `CONTROL_DISABLED` | 1 | `act.js` | "{...}" is disabled, and stayed so for {...} s, so it was not pressed: a user cannot press it either until the page enables it |
@@ -1444,6 +1446,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `FIELD_VALUE_MISMATCH` | 1 | `assert.js` | {apiName} expected {...} |
 | `FILTER_NOT_FOUND` | 1 | `list.js` | the list view holds no filter "{field} {operator} {value}" |
 | `FILTER_NOT_SAVED` | 1 | `list.js` | the list view holds {...} filters "{field} {operator} {value}", not {n} |
+| `FOCUS_NOT_SHOWN` | 1 | `checks.js` | Tab reached {which}, but {...} |
 | `FORM_BEHIND` | 1 | `form.js` | the form for {...} is in the tab "{tab}", behind the one that shows: press it with sf_click role tab, then go on |
 | `FORM_CLOSED` | 3 | `form.js` | the edit form for {f.recordId, else "the new record"} is no longer open |
 | `FORM_COVERED` | 1 | `form.js` | the form for {...} is under the dialog {...}: finish or close that dialog first |
@@ -1462,10 +1465,11 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `NOT_ADMIN_ALIAS` | 1 | `preflight.js` | {org} connects as {user}, who lacks View All Data: these reads need an admin, as a user's own access hides objects and apps from them; give an admin's alias |
 | `NOT_DELETED` | 1 | `list.js` | {recordId} still answers {st} |
 | `NOT_FOCUSABLE` | 1 | `act.js` | the element took no focus (focus is on {landed}); aim at the button or link that holds it |
-| `NOT_FOUND` | 16 | `act.js`, `combinations.js`, `discover.js`, `files.js`, `improvements.js`, `layer.js`, `list.js`, `lwc.js`, `navmap.js` | no candidate {id} in {file} |
+| `NOT_FOUND` | 17 | `act.js`, `combinations.js`, `discover.js`, `files.js`, `improvements.js`, `layer.js`, `list.js`, `lwc.js`, `navmap.js`, `semantics.js` | no candidate {id} in {file} |
 | `NOT_MOVED` | 1 | `list.js` | no picklist of {recordId} took the value {to} |
 | `NOT_ON_LIST` | 2 | `list.js` | no list view is open: open one with sf_open_list first |
 | `NOT_ON_PAGE` | 5 | `lwc.js` | {lwcApiName} is not placed on {page} and no component showing now renders it; a parent on a closed tab is not searched, so open the parent first (sf_lwc_read it) |
+| `NOT_REACHED` | 1 | `act.js` | {key} did not reach {...} in {presses} presses: {...} |
 | `NOT_RECORDING` | 1 | `server.js` | call sf_apex start first; or the recording ended at sf_apex stop |
 | `NOT_SAVED` | 3 | `list.js` | "{all}" did not tick |
 | `NOT_SEARCHABLE_YET` | 2 | `form.js` | {field.label}: this user reads record {value} ("{name}"), but its search, made again for up to 60 s, listed no record, only its full search ({full}); a record another user made can take about a minute to be searchable |
@@ -1648,6 +1652,46 @@ Some codes have cases that their message in the table does not show:
   - With a `selector`, each match must have all the relations. No match gives `MEASURE_MISMATCH`. When more than 50 match and the first 50 pass, the
     answer is `BAD_ARGS`, because the tool did not read the others. When one of the first 50 fails, the message also tells how many it did not read.
   - `MEASURE_MISMATCH` gives the two boxes in `actual`, and the relations that are not true in `failed`. An element that has no box, or that CSS hides, has no relation.
+- `control` in the result of `sf_measure` is what a screen reader gets for the element. Chrome's accessibility tree gives it. It is there with `control: true`, or
+  when `expect.path` is in it, for example `elements.0.control.name`.
+  - `role` is the word that Chrome uses, and it can be different from the ARIA word. An `<img>` is `image`, a date box is `Date`, and a `lightning-input` toggle is `switch`.
+  - `named` is `false` when `name` has nothing that a person can read, for example only spaces or characters of an icon font.
+  - The states are `disabled`, `checked`, `expanded`, `selected`, `pressed`, `required` and `readonly`. `disabled` is always there. A different state that is not
+    there is not known: it is not `false` (L71 in [Known limits](known-limits.md#layout-readings)).
+  - An element that Chrome keeps out of the tree has the role `none`, and `ignored` gives the reason.
+  - For a label, `control` is that of the control that the label is for. SLDS hides a checkbox or a toggle and draws its label. `rect`, `styles` and
+    `contrast` stay those of the label.
+  - For a `text`, `control` is that of the control that holds the text: the nearest element above it that is a label, or has the tag or the role of a control. A text that no control
+    holds gives its own reading. An element that only takes the focus (`tabindex`), for example a dialog, a card or a region that scrolls, is not such a control.
+- `contrast` in the result of `sf_measure` is the contrast of the text in the element, as WCAG 2 AA (1.4.3) measures it. It is there with `contrast: true`, or when `expect.path`
+  is in it. To check it, use `expect: { "path": "elements.0.contrast.ok", "value": true }`. With a `selector`, this path checks only the first match.
+  - `needs` is 4.5, or 3 for large text (24 px, or 18.66 px and bold). `ratio` is the measured value, and `ok` tells if it is sufficient. When the element has more
+    than one text, the answer is for the `text` with the lowest margin.
+  - For a password, and for a text that CSS draws as dots, `text` is `password`. In the results of `sf_measure` and `sf_on_top`, `label` also has `password` in its place. The `- covered:` lines of a page snapshot also have `password`, but the other lines and the other tools can show a text that CSS draws as dots.
+    `control.name` is the name that Chrome gives. Chrome gives dots (`••••`) for such a text, but it gives the `value` of an `<input type="button">` and a `placeholder` as they are.
+  - A disabled control and its label have no minimum: `ok` is `true`, with `exempt: "disabled"`.
+  - `unknown` gives the reason when the tool cannot calculate the contrast. Examples are a gradient, an image, a filter, a text shadow, a layer over the text, and colours that continue to change.
+    There is then no `ok`. If a different text in the element is too low, the answer is that text, with `ok: false`.
+  - When a text is not in view, or is below a fixed bar, the tool scrolls the page to read it, and then scrolls the page back. Thus the scroll handlers of the page run:
+    a menu that closes on scroll can close, and a list can load more rows.
+- `sf_press` with `to` is a check that Tab reaches a control. `key` is `Tab` or `Shift+Tab`. The tool starts where the focus is, and presses the key one time or more until the control
+  has the focus. A control that has the focus at the start counts only when Tab moves the focus away and then back to it. A dialog can keep the focus on its one control with no move.
+  The tool cannot tell that from a key that does nothing: it gives `NOT_REACHED`, and the message says that the control had the focus already. The answer has `presses` and `control`. Then press `Enter` or `Space` without `to`, and check what that did.
+  - `to` has no component key (`lwcApiName`, `lwcNth`, `flexiPageApiName`) and no `recordId`, because the tool opens a page to find a component, and that moves the focus. Open the page first.
+    If the name is there more than one time, give `nth`, `row` or a `selector`.
+  - A `text` in `to` is for the control that holds it, as in `sf_measure` with `control`. An element above it that only takes the focus from Tab (`tabindex="0"`), for example a card, is such a control here. That control must have the focus, not a different control in it.
+  - With `focusShows: true` in the call, the tool also checks that the focus shows, and the answer has `focusShows: true`. The tool compares pictures of the control, and of 8 px around it,
+    with the focus and without it. A focus that does not show gives `FOCUS_NOT_SHOWN`.
+    When the control with the focus is off the page, for example a skip link that stays above the top, or hides itself when it gets the focus, the evidence has `offPage: true`. A control with no box of its own, for example an `<area>` of an image map, gives `CANNOT_TELL`.
+  - A text box can show its focus only by its text cursor, and WCAG 2.4.7 accepts that. `focusShows` is then `true`, with `shownBy: "text cursor"`.
+  - To make the pictures, the tool takes the focus away from the control and gives it back, by script. Thus the blur and focus handlers of the page run, and an inline edit can save or close.
+    An error that shows after the call can come from the tool. Without `focusShows: true`, the tool makes no pictures and the focus stays on the control.
+- `NOT_REACHED` from `sf_press`: the focus did not get to the control in 200 presses. The tool stops before that when the focus comes back to an earlier control, or stays in one place for 10 presses.
+  `stops` gives the last controls that had the focus. In a tab set or a radio group, Tab reaches only one item, and the arrow keys reach the others. Thus give the selected tab as `to`, and then press the arrow keys.
+- `CANNOT_TELL` from `sf_measure` or `sf_press`: the tool could not measure the contrast, or could not tell if the focus shows, for example because the page continues to change, a picture failed, or the control left the window. It is not a pass and not a fail: report it as not measured. Its check record has
+  `pass: null` and `weak: true`. It does not remove an earlier FAIL. A saved route that gets it stops there and fails.
+  After a `CANNOT_TELL` from `sf_press`, the focus is usually on the control. Thus the saved route of a PASS keeps that press, without `focusShows`, and the next key goes to the same control.
+  When the control does not have the focus at the end, for example because the page moved it, the evidence has `focusLost: true`, and the next key goes to a different place. The saved route does not keep such a press, as for an action that failed.
 - `TARGET_MOVED` from `sf_measure` with `relations`: one of the two elements continued to move for 5 s, thus the tool did not read the two boxes together.
   Wait until it stops, then measure again.
 - `AMBIGUOUS` for a component (`lwcApiName`): more than one copy shows. `copies` gives the text of each copy and the components that it is in. When the page
@@ -1701,9 +1745,9 @@ Some codes have cases that their message in the table does not show:
 - `NO_STEPS`: the scenario holds no step.
 - `NEGATIVE`: a negative scenario saves no route, because its step that fails on purpose is never captured.
 - `NO_CHECK`: no check ran in the scenario, none ran after its page opened, or each one is weak. A check is weak when its `expect` copies
-  a reading of the same run. An `sf_wait` with `any` is weak when only an error toast met it and the condition names no `type`. The
+  a reading of the same run. The `name` that an `sf_press` with `to` gave is such a reading too, unless it was the `name` or the `text` in `to`. An `sf_wait` with `any` is weak when only an error toast met it and the condition names no `type`. The
   types are `success`, `error`, `warning` and `info`. An `sf_wait` with `gone` is weak when it has `cutShort: true`: `timeoutMs` ended before the 3 s.
-  An `sf_wait` with `maybeUnsaved: true` is weak too. A check of only `density` does not count: it can fail a scenario, but it does not prove the layout. An `sf_wait` with `gone: true` on `Refresh Now`
+  An `sf_wait` with `maybeUnsaved: true` is weak too, and a check that gave `CANNOT_TELL`. A check of only `density` does not count: it can fail a scenario, but it does not prove the layout. An `sf_wait` with `gone: true` on `Refresh Now`
   does not count either: it only shows that the density was saved.
 - `NO_ENTRY`: the route does not open its own page, so it cannot replay alone. With a `message`, `sf_go` with `to: "back"` went to a page, or closed a window, that no step of the scenario opened.
 - Any code from the table, when saving threw it, such as `NO_CATALOGUE` or `DUPLICATE_ID`.
@@ -1723,6 +1767,7 @@ Two records are the same check when all of these are the same:
   `sf_wait` is its `lwcNth`, when you give it: waits on two copies of a component are two checks. Without `lwcNth`, a wait has no target, and a wait for the
   same condition in a different component is the same check. A wait that passes with `lwcNth` also removes an earlier FAIL of the same condition without
   `lwcNth`. A pass without `lwcNth` does not remove a FAIL with one, because it does not tell which copy passed.
+  The target of an `sf_press` with `to` is the `key` and `to`. A call with `focusShows: true` and a call without it are two checks.
 - The user, in `user`. An `sf_api` read with `as: "admin"` has the owner of the org alias as its user.
 - The page size, in `viewport`, when the check reads the page. An `sf_wait` in a popup has the size of the first page. After `sf_viewport` resizes a popup
   that opened with its own size, a wait in it has the size of the popup and `popup: true`, thus it is a different check. An `sf_api` check and an `sf_assert_field` with `via: "api"` have no `viewport`.

@@ -1530,6 +1530,93 @@ test('an expect equal to an earlier reading of the same aim is marked weak, not 
   assert.deepEqual([other.pass, other.weak], [true, undefined]);
 });
 
+test('a press of Tab to a control is a check, saved with the page size it ran at', { timeout: 30_000 }, async (t) => {
+  const { call, saved } = await serve(t);
+  const reach = (name, more) => ['sf_press', { key: 'Tab', to: { name }, ...more }];
+  const shows = { focusShows: true };
+  const ok = await run(call, 'Reached', 'PASS', [open, reach('Save'), reach('Save', shows)]);
+  assert.deepEqual([ok.body.verdict, ok.body.weak, ok.body.route?.saved], ['PASS', undefined, true], JSON.stringify(ok.body));
+  assert.deepEqual(saved().at(-1).route.map((x) => x.tool), ['sf_open_tab', 'sf_viewport', 'sf_press', 'sf_press']);
+  assert.deepEqual(saved().at(-1).route.at(-1).args, reach('Save', shows)[1]);
+  for (const step of [reach('Out'), reach('Bare', shows)]) assert.equal((await run(call, `Fails ${step[1].to.name}`, 'PASS', [open, step], false)).body.verdict, 'FAIL', step[1].to.name);
+  // Not asked for, nothing is said of its focus: the control was reached.
+  const bare = (await call(...reach('Bare'))).body;
+  assert.deepEqual([bare.presses, bare.focusShows, bare.given], [3, undefined, { key: 'Tab', to: { name: 'Bare' } }]);
+  const unsaid = await run(call, 'Ticks', 'PASS', [open, reach('Ticking', shows)], false);
+  assert.deepEqual([unsaid.body.weak, unsaid.body.route, unsaid.body.checks.map((c) => [c.pass, c.weak])], [true, { saved: false, reason: 'NO_CHECK' }, [[null, true]]], JSON.stringify(unsaid.body));
+});
+
+test('a press of Tab whose focus cannot be told stays in the route, without the check, for the key after it', { timeout: 30_000 }, async (t) => {
+  const { call, saved } = await serve(t);
+  const args = { key: 'Tab', to: { name: 'Ticking' } };
+  const end = await run(call, 'Opens by Enter', 'PASS', [open, ['sf_press', { ...args, focusShows: true }], ['sf_api', check]]);
+  assert.deepEqual([end.body.verdict, end.body.weak, end.body.route?.saved], ['PASS', undefined, true], JSON.stringify(end.body));
+  assert.deepEqual(saved().at(-1).route.filter((x) => x.tool === 'sf_press').map((x) => x.args), [args]);
+  assert.equal((await call('sf_press', { ...args, focusShows: true })).body.code, 'CANNOT_TELL', 'control: the call itself still throws');
+});
+
+test('a press that ends with the focus elsewhere is a failed act, and no step', { timeout: 30_000 }, async (t) => {
+  const { call, saved } = await serve(t);
+  const kept = [];
+  for (const name of ['Ticking', 'Leaving']) {
+    const end = await run(call, name, 'PASS', [open, ['sf_press', { key: 'Tab', to: { name }, focusShows: true }], ['sf_api', check]]);
+    assert.equal(end.body.route?.saved, true, JSON.stringify(end.body));
+    kept.push(saved().at(-1).route.map((x) => x.tool).includes('sf_press'));
+  }
+  assert.deepEqual(kept, [true, false]);
+});
+
+test('a press that no Tab can hold, or whose to names no control, is refused, in a route before its first step', { timeout: 30_000 }, async (t) => {
+  const { call } = await serve(t);
+  for (const args of [{ key: 'Enter', to: { name: 'Save' } }, { key: 'Tab', focusShows: true }, { key: 'Tab', to: { role: 'button' } }, { key: 'Tab', to: { name: 'Save', selector: 'button' } }]) {
+    assert.equal((await call('sf_press', args)).body.code, 'BAD_ARGS', JSON.stringify(args));
+    const { body } = await call('sf_run_route', { steps: [opened, { tool: 'sf_press', args }] });
+    assert.deepEqual([body.code, body.evidence?.step, body.evidence?.tool], ['BAD_ARGS', 1, 'sf_press'], JSON.stringify(body));
+  }
+  // To find a component opens its page, which moves the focus the walk starts from: no such key.
+  for (const key of ['lwcApiName', 'lwcNth', 'flexiPageApiName']) {
+    const { body } = await call('sf_run_route', { steps: [opened, { tool: 'sf_press', args: { key: 'Tab', to: { name: 'Save', [key]: key === 'lwcNth' ? 2 : 'crew' } } }] });
+    assert.deepEqual([body.code, body.evidence?.step], ['BAD_ARGS', 1], JSON.stringify(body));
+    assert.match(body.message, new RegExp(key), 'the refusal names the key');
+  }
+});
+
+test('an expect on control or contrast turns its reading on, and one that cannot tell saves no route and proves nothing', { timeout: 30_000 }, async (t) => {
+  const { call, saved } = await serve(t);
+  const hold = (selector, key, value) => ['sf_measure', { selector, expect: { path: `elements.0.${key}`, value } }];
+  const has = async (args) => { const { elements: [e] } = (await call('sf_measure', { selector: 'x', ...args })).body; return ['control' in e, 'contrast' in e]; };
+  assert.deepEqual([await has({}), await has({ control: true }), await has({ contrast: true })], [[false, false], [true, false], [false, true]]);
+  const ok = await run(call, 'Readable', 'PASS', [open, hold('x', 'control.role', 'button'), hold('x', 'contrast.ok', true)]);
+  assert.deepEqual([ok.body.verdict, ok.body.weak, ok.body.route?.saved], ['PASS', undefined, true], JSON.stringify(ok.body));
+  assert.deepEqual(saved().at(-1).route.at(-1).args, hold('x', 'contrast.ok', true)[1]);
+  const unsaid = await run(call, 'Over a gradient', 'PASS', [open, hold('.gradient', 'contrast.ok', true)], false);
+  assert.deepEqual([unsaid.body.weak, unsaid.body.route, unsaid.body.checks.map((c) => [c.pass, c.weak, c.reason])], [true, { saved: false, reason: 'NO_CHECK' }, [[null, true, 'cannot tell: a gradient']]], JSON.stringify(unsaid.body));
+  assert.equal((await call('sf_measure', hold('.gradient', 'contrast.ok', true)[1])).body.code, 'CANNOT_TELL');
+  const pale = await run(call, 'Pale', 'PASS', [open, hold('.pale', 'contrast.ok', true)], false);
+  assert.equal(pale.body.verdict, 'FAIL', JSON.stringify(pale.body));
+});
+
+test('a name or a ratio equal to an earlier reading of the same aim is marked weak; a role or an ok is not', { timeout: 30_000 }, async (t) => {
+  const { call } = await serve(t);
+  const hold = (key, value) => ['sf_measure', { selector: 'x', expect: { path: `elements.0.${key}`, value } }];
+  const end = await run(call, 'Copied name', 'PASS', [['sf_measure', { selector: 'x', control: true, contrast: true }],
+    hold('control.name', 'Save'), hold('contrast.ratio', 9.15), hold('control.role', 'button'), hold('contrast.ok', true)]);
+  assert.deepEqual(end.body.checks.map((c) => [c.pass, c.weak]), [[true, true], [true, true], [true, undefined], [true, undefined]], JSON.stringify(end.body));
+});
+
+test('a name that a press gave makes an equal expect weak for any aim, but not one the press was aimed by', { timeout: 30_000 }, async (t) => {
+  const { call } = await serve(t);
+  const hold = (value, selector = 'x') => ['sf_measure', { selector, expect: { path: 'elements.0.control.name', value } }];
+  const marks = async (title, ...calls) => (await run(call, title, 'PASS', calls)).body.checks.filter((c) => c.tool === 'sf_measure').map((c) => [c.pass, c.weak, c.reason]);
+  const press = (to, more) => ['sf_press', { key: 'Tab', to, ...more }];
+  const copied = [true, true, 'expect copied from a reading in this run'];
+  assert.deepEqual(await marks('Copied', press({ selector: '#save' }), hold('Save'), hold('Save', 'y')), [copied, copied]);
+  for (const key of ['name', 'text']) assert.deepEqual(await marks(`Stated as ${key}`, press({ [key]: 'Save' }), hold('Save')), [[true, undefined, undefined]], key);
+  assert.deepEqual(await marks('Before', hold('Save'), press({ selector: '#save' })), [[true, undefined, undefined]], 'control: the last scenario\'s press is no reading of this one');
+  for (const move of [open, ['sf_go', { to: 'back' }]]) assert.deepEqual(await marks(`Moved by ${move[0]}`, open, press({ selector: '#save' }), move, hold('Save')), [[true, undefined, undefined]], 'nor one of the page before');
+  assert.deepEqual(await marks('Missed', press({ selector: '#out' }), hold('Save')), [copied], 'an error gives the name too');
+});
+
 test('a style equal to an earlier reading of the same aim is marked weak, a keyword too; a differing style or another string is not', { timeout: 30_000 }, async (t) => {
   const { call } = await serve(t);
   const styles = ['background-color', 'position'];
