@@ -141,7 +141,7 @@ A limit does not give a wrong PASS or a wrong FAIL about the page, with these ex
 
 - **L30** This preview corrects L30: `sf_login_as` from one Login As user to a second user, or back to the admin. The tool first removes the cookies of the session's browser and logs in again as the admin, as `sf_start` does. Then it becomes the user. The tool does the same after a `sf_login_as` that failed. One test uses no org. On a test org, 27 changes of user gave the correct user, each in less than 4 s. `sf_whoami` can take 16 s after a Lightning page closes in the page, because Lightning no longer names the app. The tool waits 15 s for the name before it reads the navigation bar.
 
-- **L60** `sf_scenario`: a check that failed because it ran as the incorrect user, at the incorrect page size or at the incorrect display density. A pass as the correct user is a different check, thus it does not remove the FAIL. End the scenario, then start it again and do all its steps as the correct user, at the correct size and density. In a scenario with two densities, this is also necessary for a check that failed while the page loaded, at the start of the scenario or after a switch.
+- **L60** `sf_scenario`: a check that failed because it ran as the incorrect user, at the incorrect page size or at the incorrect display density. A pass as the correct user is a different check, thus it does not remove the FAIL. End the scenario, then start it again and do all its steps as the correct user, at the correct size and density. In a scenario with two densities, this is also necessary for a check that failed while the page loaded, at the start of the scenario or after a switch, if the same check does not pass at both densities after it.
 
 ### Saved routes
 

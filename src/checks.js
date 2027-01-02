@@ -175,8 +175,12 @@ const densities = (checks) => {
 const latest = (checks) => {
   const last = new Map();
   const drawn = densities(checks);
+  const same = (c, target, density) => JSON.stringify([c.tool, c.oracle, target, c.expected, c.user, c.viewport, density]);
+  // A fail at an unknown density is cleared once the same check passed at each one after it: it ran at one of them.
+  const passedAt = (c, i) => new Set(checks.slice(i + 1).filter((x) => x.pass && !x.weak && x.density && same(x, x.target) === same(c, c.target)).map((x) => x.density));
   for (const [i, c] of checks.entries()) {
-    const key = (target) => JSON.stringify([c.tool, c.oracle, target, c.expected, c.user, c.viewport, drawn[i]]);
+    if (passedAt(c, i).size > 1) continue;
+    const key = (target) => same(c, target, drawn[i]);
     if (c.pass && c.weak && last.has(key(c.target))) continue;
     if (c.pass && !c.weak) last.delete(key());
     last.set(key(c.target), c);

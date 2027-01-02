@@ -1729,7 +1729,8 @@ Two records are the same check when all of these are the same:
 - The display density, in `density`, when the check reads the page and the checks of that user in the scenario name two densities. Thus a pass at `Compact` does not
   remove a FAIL at `Comfy`, and the scenario gives a FAIL. When the page does not tell its density, or loads again at a different one during the check, an `sf_measure` or
   an `sf_on_top` check has `density: null`, and other checks have no `density`. Such a check has the density that the checks before and after it name, if both name the same one.
-  If they do not, or if an `sf_wait` for `Refresh Now` is between them, the check removes no FAIL, and no pass removes its FAIL. The tool reads the density for a maximum of 1 second.
+  If they do not, or if an `sf_wait` for `Refresh Now` is between them, the check removes no FAIL. Its own FAIL goes away only
+  when the same check passes at both densities after it. The tool reads the density for a maximum of 1 second.
   A check of only `density`, and an `sf_wait` with only `Refresh Now` and `gone: true`, do not use the density: a retry of them is the same check.
 
 Use one scenario for each density, so that the report gives a verdict for each.
