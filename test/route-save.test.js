@@ -1408,6 +1408,24 @@ test('a layout reading over which the page loaded again at another density names
 });
 
 // Started in an app, so the lookup of sf_whoami is the first one.
+test('a wait names the density of its page, none when the page loaded again at another, and fails at one though it passes at the other', { timeout: 60_000 }, async (t) => {
+  // The text leaves 300 ms after the first look, so the first wait fails and the next one passes. Each wait reads the density twice.
+  const gone = (timeoutMs) => ['sf_wait', { text: 'Done', gone: true, timeoutMs }];
+  await Promise.all([
+    ['Comfy', 'PASS', ['Comfy', 'Comfy']], ['', 'PASS', [undefined, undefined]], ['Comfy,Comfy,Compact', 'FAIL', ['Comfy', 'Compact']], ['Comfy,Compact', 'PASS', [undefined, 'Compact']], [',Compact', 'PASS', ['Compact', 'Compact']],
+  ].map(async ([said, verdict, densities]) => {
+    const { call } = await serve(t, { org: 'toasts', env: { STUB_DENSITY: said, STUB_LEAVES: '300' } });
+    const { body } = await run(call, 'Leaves', 'PASS', [gone(100), gone(5_000)]);
+    assert.deepEqual([body.checks.map((c) => c.pass), body.checks.map((c) => c.density), body.verdict], [[false, true], densities, verdict], `${said}: ${JSON.stringify(body)}`);
+  }));
+});
+
+test('a check that reads no page names no density', { timeout: 30_000 }, async (t) => {
+  const { call } = await serve(t, { env: { STUB_DENSITY: 'Comfy' } });
+  const { body } = await run(call, 'Two reads', 'PASS', [['sf_api', check], ['sf_assert_field', { recordId: '001STUB0000000A', field: 'Name', expected: 'x', via: 'api' }], ['sf_assert_field', { recordId: '001STUB0000000A', field: 'Name', expected: 'x' }]]);
+  assert.deepEqual(body.checks.map((c) => c.density), [undefined, undefined, 'Comfy'], JSON.stringify(body));
+});
+
 test('sf_whoami reads the density once the app lookup has waited for the page', { timeout: 30_000 }, async (t) => {
   const { call } = await serve(t, { app: 'SfUi_App', env: { STUB_DENSITY: ',Compact', STUB_APP_LOADS: '1' } });
   const { body } = await call('sf_whoami');

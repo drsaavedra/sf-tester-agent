@@ -16,8 +16,9 @@ const record = (list, entry) => { list.push({ ...entry, at: new Date().toISOStri
 // What can prove a PASS: a check that could have come out red. A weak one could not (its reason says why). A density, or the
 // dialog that saves one gone, says what was drawn, not that it is right. Neither is marked weak, so a retry clears its fail.
 const SAVES_DENSITY = 'Refresh Now';
-const proves = (tool, compared, isWeak) => !isWeak && !(LAYOUT.includes(tool) && compared?.path === 'density')
-  && !(tool === 'sf_wait' && compared?.gone && words(compared.text) === words(SAVES_DENSITY));
+const ofDensity = (tool, compared) => (LAYOUT.includes(tool) && compared?.path === 'density')
+  || (tool === 'sf_wait' && !!compared?.gone && words(compared.text) === words(SAVES_DENSITY));
+const proves = (tool, compared, isWeak) => !isWeak && !ofDensity(tool, compared);
 // What met a wait with any is the actual of its record.
 const weak = (result, checks) => result === 'PASS' && !checks.some((c) => proves(c.tool, c.tool !== 'sf_wait' ? c.target : Array.isArray(c.expected) ? c.actual : c.expected, c.weak));
 
@@ -148,15 +149,26 @@ function decide(checks, kind, result) {
   if (kind === 'negative') return result;
   return latest(checks).some((c) => c.pass === false) ? 'FAIL' : result;
 }
+// The density in the key of each record, for a user whose checks name two: one that read a page and names none can have run at either, so it
+// stands alone. With one named it says nothing. What is of the density itself, or read no page, has none: its retry is the same check.
+const densities = (checks) => {
+  const named = (user) => new Set(checks.filter((c) => c.user === user && c.density).map((c) => c.density)).size;
+  return checks.map((c, i) => {
+    const compared = c.tool === 'sf_wait' ? [c.expected].flat() : [c.target];
+    if (!(c.viewport || 'density' in c) || compared.every((x) => ofDensity(c.tool, x)) || named(c.user) < 2) return undefined;
+    return c.density || `?${i}`;
+  });
+};
 // The last record of each check, for the verdict and explain: a retry that passed replaces its fail, but not as another user, at another
-// page size, or marked weak. A pass with a target (a wait re-aimed with lwcNth) also replaces the same check with none.
+// page size or display density, or marked weak. A pass with a target (a wait re-aimed with lwcNth) also replaces the same check with none.
 const latest = (checks) => {
   const last = new Map();
-  const key = (c, target) => JSON.stringify([c.tool, c.oracle, target, c.expected, c.user, c.viewport]);
-  for (const c of checks) {
-    if (c.pass && c.weak && last.has(key(c, c.target))) continue;
-    if (c.pass && !c.weak) last.delete(key(c));
-    last.set(key(c, c.target), c);
+  const drawn = densities(checks);
+  for (const [i, c] of checks.entries()) {
+    const key = (target) => JSON.stringify([c.tool, c.oracle, target, c.expected, c.user, c.viewport, drawn[i]]);
+    if (c.pass && c.weak && last.has(key(c.target))) continue;
+    if (c.pass && !c.weak) last.delete(key());
+    last.set(key(c.target), c);
   }
   return [...last.values()];
 };
@@ -179,18 +191,21 @@ const recorded = (ledgers, idOf, tool, handler, ranAs) => async (args, extra = {
   const led = ledgers.get(id);
   const list = led?.checks;
   const readings = led?.readings; // a scenario start or a new page replaces it: a look still running then belongs to neither
-  const ran = ranAs?.(args); // the user is read now, the page size after the call
+  const ran = ranAs?.(args); // the user is read now, the page size and the density after the call
   let out, err;
   try { out = await handler(args, extra); } catch (e) { err = e; }
   const rec = led && !extra.signal?.aborted && led.checks === list && map(tool, args, out, err);
   if (rec) {
-    Object.assign(rec, ran?.());
+    const { density, ...who } = ran?.() ?? {};
+    Object.assign(rec, who);
     if (rec.weak) led.copies.add(args); // names the call to its captured step
     // A px number or a style string equal to an earlier reading of the same aim was copied from it. Only those are flagged:
     // any other value (a true, a null, a count, a share, a tag) is a shape a requirement states.
     const aim = LAYOUT.includes(tool) && JSON.stringify(pick(args, AIM));
     if (aim && args.expect && copiable(args.expect) && led.readings.some((r) => r.tool === tool && r.aim === aim && at(r.out, args.expect.path) === args.expect.value)) { Object.assign(rec, { weak: true, reason: 'expect copied from a reading in this run' }); led.copies.add(args); } // copies names the call to its captured step
-    record(led.checks, rec); led.used = Date.now();
+    const kept = record(led.checks, rec).at(-1); led.used = Date.now();
+    const drawn = await density; // kept before this read, so an end that comes now has the check
+    if (drawn) kept.density = drawn;
   } else if (led && led.readings === readings && LAYOUT.includes(tool) && !args.expect && out && !err && !extra.signal?.aborted) { // a look the client cancelled was never seen
     led.readings.push({ tool, aim: JSON.stringify(pick(args, AIM)), out });
     if (led.readings.length > READINGS_KEPT) led.readings.shift();
@@ -306,7 +321,7 @@ function map(tool, args, out, err) {
   }
   if (LAYOUT.includes(tool)) {
     const { path, value, tolerance, relations, to } = args.expect;
-    const drawn = pick(got, ['density']); // outside the key, so it changes no verdict
+    const drawn = pick(got, ['density']); // latest puts it in the key
     // The same relations in another order are one check; box is the first match's, or the one that failed.
     if (relations) return make('layout', [...new Set(relations)].sort(), pass ? { box: out.elements[0].rect, to: out.to.rect, ...(out.count > 1 && { count: out.count }) } : got.actual, { ...pick(args, AIM), to, tolerance: tolerance ?? RELATION_PX }, drawn);
     // The aim is in the key: a pass on one element must not replace a fail on another that shares the path.
