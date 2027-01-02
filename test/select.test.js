@@ -205,6 +205,8 @@ test('a file that only its tools call selects their routes without the smoke sli
   const list = (id, listView) => entry(id, 'list view', 'Open it', [{ tool: 'sf_open_list', args: { objectApiName: 'Account', listView } }]);
   const LISTS = { combinations: [list('home@list'), list('view@list', 'Mine')], candidates: [] };
   assert.deepEqual(run(['src/verify.js'], LISTS, LISTS).ids, ['home@list'], 'an object home reads the describe, a list view does not');
+  const reads = { combinations: [entry('who@rec', 'record page', 'Read it', [{ tool: 'sf_object_context', args: {} }]), entry('ready@rec', 'record page', 'Read it', [{ tool: 'sf_preflight', args: {} }])], candidates: [] };
+  assert.deepEqual(run(['src/verify.js'], reads, reads).ids, ['who@rec', 'ready@rec'], 'both ask it what a user can do');
   assert.deepEqual(run(['src/access.js'], CAT, CAT).ids, ['v@rec']);
   assert.deepEqual(run(['src/explain/field.js', 'src/explain/index.js', 'src/select.js'], CAT, CAT).ids, []);
   assert.deepEqual(run(['src/preflight.js'], CAT, CAT).ids, [], 'no route runs sf_preflight');

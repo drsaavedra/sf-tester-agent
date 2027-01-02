@@ -53,10 +53,10 @@ function reaching(before = {}, after = {}) {
   return { changed, reach };
 }
 
-// The steps whose handler calls each tool module: its tools, a tool with one argument (sf_press.to) or without one (sf_open_list!listView), with a leading dot the scopeOf argument (a drag's to and a layout
-// expect's have their own) that reaches it, or expect.to, a layout check with a second element.
-// ponytail: not a file that requires it, a call under every step (nav.isId, layer.read) or a bare recordId (lwc.onRecord): the full replay at the end of a round finds those.
+// The steps whose handler calls each tool module. Not a file that requires it, a call under every step (nav.isId, layer.read) or a
+// bare recordId (lwc.onRecord): the full replay at the end of a round finds those.
 const TOOLS = {
+  // sf_x: the tool. sf_x.arg: with that argument. sf_x!arg: without it. .arg: any step with that scope. expect.to: a layout check with a second element.
   'src/access.js': ['sf_verify_checks'],
   'src/action.js': ['sf_launch_action'],
   'src/api.js': ['sf_api'],
@@ -80,7 +80,7 @@ const TOOLS = {
   'src/preflight.js': ['sf_preflight'],
   'src/prototype.js': ['sf_prototype'],
   'src/semantics.js': ['sf_measure', 'sf_press.to', 'sf_prototype'],
-  'src/verify.js': ['sf_verify_checks', 'sf_create_record', 'sf_open_list!listView'], // an object's home reads its describe; every replay connects with it
+  'src/verify.js': ['sf_verify_checks', 'sf_create_record', 'sf_object_context', 'sf_preflight', 'sf_open_list!listView'], // an object's home reads its describe; every replay connects with it
   'src/watch.js': ['sf_watch'],
 };
 // Of those, the files that no other tool calls: the routes of their tools alone, without the smoke slice.
