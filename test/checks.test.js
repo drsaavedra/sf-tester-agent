@@ -526,14 +526,17 @@ test('a pass clears a fail at its own density only, once the checks of that user
   const itself = { target: { name: 'A', path: 'density' } };
   const made = {
     C: layout('Comfy'), K: layout('Compact'), n: layout(null), u: layout('Compact', { user: 'b' }), wC: wait('Comfy'), wK: wait('Compact'), w: wait(),
-    xC: wait('Comfy', gone), x: wait(undefined, gone), anyC: wait('Comfy', [gone]), any: wait(undefined, [gone]), orC: wait('Comfy', [gone, { text: 'Saved' }]), orK: wait('Compact', [gone, { text: 'Saved' }]),
+    xC: wait('Comfy', gone), x: wait(undefined, gone), anyC: wait('Comfy', [gone]), any: wait(undefined, [gone]), orC: wait('Comfy', [gone, { text: 'Saved' }]), or: wait(undefined, [gone, { text: 'Saved' }]), orK: wait('Compact', [gone, { text: 'Saved' }]),
     dC: layout('Comfy', itself), dK: layout('Compact', itself), dn: layout(null, itself), api: { tool: 'sf_api', oracle: 'api', target: { path: '/x' }, expected: 1, user: 'a' },
   };
   const verdict = (line) => checks.decide(line.split(' ').map((x) => ({ ...made[x.replace(/F$/, '')], pass: !x.endsWith('F') })), 'positive', 'PASS');
   for (const [line, expected] of [
     // One density named, or none: a retry clears its fail, as on a page that still loads.
     ['nF C', 'PASS'], ['CF n', 'PASS'], ['C nF n', 'PASS'], ['nF n', 'PASS'], ['wF w', 'PASS'], ['wF wK', 'PASS'], ['wCF w', 'PASS'],
-    // Two: what failed at one is cleared only there, and what names none is cleared by nothing and clears nothing.
+    // Two: what failed at one is cleared only there. What names none has the one named on both sides of it, if no dialog of a switch is between.
+    ['C nF C K', 'PASS'], ['C wF wC K', 'PASS'], ['C w wCF w C K', 'PASS'], ['C nF x C K', 'FAIL'], ['C x nF C K', 'FAIL'], ['C nF any C K', 'FAIL'], ['C nF xF C K', 'FAIL'], ['C nF u C K', 'PASS'],
+    ['C nF xC C K', 'FAIL'], ['C x wF x K x w x C', 'FAIL'], ['C orF C K orC', 'FAIL'], ['nF C K', 'FAIL'], ['C K nF n', 'FAIL'], ['C orF or C K', 'FAIL'], ['C w wF K w', 'FAIL'],
+    // Else it is cleared by nothing and clears nothing.
     ['wCF wK', 'FAIL'], ['wCF wK wC', 'PASS'], ['C wF K wK', 'FAIL'], ['CF n K', 'FAIL'], ['K nF C n', 'FAIL'], ['orCF orK', 'FAIL'],
     // The density itself and its dialog are checks of no density, and so is what reads no page.
     ['dCF dK', 'PASS'], ['dnF dC dK', 'PASS'], ['xCF K x', 'PASS'], ['anyCF K any', 'PASS'], ['C apiF K api', 'PASS'],
@@ -542,24 +545,23 @@ test('a pass clears a fail at its own density only, once the checks of that user
   ]) assert.equal(verdict(line), expected, line);
 });
 
-test('a check is on the ledger before its density is read, and one whose density is not known names none', { timeout: 30_000 }, async () => {
+test('a check is on the ledger before its density is read, and a fault of that read never hides its own', { timeout: 30_000 }, async () => {
   const ledgers = new Map();
   const led = checks.ledger(ledgers, 's1');
+  const look = (density, handler = async () => ({})) => checks.recorded(ledgers, () => 's1', 'sf_wait', handler, () => () => ({ user: 'a', density }))({ text: 'a' });
   let say;
-  const ranAs = () => () => ({ user: 'a', density: new Promise((done) => { say = done; }) });
-  const look = () => checks.recorded(ledgers, () => 's1', 'sf_wait', async () => ({}), ranAs)({ text: 'a' });
-  const first = look();
-  while (!say) await new Promise((done) => { setImmediate(done); });
+  const first = look(new Promise((done) => { say = done; }));
+  for (let i = 0; i < 20 && !led.checks.length; i += 1) await new Promise((done) => { setImmediate(done); });
   assert.deepEqual([led.checks.length, led.checks[0].user, 'density' in led.checks[0]], [1, 'a', false]);
-  say('Comfy');
-  await first;
+  setTimeout(say, 50, 'Comfy');
+  await led.reading; // what the end of a scenario waits for
   assert.equal(led.checks[0].density, 'Comfy');
-  say = null;
-  const second = look();
-  while (!say) await new Promise((done) => { setImmediate(done); });
-  say(null);
-  await second;
+  await first;
+  await look(Promise.resolve(null));
   assert.equal('density' in led.checks[1], false);
+  await assert.rejects(look(Promise.reject(new Error('density'))), /^Error: density$/);
+  await assert.rejects(look(Promise.reject(new Error('density')), async () => { throw Object.assign(new Error('not there'), { code: 'TIMEOUT' }); }), /not there/);
+  assert.deepEqual(led.checks.map((c) => c.pass), [true, true, true, false]);
 });
 
 test('a pass of the density alone proves nothing, and still clears its own fail; an API value at a path of that name is a proof', () => {

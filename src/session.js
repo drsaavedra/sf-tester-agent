@@ -385,6 +385,18 @@ async function density(page) {
   }).catch((e) => { if (!lost(e)) throw e; return null; });
   return DENSITY[view] ?? null;
 }
+// The density of the page that a call reads: call it before, and what it gives after. null when the page loaded again at another one between the
+// two, or is too busy to say. A page still loading first says null, and then the later read stands, as it does when the call opens its page or
+// ends in another window. The first read runs beside the call, so it holds nothing up.
+function densityFrom(s, read, opens = false) {
+  const page = windows.front(s);
+  const before = opens ? null : read(page);
+  before?.catch(() => {}); // told by the read after it
+  return async () => {
+    const [first, last] = await Promise.all([s.page === page ? before : null, read(s.page)]);
+    return last === 'busy' || (first && first !== last) ? null : last;
+  };
+}
 
 // Chrome exits, but the GoogleUpdater it woke (its own process group) holds Chrome's stdout and stderr, so close()
 // waits until the updater quits, minutes later, and keeps this process alive. Give it 5 s first.
@@ -398,4 +410,4 @@ async function end(s) {
   await Promise.race([closed, sleep(5_000)]);
 }
 
-module.exports = { LOGIN_PAGE, START_MS, startTimeout, byDeadline, left: wait.left, sfCore, browserChannel, fromAlias, aliasUsername, latestVersion, ORG_QUERY, VIEW_ALL_DATA_QUERY, readAs, isProduction, hear, start, whoAmI, assertIs, loginAsEnabled, loginAs, apps, pickApp, nameWins, fold, distinct, distance, controlsOf, lastClickOf, settledCount, currentApp, openApp, requireEnglish, pageErrors, resize, viewportOf, DENSITY, density, keepChrome, end, skewFrom, VIEWPORT };
+module.exports = { LOGIN_PAGE, START_MS, startTimeout, byDeadline, left: wait.left, sfCore, browserChannel, fromAlias, aliasUsername, latestVersion, ORG_QUERY, VIEW_ALL_DATA_QUERY, readAs, isProduction, hear, start, whoAmI, assertIs, loginAsEnabled, loginAs, apps, pickApp, nameWins, fold, distinct, distance, controlsOf, lastClickOf, settledCount, currentApp, openApp, requireEnglish, pageErrors, resize, viewportOf, DENSITY, density, densityFrom, keepChrome, end, skewFrom, VIEWPORT };

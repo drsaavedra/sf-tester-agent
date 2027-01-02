@@ -369,9 +369,8 @@ const SHOWN = {
 const shown = (name, args, out) => (name === 'sf_run_route' ? { ...out, last: shown(args.steps.at(-1).tool, args.steps.at(-1).args, out.last) } : SHOWN[name] ? SHOWN[name](redacted(out), args) : out);
 // A failed expect on a large value carries that value: cut the same way, in a route's failed step too.
 const shownEvidence = (name, ev) => (name === 'sf_run_route' && ev?.evidence ? { ...ev, evidence: shownEvidence(ev.tool, ev.evidence) } : name === 'sf_api' && ev ? lib.fit.evidence(redacted(ev)) : ev);
-const DENSITY_MS = 1_000; // a page too busy to say its density names none
-// The density of what ran between two reads of it: none when the page loaded again at another one.
-const atOne = (before, after) => (before && before !== after ? null : after);
+const DENSITY_MS = 1_000;
+const densityFrom = (s, opens) => lib.session.densityFrom(s, (page) => lib.wait.within(lib.session.density(page), DENSITY_MS, 'busy'), opens);
 // Who a check runs as, the size of the page it read, and a promise of the density it was drawn at. A wait that ran out on the first page and passed
 // in a popup is one check, so it has the first page's size, unless sf_viewport resized that popup: popup then keeps it apart at any size.
 const ranAs = (name) => (args) => {
@@ -379,13 +378,10 @@ const ranAs = (name) => (args) => {
   if (!s) return undefined;
   const user = name === 'sf_api' && args.as === 'admin' ? s.tokenUserId : s.loggedInAs ?? s.tokenUserId; // an admin read is the alias owner's
   const reads = name !== 'sf_api' && args.via !== 'api';
-  // A layout reading names its own density (atDensity). The first read runs beside the call, so it holds nothing up.
-  const { page } = s;
-  const drawn = () => lib.wait.within(lib.session.density(page).catch(() => null), DENSITY_MS, null);
-  const before = reads && !checks.LAYOUT.includes(name) && drawn();
+  const drawn = reads && !checks.LAYOUT.includes(name) && densityFrom(s, isEntry({ tool: name, args })); // a layout reading names its own (atDensity)
   return () => {
     const popup = name === 'sf_wait' && lib.window.ownSize.has(s.page);
-    return { ...(user && { user: lib.validity.id15(user) }), ...(reads && { viewport: { ...lib.session.viewportOf(s, { front: popup || name !== 'sf_wait' }), ...(popup && { popup }) } }), ...(before && { density: Promise.all([before, drawn()]).then(([a, b]) => atOne(a, b)) }) };
+    return { ...(user && { user: lib.validity.id15(user) }), ...(reads && { viewport: { ...lib.session.viewportOf(s, { front: popup || name !== 'sf_wait' }), ...(popup && { popup }) } }), ...(drawn && { density: drawn() }) };
   };
 };
 const [GONE, STAYS] = [lib.act.GONE_MS, lib.act.STAYS_MS].map((ms) => `${ms / 1_000} s`); // as the tool texts say them
@@ -916,6 +912,7 @@ tool('sf_scenario', 'Plan, start and end the scenarios that test the requirement
         if (!personas) personaUnread ??= `no answer in ${PERSONA_MS / 1000} s`;
       }
       const kind = led.kinds.get(mark.end);
+      await led.reading; // the density of a check that ran beside this call
       Object.assign(out, checks.finish(led, mark.end, mark.result, personas), personaUnread && { personaUnread });
       pageFailed = checks.decide(out.checks, kind, mark.result) === 'FAIL';
       const denied = out.access && !pageFailed; // the access lines alone made it a FAIL
@@ -1366,14 +1363,11 @@ const expectZ = z.object({
 // The one other element of a call, aimed with the keys of its own aim and place.
 const otherZ = (...more) => z.object(Object.fromEntries(['name', 'role', 'text', 'row', 'column', 'lwcApiName', 'flexiPageApiName', 'frame'].map((k) => [k, z.string().optional()]).concat([['nth', aim.nth.describe('')], ['lwcNth', lwcNth.describe('')], ['inModal', z.boolean().optional()], ...more]))).strict().optional();
 
-// A layout reading with the display density it ran at, on a mismatch too: the record of its check names it. Read before and
-// after: a reload between the two leaves it unknown, so null. A page still loading first says null, and then the later read stands.
+// A layout reading with the display density it ran at, on a mismatch too: the record of its check names it.
 const atDensity = async (measure, judge) => {
-  const { page } = state.s;
-  const before = await lib.session.density(page);
+  const drawn = densityFrom(state.s);
   const out = await measure();
-  const after = await lib.session.density(page);
-  const read = { ...out, density: atOne(before, after) };
+  const read = { ...out, density: await drawn() };
   try { return judge ? judge(read) : read; } catch (e) { if (e.evidence) e.evidence.density = read.density; throw e; }
 };
 tool('sf_on_top', 'Stacking and clipping check on a target: an element by role and name (default button; name "" for an unnamed icon button) or by exact text, narrowed by row and column, in a component (recordId + lwcApiName), the newest modal (inModal) or the page, or with no name the component or modal itself. Returns onTop, the topmost element at its centre and inset corners (through shadow roots, with tag, label and host components), modalOpen, and visible: the share of its box inside the viewport and not cut off by an overflow ancestor (clippedBy), 0 when CSS hides it. Reaches elements an open modal hides. visible and box are the page as it is; an element past the viewport edge is scrolled to the centre for the points only, as a user scrolls to it (scrolled gives the px it moved), and the page is scrolled back, except around an iframe from another domain (a Visualforce page), after sf_wait too: open the page again before you read visible there. density is as sf_measure gives it. With expect, throws MEASURE_MISMATCH unless the value at expect.path (dotted keys into this result, e.g. onTop, visible, box.y) is expect.value.',

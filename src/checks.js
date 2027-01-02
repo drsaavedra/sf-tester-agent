@@ -149,14 +149,25 @@ function decide(checks, kind, result) {
   if (kind === 'negative') return result;
   return latest(checks).some((c) => c.pass === false) ? 'FAIL' : result;
 }
-// The density in the key of each record, for a user whose checks name two: one that read a page and names none can have run at either, so it
+const SWITCH = 'switch';
+// The density in the key of each record, for a user whose checks name two. One that read a page and names none has the density that the nearest
+// checks before and after it both name. Else, or with a wait for the dialog that saves one between them, it can have run at either, so it
 // stands alone. With one named it says nothing. What is of the density itself, or read no page, has none: its retry is the same check.
 const densities = (checks) => {
   const named = (user) => new Set(checks.filter((c) => c.user === user && c.density).map((c) => c.density)).size;
+  const compared = (c) => (c.tool === 'sf_wait' ? [c.expected].flat() : [c.target]);
+  const switches = (c) => c.tool === 'sf_wait' && compared(c).some((x) => ofDensity(c.tool, x));
+  const beside = (i, step) => {
+    for (let j = i + step; checks[j]; j += step) {
+      if (checks[j].user === checks[i].user && (switches(checks[j]) || checks[j].density)) return switches(checks[j]) ? SWITCH : checks[j].density;
+    }
+    return undefined;
+  };
   return checks.map((c, i) => {
-    const compared = c.tool === 'sf_wait' ? [c.expected].flat() : [c.target];
-    if (!(c.viewport || 'density' in c) || compared.every((x) => ofDensity(c.tool, x)) || named(c.user) < 2) return undefined;
-    return c.density || `?${i}`;
+    if (!(c.viewport || 'density' in c) || compared(c).every((x) => ofDensity(c.tool, x)) || named(c.user) < 2) return undefined;
+    if (c.density) return c.density;
+    const before = beside(i, -1);
+    return before !== SWITCH && before === beside(i, 1) && !switches(c) ? before : `?${i}`;
   });
 };
 // The last record of each check, for the verdict and explain: a retry that passed replaces its fail, but not as another user, at another
@@ -204,8 +215,10 @@ const recorded = (ledgers, idOf, tool, handler, ranAs) => async (args, extra = {
     const aim = LAYOUT.includes(tool) && JSON.stringify(pick(args, AIM));
     if (aim && args.expect && copiable(args.expect) && led.readings.some((r) => r.tool === tool && r.aim === aim && at(r.out, args.expect.path) === args.expect.value)) { Object.assign(rec, { weak: true, reason: 'expect copied from a reading in this run' }); led.copies.add(args); } // copies names the call to its captured step
     const kept = record(led.checks, rec).at(-1); led.used = Date.now();
-    const drawn = await density; // kept before this read, so an end that comes now has the check
-    if (drawn) kept.density = drawn;
+    // Kept before this read, and the end of the scenario waits for it. A fault in it is told, but never in place of the check's own.
+    const reading = Promise.resolve(density).then((drawn) => { if (drawn) kept.density = drawn; }).catch((e) => { err ??= e; });
+    led.reading = Promise.all([led.reading, reading]);
+    await reading;
   } else if (led && led.readings === readings && LAYOUT.includes(tool) && !args.expect && out && !err && !extra.signal?.aborted) { // a look the client cancelled was never seen
     led.readings.push({ tool, aim: JSON.stringify(pick(args, AIM)), out });
     if (led.readings.length > READINGS_KEPT) led.readings.shift();
