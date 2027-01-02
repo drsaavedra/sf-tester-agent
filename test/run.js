@@ -9,7 +9,7 @@ const { execFileSync, spawnSync } = require('node:child_process');
 const { parseArgs } = require('node:util');
 const { run } = require('node:test');
 const { spec } = require('node:test/reporters');
-const { select, graph, units, esc } = require('./select-tests');
+const { select, graph, units } = require('./select-tests');
 
 const ROOT = fs.realpathSync(path.join(__dirname, '..'));
 const USAGE = `usage: node test/run.js [--since <git-ref>] [--list]        the test files the diff reaches (since main), and its routes
@@ -33,17 +33,17 @@ function runTests(files, { patterns, root = ROOT } = {}) {
 }
 
 // Where a test stands: its own name alone, or under its parent's. A subtest named alone is found in the file's text, and there
-// can be more than one.
+// can be more than one, also under a parent whose name the text does not say.
 function trailsOf(name, text) {
   const quoted = [`'${name.replace(/'/g, "\\'")}'`, JSON.stringify(name), `\`${name}\``];
   if (!quoted.some((q) => text.includes(q))) return [name.split(' > ')];
-  const tests = units(text).filter((u) => u.text.startsWith('test('));
-  const nameOf = (u) => /^test\((['"`])(.*?)(?<!\\)\1/.exec(u.text)?.[2].replace(/\\(['"`])/g, '$1');
-  const parents = tests.filter((u) => quoted.some((q) => u.text.includes(`.test(${q}`))).map(nameOf).filter(Boolean);
-  return tests.some((u) => nameOf(u) === name) || !parents.length ? [[name]] : parents.map((p) => [p, name]);
+  const cut = units(text);
+  const nameOf = (u) => /^test\((['"`])((?:(?!\$\{).)*?)(?<!\\)\1/.exec(u.text)?.[2].replace(/\\(['"`])/g, '$1');
+  const parents = cut.filter((u) => quoted.some((q) => u.text.includes(`.test(${q}`))).map(nameOf);
+  return cut.some((u) => nameOf(u) === name) || !parents.some(Boolean) ? [[name]] : parents.map((p) => [p ?? '<a name made in code>', name]);
 }
 // Node runs a subtest only when its parent's name matches too.
-const patternsFor = (trail) => trail.map((_, i) => new RegExp(`^${trail.slice(0, i + 1).map(esc).join(' ')}$`));
+const patternsFor = (trail) => trail.map((_, i) => new RegExp(`^${trail.slice(0, i + 1).map(RegExp.escape).join(' ')}$`));
 
 async function byName(name, file, { log = console.log, root = ROOT } = {}) {
   const trails = trailsOf(name, fs.readFileSync(path.resolve(root, file), 'utf8'));
@@ -76,7 +76,14 @@ function changedSince(ref) {
   return { files, base, texts };
 }
 
-const ORG_TEST = /\bskip\b[^}]*\} = require\('\.\/helpers'\)|SF_TESTER_ORG/;
+// A test file with tests that need an org: it takes skip from the helpers, or reads the variable itself.
+const ORG_TEST = /^const \{[^}]*\bskip\b[^}]*\} = require\('\.\/helpers'\)|^const \w+ = process\.env\.SF_TESTER_ORG;/m;
+// A test's text that takes a source file out of the repo, or calls a tool that the file is for.
+function named(f) {
+  const m = RegExp.escape(path.basename(f, '.js'));
+  const tools = (require('../src/select').TOOLS[f] ?? []).map((t) => /^sf_\w+/.exec(t)?.[0]).filter(Boolean);
+  return new RegExp([`require\\('\\.[^']*\\b${m}(?:\\.js)?'\\)`, `\\blib\\.${m}\\b`, `\\{[^}]*\\b${m}\\b[^}]*\\} = (?:lib|require\\('\\.\\.(?:/src)?'\\));`, ...tools.map((t) => `'${t}'`)].join('|'));
+}
 async function since(ref, { list, log = console.log }) {
   const { files, base, texts } = changedSince(ref);
   const g = graph();
@@ -86,9 +93,9 @@ async function since(ref, { list, log = console.log }) {
   log(`since ${ref} (merge base ${base.slice(0, 7)}), ${files.length} files changed: ${run.length} of ${every.length} test files${picked === 'ALL' ? ', as the change reaches every test' : ''}`);
   run.forEach((f) => log(`  ${f}`));
   // An org test skips while the record is made, so the record cannot say what it runs.
-  const loads = new Set(files.flatMap((f) => g.map?.ran(f, '') ?? (f.startsWith('src/') ? g.map?.ran('src/index.js', '') : undefined) ?? []));
-  const org = every.filter((t) => !run.includes(t) && loads.has(t) && ORG_TEST.test(g.text(t)));
-  if (org.length) log(`not chosen, though they load a changed file and have tests that need an org, which the record does not know: ${org.join(' ')}`);
+  const uses = files.filter((f) => f.endsWith('.js')).map(named);
+  const org = every.filter((t) => !run.includes(t) && ORG_TEST.test(g.text(t)) && uses.some((re) => re.test(g.text(t))));
+  if (org.length) log(`not chosen, though they name a changed file or its tools and have tests that need an org, which the record does not know: ${org.join(' ')}`);
   const flags = ['--catalogue', 'src/combinations.json', '--since', ref];
   log(`routes, for node src/cli.js replay --org <org> ${flags.join(' ')}:`);
   const plan = spawnSync(process.execPath, ['src/cli.js', 'replay', '--plan', ...flags], { cwd: ROOT, encoding: 'utf8' });
@@ -122,7 +129,7 @@ function reachOf(tests, records, root = ROOT) {
 const preload = (own = process.env.NODE_OPTIONS) => [own, `--require="${path.join(__dirname, 'record-reach.js').replace(/[\\"]/g, '\\$&')}"`].filter(Boolean).join(' ');
 
 async function record({ log = console.log } = {}) {
-  const { tests } = graph();
+  const { tests } = graph(ROOT, null); // not the old map: it can be broken, as by a merge, and this writes it again
   const options = preload();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-tester-reach-'));
   const records = [];
