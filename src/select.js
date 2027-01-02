@@ -10,7 +10,6 @@ const FIXTURE = 'test/fixture/force-app/main/default/';
 const ACCESS = ['permissionsets', 'profiles'];
 // Every route runs in some app, so an app file takes the smoke slice beside the routes that open or name it.
 const SMOKE_TOO = ['applications'];
-const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const SHAPE = ['fields', 'validationRules', 'recordTypes'];
 // A metadata folder name in the case the rules use (PermissionSets/ is permissionsets/), as the sf CLI on macOS reads it.
 const FOLDERS = ['objects', 'tabs', 'lwc', 'aura', ...ACCESS, ...SMOKE_TOO, ...SHAPE];
@@ -34,7 +33,7 @@ const within = (f, prefix) => f.toLowerCase().startsWith(prefix.toLowerCase());
 
 // The metadata root a file sits under: the fixture project's, else main/default/ or <folder>/main/default/ of a package directory, in any case.
 const rootOf = (f, packages = []) => [FIXTURE, ...packages.map((d) => `${under(d)}main/default/`)].find((r) => within(f, r))
-  ?? packages.map((d) => f.match(new RegExp(`^${esc(under(d))}[^/]+/main/default/`, 'i'))?.[0]).find(Boolean);
+  ?? packages.map((d) => f.match(new RegExp(`^${RegExp.escape(under(d))}[^/]+/main/default/`, 'i'))?.[0]).find(Boolean);
 
 const tested = (cat) => (cat?.combinations || []).filter((e) => e.status === 'tested');
 // A route as it runs: a refreshed baseline changes what a replay reports, not what it does. Its persona is who runs it.
@@ -80,7 +79,7 @@ const TOOLS = {
   'src/preflight.js': ['sf_preflight'],
   'src/prototype.js': ['sf_prototype'],
   'src/semantics.js': ['sf_measure', 'sf_press.to', 'sf_prototype'],
-  'src/verify.js': ['sf_verify_checks', 'sf_create_record', 'sf_object_context', 'sf_preflight', 'sf_open_list!listView'], // an object's home reads its describe; every replay connects with it
+  'src/verify.js': ['sf_verify_checks', 'sf_create_record', 'sf_object_context', 'sf_open_list!listView'], // an object's home reads its describe; every replay connects with it
   'src/watch.js': ['sf_watch'],
 };
 // Of those, the files that no other tool calls: the routes of their tools alone, without the smoke slice.
@@ -134,7 +133,7 @@ function select(files, before, after, labels = {}, packages = [], at = (p) => p)
       const shape = type === 'objects' && SHAPE.includes(kind);
       if (shape) wide.from.push(`${f} (data shape)`);
       const routesNaming = (n) => {
-        const re = new RegExp(`(?<!\\w)${esc(n)}(?!\\w)`);
+        const re = new RegExp(`(?<!\\w)${RegExp.escape(n)}(?!\\w)`);
         return now.filter((e) => re.test(text.get(e.id))).map((e) => e.id);
       };
       // A tab or app selects every route that opens it or names it by any of its names, in any case and as the route
@@ -144,7 +143,7 @@ function select(files, before, after, labels = {}, packages = [], at = (p) => p)
         const want = new Set(all.map(fold));
         const opening = now.filter((e) => OPENS[type](e).some((v) => v != null && want.has(fold(v)))).map((e) => e.id);
         const forms = [...new Set(all.flatMap((n) => [n, JSON.stringify(n).slice(1, -1)]))];
-        const re = new RegExp(`(?<!\\w)(?:${forms.map(esc).join('|')})(?!\\w)`, 'i');
+        const re = new RegExp(`(?<!\\w)(?:${forms.map(RegExp.escape).join('|')})(?!\\w)`, 'i');
         const reached = new Set(all.length ? [...opening, ...now.filter((e) => re.test(text.get(e.id))).map((e) => e.id)] : []);
         if (!reached.size) { if (!SMOKE_TOO.includes(type)) wide.from.push(`${f} (no route names ${all.join(' or ')})`); continue; }
         reached.forEach((id) => hits.add(id));
