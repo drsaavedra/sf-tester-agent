@@ -13,9 +13,14 @@ const NEEDS_EXPECT = ['sf_api', ...LAYOUT];
 const at = (obj, path) => path.split('.').reduce((o, k) => o?.[k], obj);
 
 const record = (list, entry) => { list.push({ ...entry, at: new Date().toISOString() }); return list; };
-// A PASS with no check behind it has no control that could have come out red.
-// A check marked weak (an expect copied from a reading, a wait an untyped error toast met, a gone wait cut short, a wait that only a possibly unsaved box met) is no check either.
-const weak = (result, checks) => result === 'PASS' && !checks.some((c) => !c.weak);
+// What can prove a PASS: a check that could have come out red. A weak one could not (its reason says why). A density, or the
+// dialog that saves one gone, says what was drawn, not that it is right. Neither is marked weak, so a retry clears its fail.
+const SAVES_DENSITY = 'Refresh Now';
+const ofDensity = (tool, compared) => (LAYOUT.includes(tool) && compared?.path === 'density')
+  || (tool === 'sf_wait' && !!compared?.gone && words(compared.text) === words(SAVES_DENSITY));
+const proves = (tool, compared, isWeak) => !isWeak && !ofDensity(tool, compared);
+// What met a wait with any is the actual of its record.
+const weak = (result, checks) => result === 'PASS' && !checks.some((c) => proves(c.tool, c.tool !== 'sf_wait' ? c.target : Array.isArray(c.expected) ? c.actual : c.expected, c.weak));
 
 // A ledger per session id holds its checks, open scenario and improvements, kept apart from the browser entry so a restart
 // cannot lose them. checks holds only the open scenario's records; begin and finish swap in a new array, which is what names an instance.
@@ -144,15 +149,41 @@ function decide(checks, kind, result) {
   if (kind === 'negative') return result;
   return latest(checks).some((c) => c.pass === false) ? 'FAIL' : result;
 }
+const SWITCH = 'switch';
+// The density in the key of each record, for a user whose checks name two. One that read a page and names none has the density that the nearest
+// checks before and after it both name. Else, or with a wait for the dialog that saves one between them, it can have run at either, so it
+// stands alone. With one named it says nothing. What is of the density itself, or read no page, has none: its retry is the same check.
+const densities = (checks) => {
+  const named = (user) => new Set(checks.filter((c) => c.user === user && c.density).map((c) => c.density)).size;
+  const compared = (c) => (c.tool === 'sf_wait' ? [c.expected].flat() : [c.target]);
+  const switches = (c) => c.tool === 'sf_wait' && compared(c).some((x) => ofDensity(c.tool, x));
+  const beside = (i, step) => {
+    for (let j = i + step; checks[j]; j += step) {
+      if (checks[j].user === checks[i].user && (switches(checks[j]) || checks[j].density)) return switches(checks[j]) ? SWITCH : checks[j].density;
+    }
+    return undefined;
+  };
+  return checks.map((c, i) => {
+    if (!(c.viewport || 'density' in c) || compared(c).every((x) => ofDensity(c.tool, x)) || named(c.user) < 2) return undefined;
+    if (c.density) return c.density;
+    const before = beside(i, -1);
+    return before !== SWITCH && before === beside(i, 1) && !switches(c) ? before : `?${i}`;
+  });
+};
 // The last record of each check, for the verdict and explain: a retry that passed replaces its fail, but not as another user, at another
-// page size, or marked weak. A pass with a target (a wait re-aimed with lwcNth) also replaces the same check with none.
+// page size or display density, or marked weak. A pass with a target (a wait re-aimed with lwcNth) also replaces the same check with none.
 const latest = (checks) => {
   const last = new Map();
-  const key = (c, target) => JSON.stringify([c.tool, c.oracle, target, c.expected, c.user, c.viewport]);
-  for (const c of checks) {
-    if (c.pass && c.weak && last.has(key(c, c.target))) continue;
-    if (c.pass && !c.weak) last.delete(key(c));
-    last.set(key(c, c.target), c);
+  const drawn = densities(checks);
+  const same = (c, target, density) => JSON.stringify([c.tool, c.oracle, target, c.expected, c.user, c.viewport, density]);
+  // A fail at an unknown density is cleared once the same check passed at each one after it: it ran at one of them.
+  const passedAt = (c, i) => new Set(checks.slice(i + 1).filter((x) => x.pass && !x.weak && x.density && same(x, x.target) === same(c, c.target)).map((x) => x.density));
+  for (const [i, c] of checks.entries()) {
+    if (passedAt(c, i).size > 1) continue;
+    const key = (target) => same(c, target, drawn[i]);
+    if (c.pass && c.weak && last.has(key(c.target))) continue;
+    if (c.pass && !c.weak) last.delete(key());
+    last.set(key(c.target), c);
   }
   return [...last.values()];
 };
@@ -175,18 +206,23 @@ const recorded = (ledgers, idOf, tool, handler, ranAs) => async (args, extra = {
   const led = ledgers.get(id);
   const list = led?.checks;
   const readings = led?.readings; // a scenario start or a new page replaces it: a look still running then belongs to neither
-  const ran = ranAs?.(args); // the user is read now, the page size after the call
+  const ran = ranAs?.(args); // the user is read now, the page size and the density after the call
   let out, err;
   try { out = await handler(args, extra); } catch (e) { err = e; }
   const rec = led && !extra.signal?.aborted && led.checks === list && map(tool, args, out, err);
   if (rec) {
-    Object.assign(rec, ran?.());
+    const { density, ...who } = ran?.() ?? {};
+    Object.assign(rec, who);
     if (rec.weak) led.copies.add(args); // names the call to its captured step
     // A px number or a style string equal to an earlier reading of the same aim was copied from it. Only those are flagged:
     // any other value (a true, a null, a count, a share, a tag) is a shape a requirement states.
     const aim = LAYOUT.includes(tool) && JSON.stringify(pick(args, AIM));
     if (aim && args.expect && copiable(args.expect) && led.readings.some((r) => r.tool === tool && r.aim === aim && at(r.out, args.expect.path) === args.expect.value)) { Object.assign(rec, { weak: true, reason: 'expect copied from a reading in this run' }); led.copies.add(args); } // copies names the call to its captured step
-    record(led.checks, rec); led.used = Date.now();
+    const kept = record(led.checks, rec).at(-1); led.used = Date.now();
+    // Kept before this read, and the end of the scenario waits for it. A fault in it is told, but never in place of the check's own.
+    const reading = Promise.resolve(density).then((drawn) => { if (drawn) kept.density = drawn; }).catch((e) => { err ??= e; });
+    led.reading = Promise.all([led.reading, reading]);
+    await reading;
   } else if (led && led.readings === readings && LAYOUT.includes(tool) && !args.expect && out && !err && !extra.signal?.aborted) { // a look the client cancelled was never seen
     led.readings.push({ tool, aim: JSON.stringify(pick(args, AIM)), out });
     if (led.readings.length > READINGS_KEPT) led.readings.shift();
@@ -302,10 +338,11 @@ function map(tool, args, out, err) {
   }
   if (LAYOUT.includes(tool)) {
     const { path, value, tolerance, relations, to } = args.expect;
+    const drawn = pick(got, ['density']); // latest puts it in the key
     // The same relations in another order are one check; box is the first match's, or the one that failed.
-    if (relations) return make('layout', [...new Set(relations)].sort(), pass ? { box: out.elements[0].rect, to: out.to.rect, ...(out.count > 1 && { count: out.count }) } : got.actual, { ...pick(args, AIM), to, tolerance: tolerance ?? RELATION_PX });
+    if (relations) return make('layout', [...new Set(relations)].sort(), pass ? { box: out.elements[0].rect, to: out.to.rect, ...(out.count > 1 && { count: out.count }) } : got.actual, { ...pick(args, AIM), to, tolerance: tolerance ?? RELATION_PX }, drawn);
     // The aim is in the key: a pass on one element must not replace a fail on another that shares the path.
-    return make('layout', value, pass ? at(out, path) ?? null : got.actual ?? null, { ...pick(args, AIM), path, ...(tolerance && { tolerance }) });
+    return make('layout', value, pass ? at(out, path) ?? null : got.actual ?? null, { ...pick(args, AIM), path, ...(tolerance && { tolerance }) }, drawn);
   }
   if (tool === 'sf_wait') {
     const cond = waited(args);
@@ -329,4 +366,4 @@ function map(tool, args, out, err) {
   }
 }
 
-module.exports = { noteAccess, accessOf, samePersona, keyed, words, decide, isPx, LAYOUT, NEEDS_EXPECT, LIST_UNCHECKED, at, AIM, RELATIONS, checkExpect, expectRelations, expectReading, record, weak, ledger, noteError, noteApex, free, sweep, begin, finish, latest, drain, recorded, waited, map, FAIL };
+module.exports = { noteAccess, accessOf, samePersona, keyed, words, decide, isPx, LAYOUT, NEEDS_EXPECT, LIST_UNCHECKED, at, AIM, RELATIONS, checkExpect, expectRelations, expectReading, record, SAVES_DENSITY, proves, weak, ledger, noteError, noteApex, free, sweep, begin, finish, latest, drain, recorded, waited, map, FAIL };

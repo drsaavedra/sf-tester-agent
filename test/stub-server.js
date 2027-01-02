@@ -184,6 +184,7 @@ const APPS = [{ label: 'SF UI App', developerName: 'SfUi_App', id: '06m1', conso
 // Alias noapp: the app lookup fails, as a UI API error would.
 lib.session.apps = async (s) => { if (s.noApp) throw new Error('UI API down'); return APPS; };
 lib.session.currentApp = async (s) => {
+  if (process.env.STUB_APP_LOADS) densities.splice(0, densities.length - 1); // the wait for the app outlasts the load, so the last density stands
   if (s.noApp) throw new Error('UI API down');
   if (s.alias === 'hungapp') return new Promise((ok) => { setTimeout(ok, 15_000, { label: 'Late', developerName: 'Late', id: '06mL' }).unref(); }); // an app read that answers after any test deadline
   if (s.alias === 'otherapp') return { id: undefined, reason: 'the page names the app 06mX' }; // one that is on no list of the user's
@@ -252,6 +253,9 @@ lib.discover.formModel = async () => ({ fields: [] }); // the New form: the layo
 lib.nav.openRecord = async (s, recordId) => { if (recordId === '001SLOW00000000') await sleep(1000); if (lib.nav.isId(recordId)) { const to = `https://x/lightning/r/Stub__c/${recordId}/view`; s.page.url = () => to; return { recordId, objectApiName: 'Stub__c', url: to }; } }; // nav.openRecord's own shape
 lib.discover.renderedPage = async () => undefined;
 lib.session.resize = async (s, { width, height = 956 }) => (s.size = { width, height });
+// STUB_DENSITY: what each read gives, in order, with commas between them, and the last one from then on; an empty one is null, hang never answers, and late answers Comfy after 700 ms.
+const densities = (process.env.STUB_DENSITY ?? '').split(',');
+lib.session.density = async () => { const said = densities.length > 1 ? densities.shift() : densities[0]; return said === 'hang' ? new Promise(() => {}) : said === 'late' ? sleep(700).then(() => 'Comfy') : said || null; };
 lib.session.viewportOf = (s) => s.size ?? { width: 1470, height: 956 }; // sf_viewport reflows nothing
 // sf_measure and sf_on_top read a fixed layout: a 200 px tall box, half in view.
 const STUB_STYLES = { 'background-color': 'rgb(6, 106, 254)', position: 'sticky' };

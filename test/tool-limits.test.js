@@ -203,6 +203,20 @@ test('the agent ends a scenario before sf_start or sf_login_as', () => {
   assert.match(agent, /`end` the scenario before `sf_start` or `sf_login_as`, since both clear its steps/);
 });
 
+// Density is the user's own saved setting, so it is switched and put back inside the scenario. Held by a check, a saved route fails at another.
+test('the agent tests a display density only when asked, one scenario each, and puts the user\'s own back', () => {
+  const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
+  assert.match(agent, /Only when the requirement, the brief or its prototype names a display density \(Comfy or Compact\), plan one scenario for each, named in the row\./);
+  assert.match(agent, /`sf_whoami` gives the user's own as `density`; read again on null\. To test the other, unless it stays null or the brief says another run uses that user \(report it not tested\): /);
+  assert.match(agent.match(/^--- .*? --- /)[0], / Say when another run uses the same user\. /); // the one place that tells a caller
+  // In this order: a click before the page is ready opens no menu, and a density read at once is the old one.
+  assert.match(agent, /: open the page, wait for it, `sf_click` `View profile` \(no menu: `end` it FAIL, `start` it again\), the density, `Refresh Now`, then `sf_wait` for that `gone: true`\./);
+  // No plain look first: it would make the layout check on the same element weak, as copied.
+  assert.match(agent, /In each, before any look, `sf_measure` an element with `expect: \{ path: "density", value: "Compact" \}`, again on null\. Still null: `end` FAIL, reason `not tested: \.\.\.`\./);
+  // Eleven calls: the page, its wait and a menu that did not open, those three again, the density, Refresh Now, its wait, a reading, end.
+  assert.match(agent, /Put the user's own back the same way before `end`, also on a FAIL or early stop, with 11 calls left; no menu then: open the page, wait, click once more, never `end`\. Not back: report the user and their own density\./);
+});
+
 // Every literal no('X') reason end gives is named in sf_scenario's description; a no(code) from an error is not scanned.
 test('sf_scenario names every route reason end can give', { timeout: 30_000 }, async () => {
   const { tools: listed } = await client.listTools();
@@ -240,7 +254,7 @@ test('the route tools\' descriptions carry the validity and persona rules', { ti
   const { tools: listed } = await client.listTools();
   const said = (name) => listed.find((t) => t.name === name).description;
   assert.match(said('sf_combinations'), /validity/);
-  assert.match(said('sf_save_route'), /With promote it joins the tested routes that replays and CI run, except that a persona route, a route with replaces, and any route while SF_TESTER_PROMOTE is set to something other than auto stay candidates for a person to promote/);
+  assert.match(said('sf_save_route'), /With promote it joins the tested routes that replays and CI run, except that a persona route, a route with replaces, one that switches the display density, and any route while SF_TESTER_PROMOTE is set to something other than auto stay candidates for a person to promote/);
   assert.match(listed.find((t) => t.name === 'sf_save_route').inputSchema.properties.promote.description, /never for a persona route/);
   assert.match(said('sf_run_route'), /unread/);
   assert.match(said('sf_run_route'), /An sf_verify_checks step leaves out org/);
@@ -257,7 +271,7 @@ test('the route tools\' descriptions carry the validity and persona rules', { ti
   assert.match(said('sf_run_route'), /Every step is checked before any runs\..*An sf_verify_checks step leaves out org and since, takes an absolute checksFile or project/s);
   assert.match(said('sf_combinations'), /An sf_verify_checks step's checksFile or project, stored relative to the catalogue's folder, comes absolute/);
   assert.match(said('sf_scenario'), /weak: true on a PASS means that no check proves it/);
-  assert.match(said('sf_scenario'), /literals lists one that could not be swapped, and unread says that a Name could not be read\. Either keeps the route a candidate, as do a persona, a remap and an SF_TESTER_PROMOTE that is not auto\. So does a doubt that note names: an edit saved to a record that no sf_create_record of the route made, or an sf_wait met by an error toast, or given several conditions and met by no success toast, or an sf_wait with stays that passed only after a TEXT_LEFT, or an sf_save that was blocked, in conflict or unchanged/);
+  assert.match(said('sf_scenario'), /literals lists one that could not be swapped, and unread says that a Name could not be read\. Either keeps the route a candidate, as do a persona, a remap and an SF_TESTER_PROMOTE that is not auto\. So does a doubt that note names: an edit saved to a record that no sf_create_record of the route made, or a switch of the display density, or an sf_wait met by an error toast, or given several conditions and met by no success toast, or an sf_wait with stays that passed only after a TEXT_LEFT, or an sf_save that was blocked, in conflict or unchanged/);
   assert.match(said('sf_verify_checks'), /or no cases for a flow in the project that verify hands off \(screen, scheduled, platform event, update or delete only, or with a scheduled or asynchronous path or a Wait\)/);
   assert.match(said('sf_save_route'), /An sf_verify_checks step leaves out org/);
   assert.match(said('sf_run_route'), /fails the route on any verdict but green/);

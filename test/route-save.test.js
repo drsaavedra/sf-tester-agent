@@ -1379,6 +1379,78 @@ test('sf_measure and sf_on_top with expect throw MEASURE_MISMATCH outside the to
   assert.equal((await call('sf_measure', { selector: 'x' })).isError, false); // no expect: a reading, as before
 });
 
+test('a layout reading, its mismatch, its check and sf_whoami name the display density, and null when the page does not say', { timeout: 30_000 }, async (t) => {
+  for (const [env, density] of [[{ STUB_DENSITY: 'Compact' }, 'Compact'], [{}, null]]) {
+    const { call } = await serve(t, { env });
+    const tall = (value) => ({ selector: 'x', expect: { path: 'elements.0.rect.height', value } });
+    const near = (name) => ({ name, expect: { relations: ['sameRow'], to: { name: 'Add' } } });
+    await call('sf_scenario', { plan: [{ title: 'Drawn', kind: 'positive' }], start: 'Drawn' });
+    for (const [name, args] of [['sf_whoami', {}], ['sf_measure', { selector: 'x' }], ['sf_on_top', {}], ['sf_measure', tall(200)], ['sf_measure', near('High')], ['sf_on_top', { expect: { path: 'onTop', value: true } }]]) {
+      const { isError, body } = await call(name, args);
+      assert.deepEqual([isError, body.density], [false, density], `${name} ${JSON.stringify(args)}: ${JSON.stringify(body)}`);
+    }
+    for (const [name, args] of [['sf_measure', tall(1)], ['sf_measure', near('Low')], ['sf_on_top', { expect: { path: 'visible', value: 1 } }]]) {
+      const { body } = await call(name, args);
+      assert.deepEqual([body.code, body.evidence.density], ['MEASURE_MISMATCH', density], `${name} ${JSON.stringify(args)}: ${JSON.stringify(body)}`);
+    }
+    const { checks } = (await call('sf_scenario', { end: 'Drawn', result: 'FAIL' })).body;
+    assert.deepEqual(checks.map((c) => [c.pass, c.density]), [true, true, true, false, false, false].map((pass) => [pass, density]), JSON.stringify(checks));
+  }
+});
+
+test('a layout reading over which the page loaded again at another density names none; one on a page that loads first names it', { timeout: 30_000 }, async (t) => {
+  for (const [name, args] of [['sf_measure', { selector: 'x' }], ['sf_measure', { name: 'High', expect: { relations: ['sameRow'], to: { name: 'Add' } } }], ['sf_on_top', {}]]) {
+    const { call } = await serve(t, { env: { STUB_DENSITY: 'Comfy,Compact,Comfy,,,Compact' } });
+    const read = [];
+    for (let i = 0; i < 4; i += 1) read.push((await call(name, args)).body.density);
+    assert.deepEqual(read, [null, null, 'Compact', 'Compact'], `${name} ${JSON.stringify(args)}`);
+  }
+});
+
+test('a wait names the density of its page, none when the page loaded again at another, and fails at one though it passes at the other', { timeout: 60_000 }, async (t) => {
+  // The text leaves 300 ms after the first look, so the first wait fails and the next one passes. Each wait reads the density twice.
+  const gone = (timeoutMs) => ['sf_wait', { text: 'Done', gone: true, timeoutMs }];
+  await Promise.all([
+    ['Comfy', 'PASS', ['Comfy', 'Comfy']], ['', 'PASS', [undefined, undefined]], ['Comfy,Comfy,Compact', 'FAIL', ['Comfy', 'Compact']], ['Comfy,Compact', 'PASS', [undefined, 'Compact']], [',Compact', 'PASS', ['Compact', 'Compact']],
+    ['hang,Comfy', 'PASS', [undefined, 'Comfy']],
+  ].map(async ([said, verdict, densities]) => {
+    const { call } = await serve(t, { org: 'toasts', env: { STUB_DENSITY: said, STUB_LEAVES: '300' } });
+    const { body } = await run(call, 'Leaves', 'PASS', [gone(100), gone(5_000)]);
+    assert.deepEqual([body.checks.map((c) => c.pass), body.checks.map((c) => c.density), body.verdict], [[false, true], densities, verdict], `${said}: ${JSON.stringify(body)}`);
+  }));
+});
+
+test('a field check reads the density of the page it opened only, and a layout reading of a busy page names none', { timeout: 30_000 }, async (t) => {
+  const field = ['sf_assert_field', { recordId: '001STUB0000000A', field: 'Name', expected: 'x' }];
+  const { call } = await serve(t, { env: { STUB_DENSITY: 'Comfy,Compact' } });
+  assert.deepEqual((await run(call, 'Two fields', 'PASS', [field, field])).body.checks.map((c) => c.density), ['Comfy', 'Compact']);
+  const busy = await serve(t, { env: { STUB_DENSITY: 'hang,Comfy' } });
+  assert.equal((await busy.call('sf_measure', { selector: 'h2' })).body.density, null);
+});
+
+test('the end of a scenario waits for the density of a check that ran beside it', { timeout: 30_000 }, async (t) => {
+  const { call } = await serve(t, { org: 'toasts', env: { STUB_DENSITY: 'Comfy,late' } });
+  await call('sf_scenario', { plan: [{ title: 'Beside', kind: 'positive' }], start: 'Beside' });
+  const wait = call('sf_wait', { text: 'Done' });
+  await new Promise((done) => { setTimeout(done, 200); }); // the wait has passed, and its second read still runs
+  const { body } = await call('sf_scenario', { end: 'Beside', result: 'PASS' });
+  await wait;
+  assert.deepEqual(body.checks.map((c) => c.density), ['Comfy'], JSON.stringify(body));
+});
+
+test('a check that reads no page names no density', { timeout: 30_000 }, async (t) => {
+  const { call } = await serve(t, { env: { STUB_DENSITY: 'Comfy' } });
+  const { body } = await run(call, 'Two reads', 'PASS', [['sf_api', check], ['sf_assert_field', { recordId: '001STUB0000000A', field: 'Name', expected: 'x', via: 'api' }], ['sf_assert_field', { recordId: '001STUB0000000A', field: 'Name', expected: 'x' }]]);
+  assert.deepEqual(body.checks.map((c) => c.density), [undefined, undefined, 'Comfy'], JSON.stringify(body));
+});
+
+// Started in an app, so the lookup of sf_whoami is the first one.
+test('sf_whoami reads the density once the app lookup has waited for the page', { timeout: 30_000 }, async (t) => {
+  const { call } = await serve(t, { app: 'SfUi_App', env: { STUB_DENSITY: ',Compact', STUB_APP_LOADS: '1' } });
+  const { body } = await call('sf_whoami');
+  assert.deepEqual([body.app?.developerName, body.density], ['SfUi_App', 'Compact'], JSON.stringify(body));
+});
+
 test('a scenario that ends PASS with a failed sf_measure is FAIL; one expect holds the route to NO_CHECK without it', { timeout: 30_000 }, async (t) => {
   const { call, saved } = await serve(t);
   const hold = { selector: 'x', expect: { path: 'elements.0.rect.height', value: 200 } };
@@ -2282,6 +2354,106 @@ test('end save: under auto, a stays wait that passed only after its text left ke
     assert.deepEqual([end.route.saved, end.route.promoted, end.route.note], [true, !step, note], JSON.stringify(end.route));
     assert.deepEqual(lists(file)[step ? 1 : 0], [[idOf('Waits'), step ? 'candidate' : 'tested']]);
   }
+});
+
+test('a check of the density is kept in the route, and a replay at another density, or on a page that does not say, fails on it', { timeout: 30_000 }, async (t) => {
+  const held = { selector: 'x', expect: { path: 'density', value: 'Compact' } };
+  const tall = { selector: 'x', expect: { path: 'elements.0.rect.height', value: 200 } };
+  const { call, saved } = await serve(t, { env: { STUB_DENSITY: 'Compact' } });
+  const end = await run(call, 'Drawn at Compact', 'PASS', [open, ['sf_measure', held], ['sf_measure', tall]]);
+  assert.deepEqual(end.body.checks.map((c) => [c.pass, c.weak]), [[true, undefined], [true, undefined]], JSON.stringify(end.body)); // the density check is no look that the next one copies
+  const [{ route: steps }] = saved();
+  assert.deepEqual(steps.filter((s) => s.tool === 'sf_measure').map((s) => s.args), [held, tall]);
+  assert.equal((await call('sf_run_route', { steps })).isError, false);
+  for (const [env, actual] of [[{ STUB_DENSITY: 'Comfy' }, 'Comfy'], [{}, null]]) {
+    const { isError, body } = await (await serve(t, { env })).call('sf_run_route', { steps });
+    assert.deepEqual([isError, body.code, body.evidence.failedAt, body.evidence.code], [true, 'ROUTE_STEP_FAILED', 2, 'MEASURE_MISMATCH'], `${actual}: ${JSON.stringify(body)}`);
+    assert.match(body.message, new RegExp(`density is ${JSON.stringify(actual)}, not "Compact"`));
+  }
+});
+
+test('a check of the density alone proves no PASS and saves no route, and its fail counts', { timeout: 30_000 }, async (t) => {
+  const { call, saved } = await serve(t, { env: { STUB_DENSITY: ',,Compact' } }); // the first call reads it twice
+  const held = ['sf_measure', { selector: 'x', expect: { path: 'density', value: 'Compact' } }];
+  const ends = async (title, calls) => { const { body } = await run(call, title, 'PASS', calls); return [body.verdict, body.weak, body.route?.reason]; };
+  assert.deepEqual(await ends('Not read', [open, held, ['sf_api', check]]), ['FAIL', undefined, undefined]);
+  assert.deepEqual(await ends('Alone', [open, held]), ['PASS', true, 'NO_CHECK']);
+  assert.deepEqual(await ends('Checked too early', [['sf_api', check], open, held]), ['PASS', undefined, 'NO_CHECK']);
+  assert.deepEqual(saved(), []);
+});
+
+test('a whole switch of the density, its dialog gone and the density read, proves no PASS and saves no route; a layout check beside it does', { timeout: 30_000 }, async (t) => {
+  const held = ['sf_measure', { selector: 'x', expect: { path: 'density', value: 'Compact' } }];
+  const tall = ['sf_measure', { selector: 'x', expect: { path: 'elements.0.rect.height', value: 200 } }];
+  const clicks = ['View profile', 'Compact', 'Refresh Now'].map((text) => ['sf_click', { text }]);
+  const gone = { text: 'Refresh Now', gone: true };
+  // A session each, side by side: the text leaves once a session, and a wait for one already gone takes 3 s.
+  await Promise.all([gone, { any: [gone] }].flatMap((wait) => [
+    ['Only switches', [], [], [true, 'NO_CHECK']],
+    ['Checked too early', [['sf_api', check]], [], [undefined, 'NO_CHECK']], // strong, so only the steps of the route refuse it
+    ['Checks the layout', [], [tall], [undefined, undefined]],
+  ].map(async ([title, before, after, expected]) => {
+    const { call } = await serve(t, { org: 'toasts', env: { STUB_DENSITY: 'Compact', STUB_TEXT: 'Refresh Now', STUB_LEAVES: '300' } });
+    const { body } = await run(call, title, 'PASS', [...before, open, ...clicks, ['sf_wait', wait], held, ...after]);
+    assert.deepEqual(body.checks.slice(before.length).map((c) => [c.tool, c.pass, c.weak]), [['sf_wait', true, undefined], ['sf_measure', true, undefined], ...after.map(([tool]) => [tool, true, undefined])], title);
+    assert.deepEqual([body.verdict, body.weak, body.route.reason], ['PASS', ...expected], `${title}: ${JSON.stringify(body)}`);
+  })));
+});
+
+// The switch is saved on the user, and its put-back is a later step that a replay which fails never reaches.
+test('end save: a route that switches the display density stays a candidate and says why; a click on one of its words alone does not', { timeout: 30_000 }, async (t) => {
+  const { call } = await serve(t, { env: { SF_TESTER_PROMOTE: 'auto', STUB_DENSITY: 'Compact' } });
+  const click = (by, label) => ['sf_click', { [by]: label }];
+  const held = ['sf_measure', { selector: 'x', expect: { path: 'density', value: 'Compact' } }];
+  const tall = ['sf_measure', { selector: 'x', expect: { path: 'elements.0.rect.height', value: 200 } }]; // the proof, which a density is not
+  const refresh = click('text', 'Refresh Now');
+  const there = [click('name', 'View profile'), click('text', 'Compact'), refresh, held, tall];
+  for (const [title, calls, step] of [
+    ['Switches and puts back', [open, ...there, click('name', 'View profile'), click('text', 'Comfy'), refresh], 3], // the viewport step that a layout check adds counts
+    ['Clicks a Compact of the page, then switches', [open, click('name', 'Compact'), ...there], 4],
+    ['Switches by name', [open, click('name', 'Comfy'), click('name', 'Refresh Now'), ['sf_api', check]], 1],
+    ['Holds the user\'s own', [open, held, tall]],
+    ['Clicks a Compact of the page', [open, click('name', 'Compact'), held, tall]],
+    ['Refreshes only', [open, refresh, held, tall]],
+    ['Refreshes, then clicks a Compact', [open, refresh, click('name', 'Compact'), held, tall]],
+  ]) {
+    const out = (await run(call, title, 'PASS', calls)).body.route;
+    assert.deepEqual([out.saved, out.promoted], [true, step === undefined], `${title}: ${JSON.stringify(out)}`);
+    assert.equal(out.note, step && `kept a candidate, as a replay may fail or prove nothing: step ${step} sf_click switches the display density, a setting saved on the user: a replay that stops before the route puts it back leaves it switched, and the next replay cannot click the density that is already on`, title);
+  }
+});
+
+// The same route saved by hand: the tester's word that it is sound does not promote it either.
+test('sf_save_route with promote keeps a route that switches the display density a candidate, and says why', { timeout: 30_000 }, async (t) => {
+  const { call, file } = await serve(t, { env: { SF_TESTER_PROMOTE: 'auto' } });
+  const click = (text) => ({ tool: 'sf_click', args: { text } });
+  const save = async (id, steps, promote) => (await call('sf_save_route', { id, component: id, container: 'x', interaction: 'i', task: 't', requirement: 'r', promote, route: [opened, ...steps, { tool: 'sf_api', args: check }] })).body;
+  const out = await save('switch@x', [click('Compact'), click('Refresh Now')], true);
+  assert.deepEqual([out.promoted, out.note], [false, 'kept a candidate, as a replay may fail or prove nothing: step 1 sf_click switches the display density, a setting saved on the user: a replay that stops before the route puts it back leaves it switched, and the next replay cannot click the density that is already on'], JSON.stringify(out));
+  const plain = await save('plain@x', [click('Compact')], true);
+  assert.deepEqual([plain.promoted, plain.note], [true, undefined], JSON.stringify(plain));
+  const unasked = await save('unasked@x', [click('Compact'), click('Refresh Now')]);
+  assert.deepEqual([unasked.promoted, unasked.note], [false, undefined], JSON.stringify(unasked));
+  const bare = await save('bare@x', [{ tool: 'sf_click' }], true); // a click with no args is no switch
+  assert.equal(bare.promoted, true, JSON.stringify(bare));
+  assert.deepEqual(lists(file), [[['plain@x', 'tested'], ['bare@x', 'tested']], [['switch@x', 'candidate'], ['unasked@x', 'candidate']]]);
+});
+
+test('sf_save_route reads the label of a density click as sf_click does', { timeout: 30_000 }, async (t) => {
+  const { call } = await serve(t, { env: { SF_TESTER_PROMOTE: 'auto' } });
+  let n = 0;
+  const promoted = async (...clicks) => (await call('sf_save_route', { id: `clicks${n += 1}@x`, component: 'clicks', container: 'x', interaction: 'i', task: 't', requirement: 'r', promote: true, route: [opened, ...clicks.map(({ tool = 'sf_click', ...args }) => ({ tool, args })), { tool: 'sf_api', args: check }] })).body.promoted;
+  const refresh = { text: 'Refresh Now' };
+  for (const [args, expected] of [
+    [{ name: 'Display density', text: 'Compact' }, false],
+    [{ name: 'Compact', text: 'Save' }, true], // text is the one it aims at
+    [{ name: 'Compact', text: '' }, false],
+    [{ text: '{{density}}' }, false],
+    [{ name: 'Density {{density}}' }, false],
+  ]) assert.equal(await promoted(args, refresh), expected, JSON.stringify(args));
+  assert.equal(await promoted({ text: '{{density}}' }), true, 'nothing saves it');
+  assert.equal(await promoted({ tool: 'sf_wait', text: '{{note}}' }, refresh), true, 'no click');
+  assert.equal(await promoted(refresh, { text: '{{density}}' }), true, 'saved before it');
 });
 
 // Why a success toast that met one of several conditions is no doubt: the step is saved with that toast's type.

@@ -79,11 +79,14 @@ yet.
 
 `end` leaves out a blocked `sf_save` when a later save of the same form is correct. An `sf_set_fields` or an `sf_fill` must come
 between the two saves, and no other step than these and a read. `end` keeps a route a candidate when a replay of it can fail or
-can prove nothing. There are five reasons:
+can prove nothing. There are six reasons:
 
 - The route saves an edit to a record that no `sf_create_record` step of the route made. The edits are an `sf_save`, and
   the `edit`, `massEdit`, `changeOwner` and `move` actions of `sf_list`. On a replay, the record can
   already hold the new value. Then the save fails (`SAVE_UNCHANGED`, `VALUE_ALREADY_SET` or `OWNER_ALREADY_SET`) or proves nothing.
+- The route switches the display density (an `sf_click` on `Comfy`, on `Compact` or on a label with a `{{placeholder}}`, then one on `Refresh Now`). The org saves the density on the
+  user. Thus a replay that stops before the route puts it back leaves the user at the other density. The next replay then clicks a disabled option.
+  `sf_save_route` with `promote` also keeps such a route a candidate.
 - An error toast met a condition of an `sf_wait`, or the `sf_wait` had two or more conditions in `any` and no success toast met
   one of them. The run does not show which result is correct. A success toast is not a reason: the saved step keeps the type
   of the toast, so a replay that shows an error toast in its place fails.
@@ -1613,6 +1616,15 @@ Some codes have cases that their message in the table does not show:
 - `FIELD_NOT_SHOWN` from `sf_assert_field` with `shows`: the one field on the page with the label is a different field, for example `Contact.Rating` in a panel of
   a related record. `shows` gives its object and its name, also in the check in `sf_scenario`. Open the tab that holds the correct field first. A field without a name on the page is read.
 - `visible` of `sf_measure` and `sf_on_top` is 0 for an element that CSS hides with `visibility` or `content-visibility`. `inView` of `sf_measure` does not count it.
+- `density` in the result of `sf_measure` and `sf_on_top` is the display density of the page: `Comfy` or `Compact`. Each user has a display density, thus two
+  users can see two layouts of the same page. `MEASURE_MISMATCH` gives it in the evidence. `sf_whoami` gives it for the first page of the session.
+  - `density` is `null` when the page does not tell it: a page that is not Lightning, a page that did not load fully, or a page that closed.
+    It is also `null` when Salesforce gives a density that the tool does not know, or when the page loads again at a different density during the reading.
+    `null` does not mean `Comfy`.
+  - No tool sets the density. A user changes it in the user menu (`View profile`), and `Refresh Now` saves it and loads the page again. Immediately after
+    that click, `density` can be the old value. Do an `sf_wait` for `Refresh Now` with `gone: true` first.
+  - To make a saved route check its density, do an `sf_measure` with `expect: { "path": "density", "value": "Compact" }` on an element of the page. A replay at a
+    different density then fails, and `null` also fails. Do the layout check also: the density alone does not show the layout.
 - `sf_measure` with a `selector` takes no `name`, `role`, `text`, `row` or `column`: the answer is `BAD_ARGS`. It reads each match, thus it also refuses `nth` without `relations`. Match 2 is `elements.1` in `expect.path`.
   A saved route with such a step also stops with `BAD_ARGS`, before its first step. Earlier versions ignored these keys, thus remove them from the step.
   An empty `selector`, or a call that names no element, component, modal or iframe, is also `BAD_ARGS`, before the first step of a route.
@@ -1691,7 +1703,8 @@ Some codes have cases that their message in the table does not show:
 - `NO_CHECK`: no check ran in the scenario, none ran after its page opened, or each one is weak. A check is weak when its `expect` copies
   a reading of the same run. An `sf_wait` with `any` is weak when only an error toast met it and the condition names no `type`. The
   types are `success`, `error`, `warning` and `info`. An `sf_wait` with `gone` is weak when it has `cutShort: true`: `timeoutMs` ended before the 3 s.
-  An `sf_wait` with `maybeUnsaved: true` is weak too.
+  An `sf_wait` with `maybeUnsaved: true` is weak too. A check of only `density` does not count: it can fail a scenario, but it does not prove the layout. An `sf_wait` with `gone: true` on `Refresh Now`
+  does not count either: it only shows that the density was saved.
 - `NO_ENTRY`: the route does not open its own page, so it cannot replay alone. With a `message`, `sf_go` with `to: "back"` went to a page, or closed a window, that no step of the scenario opened.
 - Any code from the table, when saving threw it, such as `NO_CATALOGUE` or `DUPLICATE_ID`.
 
@@ -1713,6 +1726,14 @@ Two records are the same check when all of these are the same:
 - The user, in `user`. An `sf_api` read with `as: "admin"` has the owner of the org alias as its user.
 - The page size, in `viewport`, when the check reads the page. An `sf_wait` in a popup has the size of the first page. After `sf_viewport` resizes a popup
   that opened with its own size, a wait in it has the size of the popup and `popup: true`, thus it is a different check. An `sf_api` check and an `sf_assert_field` with `via: "api"` have no `viewport`.
+- The display density, in `density`, when the check reads the page and the checks of that user in the scenario name two densities. Thus a pass at `Compact` does not
+  remove a FAIL at `Comfy`, and the scenario gives a FAIL. When the page does not tell its density, or loads again at a different one during the check, an `sf_measure` or
+  an `sf_on_top` check has `density: null`, and other checks have no `density`. Such a check has the density that the checks before and after it name, if both name the same one.
+  If they do not, or if an `sf_wait` for `Refresh Now` is between them, the check removes no FAIL. Its own FAIL goes away only
+  when the same check passes at both densities after it. The tool reads the density for a maximum of 1 second.
+  A check of only `density`, and an `sf_wait` with only `Refresh Now` and `gone: true`, do not use the density: a retry of them is the same check.
+
+Use one scenario for each density, so that the report gives a verdict for each.
 
 The `kind` of a scenario does not change while the scenario is open. A `plan` that changes it gives `BAD_ARGS`, and the tool applies nothing of that call.
 An open scenario that no plan named is positive. End the scenario, plan it with the other `kind`, then start it again.

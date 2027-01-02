@@ -304,6 +304,54 @@ test('currentApp answers no app at once on a page without Aura', { timeout: 30_0
   assert.ok(Date.now() - t0 < 3_000, `took ${Date.now() - t0} ms`);
 });
 
+// Each page is its own list of answers, one for each read.
+test('the density of a call is the one of the page it read, and none when it changed or is not known, no org', async () => {
+  const at = async (pages, { opens, to } = {}) => {
+    const s = { page: pages[0] };
+    const after = session.densityFrom(s, async (page) => { const a = page.shift(); if (a instanceof Error) throw a; return a; }, opens);
+    if (to) s.page = pages[1];
+    return after();
+  };
+  for (const [what, got, expected] of [
+    ['no change', at([['Comfy', 'Comfy']]), 'Comfy'], ['loaded again at another', at([['Comfy', 'Compact']]), null], ['still loading first', at([[null, 'Compact']]), 'Compact'], ['gone at the end', at([['Comfy', null]]), null],
+    ['too busy first', at([['busy', 'Compact']]), null], ['too busy at the end', at([['Comfy', 'busy']]), null], ['too busy at both', at([['busy', 'busy']]), null], ['too busy after a load', at([[null, 'busy']]), null],
+    ['a call that opens its page', at([['Compact']], { opens: true }), 'Compact'], ['one that ends in another window', at([['Comfy'], ['Compact']], { to: true }), 'Compact'],
+  ]) assert.equal(await got, expected, what);
+  await assert.rejects(at([[new Error('a fault in the read'), 'Comfy']]), /a fault in the read/);
+  const early = session.densityFrom({ page: 'p' }, async () => { throw new Error('a fault in the read'); });
+  await new Promise((done) => { setImmediate(done); }); // the call still runs: nobody waits for the first read yet
+  await assert.rejects(early(), /a fault in the read/);
+  const s = { page: ['Comfy'], windows: [{ isClosed: () => true, url: () => 'popup' }], left: [] };
+  const first = { isClosed: () => false, url: () => 'first' };
+  s.windows.unshift(first);
+  const asked = [];
+  await session.densityFrom(s, async (page) => { asked.push(page === first); return 'Comfy'; })();
+  assert.deepEqual(asked, [true, true], 'the window in front once a popup closed');
+});
+
+// Lightning keeps the config under a minified key of $A, and answers an empty text when it has set no density.
+test('density is the one the page was drawn at, and null when the page does not say, no org', { timeout: 30_000 }, async (t) => {
+  const page = await localPage(t);
+  const read = async (config, global) => {
+    await page.evaluate(([c, g]) => { window.$A = { get: (k) => (k === '$Global.density' ? g : undefined), a: null, zz: { other: 1 }, ...(c !== undefined && { si: { oneConfig: { densitySetting: c } } }) }; }, [config, global]);
+    return session.density(page);
+  };
+  assert.equal(await session.density(page), null, 'a page with no Lightning');
+  assert.deepEqual([await read('VIEW_ONE', ''), await read('VIEW_TWO', '')], ['Comfy', 'Compact'], 'the config, while $Global is empty');
+  assert.deepEqual([await read(undefined, 'VIEW_ONE'), await read('', 'VIEW_TWO')], ['Comfy', 'Compact'], '$Global, with no config');
+  assert.equal(await read(undefined, ''), null, 'neither says');
+  assert.equal(await read('VIEW_NEW', ''), null, 'a view with no known name is no guess');
+  await page.evaluate(() => { window.$A = { get: () => { throw new Error('no context yet'); } }; });
+  assert.equal(await session.density(page), null, 'a page whose Aura is still starting');
+  // A fault of any other kind is not a page that does not say.
+  await page.evaluate(() => { window.$A = { get bad() { throw new Error('a fault in the read'); } }; });
+  await assert.rejects(session.density(page), /a fault in the read/);
+  const went = { evaluate: async () => { throw new Error('page.evaluate: Execution context was destroyed, most likely because of a navigation'); } };
+  assert.equal(await session.density(went), null, 'a page that went');
+  await page.close();
+  assert.equal(await session.density(page), null, 'a page that closed');
+});
+
 // A local server as the org: app A names itself at once and reaches its first page 800 ms later; app B's page
 // stays in another app. The UI API and the admin query answer from the same server.
 test('openApp returns once the app\'s first page has loaded, and an app that never opens is APP_NOT_OPENED', { timeout: 30_000 }, async (t) => {

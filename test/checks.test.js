@@ -504,6 +504,92 @@ test('a check has the user from before its call and the page size from after it'
   assert.deepEqual([led.checks[0].user, led.checks[0].viewport], ['before', { width: 2 }]);
 });
 
+test('the record of a layout check names the density it ran at, and a pass at one density leaves the fail at the other', () => {
+  const rect = { x: 0, y: 0, width: 9, height: 9, right: 9, bottom: 9 };
+  const out = (density) => ({ count: 1, elements: [{ rect }], to: { rect }, density });
+  for (const expect of [{ path: 'count', value: 1 }, { relations: ['alignedTop'], to: { name: 'B' } }]) {
+    const record = (density, code) => checks.map('sf_measure', { name: 'A', expect }, code ? undefined : out(density), code && Object.assign(new Error('x'), { code, evidence: { actual: 2, density } }));
+    const [failed, passed, unsaid] = [record('Comfy', 'MEASURE_MISMATCH'), record('Compact'), record(null)];
+    assert.deepEqual([failed.density, failed.pass, passed.density, passed.pass, unsaid.density], ['Comfy', false, 'Compact', true, null], JSON.stringify(expect));
+    const verdict = (...records) => checks.decide(records, 'positive', 'PASS');
+    assert.deepEqual([verdict(failed, passed), verdict(failed, passed, record('Comfy')), verdict(record('Compact', 'MEASURE_MISMATCH'), record('Comfy'), passed)], ['FAIL', 'PASS', 'PASS'], JSON.stringify(expect));
+  }
+});
+
+// C and K are a layout check at Comfy and at Compact, n one on a page that named no density, a wC, wK and w a wait at each, u a layout check
+// of another user at Compact, x the dialog of a switch gone, d the density itself; an F behind one is its fail, and a ? a check that could not tell.
+test('a pass clears a fail at its own density only, once the checks of that user name two', () => {
+  const page = { user: 'a', viewport: { width: 1 } };
+  const layout = (density, more) => ({ ...page, tool: 'sf_measure', oracle: 'layout', target: { name: 'A', path: 'count' }, expected: 1, density, ...more });
+  const wait = (density, expected = 'Saved') => ({ ...page, tool: 'sf_wait', oracle: 'rendered', expected, ...(density && { density }) });
+  const gone = { text: 'Refresh Now', gone: true };
+  const itself = { target: { name: 'A', path: 'density' } };
+  const made = {
+    C: layout('Comfy'), K: layout('Compact'), Kw: layout('Compact', { weak: true }), n: layout(null), u: layout('Compact', { user: 'b' }), wC: wait('Comfy'), wK: wait('Compact'), w: wait(),
+    xC: wait('Comfy', gone), x: wait(undefined, gone), anyC: wait('Comfy', [gone]), any: wait(undefined, [gone]), orC: wait('Comfy', [gone, { text: 'Saved' }]), or: wait(undefined, [gone, { text: 'Saved' }]), orK: wait('Compact', [gone, { text: 'Saved' }]),
+    dC: layout('Comfy', itself), dK: layout('Compact', itself), dn: layout(null, itself), api: { tool: 'sf_api', oracle: 'api', target: { path: '/x' }, expected: 1, user: 'a' },
+  };
+  const verdict = (line) => checks.decide(line.split(' ').map((x) => ({ ...made[x.replace(/[F?]$/, '')], pass: x.endsWith('?') ? undefined : !x.endsWith('F') })), 'positive', 'PASS');
+  for (const [line, expected] of [
+    // One density named, or none: a retry clears its fail, as on a page that still loads.
+    ['nF C', 'PASS'], ['CF n', 'PASS'], ['C nF n', 'PASS'], ['nF n', 'PASS'], ['wF w', 'PASS'], ['wF wK', 'PASS'], ['wCF w', 'PASS'],
+    // Two: what failed at one is cleared only there. What names none has the one named on both sides of it, if no dialog of a switch is between.
+    ['C nF C K', 'PASS'], ['C wF wC K', 'PASS'], ['C w wCF w C K', 'PASS'], ['C nF x C wK', 'FAIL'], ['C x nF C wK', 'FAIL'], ['C nF any C wK', 'FAIL'], ['C nF xF C wK', 'FAIL'], ['C nF u C wK', 'PASS'],
+    ['C nF xC C wK', 'FAIL'], ['C x wF x K x w x C', 'FAIL'], ['C orF C K orC', 'FAIL'], ['C K nF n', 'FAIL'], ['C orF or C K', 'FAIL'], ['C w wF K w', 'FAIL'],
+    // Else it clears nothing, and only a pass at each density after it clears it.
+    ['nF C K', 'PASS'], ['nF C x K', 'PASS'], ['C x nF K x C', 'PASS'], ['nF C CF K', 'FAIL'], ['nF C? K', 'FAIL'], ['nF C C', 'PASS'], ['nF C wK', 'FAIL'], ['nF C Kw', 'FAIL'], ['C nF x K', 'FAIL'], ['nF C u K', 'PASS'], ['nF C u wK', 'FAIL'],
+    ['wCF wK', 'FAIL'], ['wCF wK wC', 'PASS'], ['C wF K wK', 'FAIL'], ['CF n K', 'FAIL'], ['K nF C n', 'FAIL'], ['orCF orK', 'FAIL'],
+    // The density itself and its dialog are checks of no density, and so is what reads no page.
+    ['dCF dK', 'PASS'], ['dnF dC dK', 'PASS'], ['xCF K x', 'PASS'], ['anyCF K any', 'PASS'], ['C apiF K api', 'PASS'],
+    // The density is each user's own.
+    ['C nF u n', 'PASS'], ['uF K', 'FAIL'],
+  ]) assert.equal(verdict(line), expected, line);
+});
+
+test('a check is on the ledger before its density is read, and a fault of that read never hides its own', { timeout: 30_000 }, async () => {
+  const ledgers = new Map();
+  const led = checks.ledger(ledgers, 's1');
+  const look = (density, handler = async () => ({})) => checks.recorded(ledgers, () => 's1', 'sf_wait', handler, () => () => ({ user: 'a', density }))({ text: 'a' });
+  let say;
+  const first = look(new Promise((done) => { say = done; }));
+  for (let i = 0; i < 20 && !led.checks.length; i += 1) await new Promise((done) => { setImmediate(done); });
+  assert.deepEqual([led.checks.length, led.checks[0].user, 'density' in led.checks[0]], [1, 'a', false]);
+  setTimeout(say, 50, 'Comfy');
+  await led.reading; // what the end of a scenario waits for
+  assert.equal(led.checks[0].density, 'Comfy');
+  await first;
+  await look(Promise.resolve(null));
+  assert.equal('density' in led.checks[1], false);
+  await assert.rejects(look(Promise.reject(new Error('density'))), /^Error: density$/);
+  await assert.rejects(look(Promise.reject(new Error('density')), async () => { throw Object.assign(new Error('not there'), { code: 'TIMEOUT' }); }), /not there/);
+  assert.deepEqual(led.checks.map((c) => c.pass), [true, true, true, false]);
+});
+
+test('a pass of the density alone proves nothing, and still clears its own fail; an API value at a path of that name is a proof', () => {
+  for (const tool of checks.LAYOUT) {
+    const args = { name: 'A', expect: { path: 'density', value: 'Compact' } };
+    const passed = checks.map(tool, args, { density: 'Compact' });
+    const failed = checks.map(tool, args, undefined, Object.assign(new Error('x'), { code: 'MEASURE_MISMATCH', evidence: { actual: null, density: null } }));
+    assert.equal(checks.weak('PASS', [passed]), true, tool);
+    assert.deepEqual([checks.decide([failed], 'positive', 'PASS'), checks.decide([failed, passed], 'positive', 'PASS')], ['FAIL', 'PASS'], `${tool}: a density read as null first`);
+  }
+  const api = { path: '/x', expect: { path: 'density', equals: 1 } };
+  assert.deepEqual([checks.proves('sf_api', api.expect), checks.proves('sf_api', api.expect, true), checks.proves('sf_measure', api.expect)], [true, false, false]);
+});
+
+test('the dialog that saves a density, gone, proves no pass, also inside any, and its fail counts; shown, or another text gone, it is a proof', () => {
+  const wait = (args, out, code) => checks.map('sf_wait', args, out, code && Object.assign(new Error('x'), { code, evidence: {} }));
+  const gone = { text: 'Refresh Now', gone: true };
+  const weak = (...records) => checks.weak('PASS', records);
+  const passed = wait(gone, {});
+  assert.deepEqual([passed.weak, weak(passed), weak(wait({ text: 'refresh now', gone: true }, {}))], [undefined, true, true]);
+  const met = (index, ...any) => wait({ any }, { matched: { index, ...any[index] } });
+  assert.deepEqual([weak(met(0, gone, { text: 'Saved' })), weak(met(1, gone, { text: 'Saved' }))], [true, false]);
+  assert.deepEqual([weak(wait({ text: 'Refresh Now', exact: true }, {})), weak(wait({ text: 'Loading', gone: true }, {}))], [false, false]);
+  const failed = wait(gone, undefined, 'TIMEOUT');
+  assert.deepEqual([checks.decide([failed], 'positive', 'PASS'), checks.decide([failed, passed], 'positive', 'PASS')], ['FAIL', 'PASS']);
+});
+
 test('expectReading passes within the tolerance and throws MEASURE_MISMATCH outside it, for a number, a boolean and a missing path', () => {
   const out = { onTop: true, elements: [{ rect: { y: -94 } }] };
   assert.equal(checks.expectReading(out, { path: 'elements.0.rect.y', value: -90, tolerance: 4 }), out);

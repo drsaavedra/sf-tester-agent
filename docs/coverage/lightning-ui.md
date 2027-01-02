@@ -608,7 +608,7 @@ Generated from `test/fixture-components/manifest.md`. A box is ticked only when 
 
 | Component | Can be tested | Tool | In the fixture | Note |
 |---|---|---|---|---|
-| Display density: Comfy against Compact (label above or beside the field) | [x] | sf_click, sf_modal, sf_measure | new |  |
+| Display density: Comfy against Compact (label above or beside the field) | [x] | sf_click, sf_modal, sf_measure, sf_whoami | new |  |
 | [State and Country/Territory Picklists (the address becomes two picklists)](https://help.salesforce.com/s/articleView?id=xcloud.state_country_and_territory_picklist_fields.htm&type=5) | [x] | sf_create_record, sf_set_fields, sf_save, sf_assert_field, sf_edit_inline, sf_edit_record | new |  |
 | [Person Accounts (an Account with a compound Name and Contact fields)](https://help.salesforce.com/s/articleView?id=sales.account_person.htm&type=5) | [x] | sf_create_record, sf_save, sf_assert_field | new |  |
 | [Multiple currencies (currency picker on the record, converted amount in brackets)](https://help.salesforce.com/s/articleView?id=sales.admin_currency.htm&type=5) | [x] | sf_save, sf_assert_field | new |  |

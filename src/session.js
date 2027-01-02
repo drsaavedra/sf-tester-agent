@@ -5,7 +5,7 @@ const { SfUiError, fetchCoded } = require('./errors');
 const api = require('./api');
 const wait = require('./wait');
 const windows = require('./window');
-const { recordToasts, newContext } = require('./act');
+const { recordToasts, newContext, lost } = require('./act');
 const { setTimeout: sleep } = require('node:timers/promises');
 
 // The core throws at load on a Node it does not support (below 22.10: webidl.util.markAsUncloneable), so say which
@@ -373,6 +373,31 @@ async function resize(s, size) {
 // The size a saved route sets on its first page; a popup opens with its own again. front: the page in front, a popup too.
 const viewportOf = (s, { front = false } = {}) => (front ? s.page : windows.base(s)).viewportSize();
 
+// The display density a page was drawn at; null when it does not say (a page with no Lightning has no $A), or went or closed.
+// The config that Lightning starts a page with comes first: $Global.density is empty on most loads, and can go empty again.
+const DENSITY = { VIEW_ONE: 'Comfy', VIEW_TWO: 'Compact' };
+async function density(page) {
+  const view = await page.evaluate(() => {
+    if (!window.$A) return null;
+    const config = Object.values(window.$A).find((v) => v?.oneConfig?.densitySetting);
+    if (config) return config.oneConfig.densitySetting;
+    try { return window.$A.get?.('$Global.density'); } catch { return null; } // Aura's own read, which a page still starting can refuse
+  }).catch((e) => { if (!lost(e)) throw e; return null; });
+  return DENSITY[view] ?? null;
+}
+// The density of the page that a call reads: call it before, and what it gives after. null when the page loaded again at another one between the
+// two, or is too busy to say. A page still loading first says null, and then the later read stands, as it does when the call opens its page or
+// ends in another window. The first read runs beside the call, so it holds nothing up.
+function densityFrom(s, read, opens = false) {
+  const page = windows.front(s);
+  const before = opens ? null : read(page);
+  before?.catch(() => {}); // told by the read after it
+  return async () => {
+    const [first, last] = await Promise.all([s.page === page ? before : null, read(s.page)]);
+    return last === 'busy' || (first && first !== last) ? null : last;
+  };
+}
+
 // Chrome exits, but the GoogleUpdater it woke (its own process group) holds Chrome's stdout and stderr, so close()
 // waits until the updater quits, minutes later, and keeps this process alive. Give it 5 s first.
 async function end(s) {
@@ -385,4 +410,4 @@ async function end(s) {
   await Promise.race([closed, sleep(5_000)]);
 }
 
-module.exports = { LOGIN_PAGE, START_MS, startTimeout, byDeadline, left: wait.left, sfCore, browserChannel, fromAlias, aliasUsername, latestVersion, ORG_QUERY, VIEW_ALL_DATA_QUERY, readAs, isProduction, hear, start, whoAmI, assertIs, loginAsEnabled, loginAs, apps, pickApp, nameWins, fold, distinct, distance, controlsOf, lastClickOf, settledCount, currentApp, openApp, requireEnglish, pageErrors, resize, viewportOf, keepChrome, end, skewFrom, VIEWPORT };
+module.exports = { LOGIN_PAGE, START_MS, startTimeout, byDeadline, left: wait.left, sfCore, browserChannel, fromAlias, aliasUsername, latestVersion, ORG_QUERY, VIEW_ALL_DATA_QUERY, readAs, isProduction, hear, start, whoAmI, assertIs, loginAsEnabled, loginAs, apps, pickApp, nameWins, fold, distinct, distance, controlsOf, lastClickOf, settledCount, currentApp, openApp, requireEnglish, pageErrors, resize, viewportOf, DENSITY, density, densityFrom, keepChrome, end, skewFrom, VIEWPORT };

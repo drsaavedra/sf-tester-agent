@@ -369,16 +369,19 @@ const SHOWN = {
 const shown = (name, args, out) => (name === 'sf_run_route' ? { ...out, last: shown(args.steps.at(-1).tool, args.steps.at(-1).args, out.last) } : SHOWN[name] ? SHOWN[name](redacted(out), args) : out);
 // A failed expect on a large value carries that value: cut the same way, in a route's failed step too.
 const shownEvidence = (name, ev) => (name === 'sf_run_route' && ev?.evidence ? { ...ev, evidence: shownEvidence(ev.tool, ev.evidence) } : name === 'sf_api' && ev ? lib.fit.evidence(redacted(ev)) : ev);
-// Who a check runs as, and the size of the page it read. A wait that ran out on the first page and passed in a popup is one
-// check, so it has the first page's size, unless sf_viewport resized that popup: popup then keeps it apart at any size.
+const DENSITY_MS = 1_000;
+const densityFrom = (s, opens) => lib.session.densityFrom(s, (page) => lib.wait.within(lib.session.density(page), DENSITY_MS, 'busy'), opens);
+// Who a check runs as, the size of the page it read, and a promise of the density it was drawn at. A wait that ran out on the first page and passed
+// in a popup is one check, so it has the first page's size, unless sf_viewport resized that popup: popup then keeps it apart at any size.
 const ranAs = (name) => (args) => {
   const { s } = state;
   if (!s) return undefined;
   const user = name === 'sf_api' && args.as === 'admin' ? s.tokenUserId : s.loggedInAs ?? s.tokenUserId; // an admin read is the alias owner's
   const reads = name !== 'sf_api' && args.via !== 'api';
+  const drawn = reads && !checks.LAYOUT.includes(name) && densityFrom(s, isEntry({ tool: name, args })); // a layout reading names its own (atDensity)
   return () => {
     const popup = name === 'sf_wait' && lib.window.ownSize.has(s.page);
-    return { ...(user && { user: lib.validity.id15(user) }), ...(reads && { viewport: { ...lib.session.viewportOf(s, { front: popup || name !== 'sf_wait' }), ...(popup && { popup }) } }) };
+    return { ...(user && { user: lib.validity.id15(user) }), ...(reads && { viewport: { ...lib.session.viewportOf(s, { front: popup || name !== 'sf_wait' }), ...(popup && { popup }) } }), ...(drawn && { density: drawn() }) };
   };
 };
 const [GONE, STAYS] = [lib.act.GONE_MS, lib.act.STAYS_MS].map((ms) => `${ms / 1_000} s`); // as the tool texts say them
@@ -669,12 +672,24 @@ const withoutBlocked = (steps) => steps.reduceRight((out, x) => {
 // A duplicate alert that the next step saves past, as a user does: no refusal, and a replay takes it (assertSaved).
 const DUPLICATE = 'met a duplicate alert';
 const savedPast = (steps, i) => steps[i].refused === DUPLICATE && steps[i + 1]?.tool === 'sf_save';
+// The last click on a density before the first Refresh Now that saves one; -1 with none. An earlier one can be a page's own button,
+// and a later switch is the put-back. A {{placeholder}} in a label can hold a density, so it counts as one.
+const densitySwitch = (steps) => {
+  const label = (x) => (x.tool === 'sf_click' && (x.args?.text || x.args?.name)) || ''; // sf_click reads text first
+  const density = (x) => Object.values(lib.session.DENSITY).includes(label(x)) || label(x).includes('{{');
+  const saved = steps.findIndex((x, i) => label(x) === checks.SAVES_DENSITY && steps.slice(0, i).some(density));
+  return steps.slice(0, Math.max(saved, 0)).findLastIndex(density);
+};
+const SWITCHES = 'switches the display density, a setting saved on the user: a replay that stops before the route puts it back leaves it switched, and the next replay cannot click the density that is already on';
+const MAY_FAIL = 'kept a candidate, as a replay may fail or prove nothing: ';
 // Why a replay of a passing route may fail or prove nothing, one reason a step: the end save keeps such a route for a person.
 // ponytail: only sf_create_record makes a record here; one a button or a flow made reads as not made, which keeps a draft.
 function doubtsOf(steps) {
   const made = new Set();
   let form;
+  const switched = densitySwitch(steps);
   return steps.flatMap(({ tool, recordId, doubt, edited, refused, curedBlock, secret }, i) => {
+    if (i === switched) return [`step ${i} ${tool} ${SWITCHES}`];
     if (['sf_create_record', 'sf_edit_record', 'sf_edit_inline'].includes(tool)) form = tool;
     if (doubt) return [`step ${i} ${tool} ${doubt}`];
     if (secret) return [`step ${i} ${tool} typed a password, which is not kept: a replay needs a value for {{${secret}}}`];
@@ -693,7 +708,7 @@ async function saveRun(led, title, steps, weak, from) {
   const replay = (id, file) => `node ${sq(join(__dirname, 'cli.js'))} replay --catalogue ${sq(file)} --org ${sq(led.org)} --only '^${id}$'`;
   try {
     if (led.saveRoutes === false) return no('SAVE_ROUTES_OFF'); // sf_start's saveRoutes, off by default on production
-    const checked = (list) => list.some((x) => !x.weak && x.tool in checks.FAIL && (!checks.NEEDS_EXPECT.includes(x.tool) || x.args.expect) && !(x.tool === 'sf_list' && checks.LIST_UNCHECKED.includes(x.args.action)));
+    const checked = (list) => list.some((x) => x.tool in checks.FAIL && checks.proves(x.tool, x.tool === 'sf_wait' ? x.args.any?.[0] ?? x.args : x.args.expect, x.weak) && (!checks.NEEDS_EXPECT.includes(x.tool) || x.args.expect) && !(x.tool === 'sf_list' && checks.LIST_UNCHECKED.includes(x.args.action)));
     // A negative scenario's step that fails on purpose is never captured, so its route would pass what it should refuse.
     if (led.kinds.get(title) === 'negative') return no('NEGATIVE');
     if (!steps.length) return no('NO_STEPS');
@@ -807,7 +822,7 @@ async function saveRun(led, title, steps, weak, from) {
     if (promoted && want) (led.lifted ??= new Set()).add(want);
     const notes = [literals.length ? `kept a candidate that sf_promote_route refuses: ${lib.combinations.literalMessage(literals)}`
       : unread && 'kept a candidate: a record\'s Name could not be read, so a created Name may be left in a step; check the steps before sf_promote_route',
-    doubts.length && `kept a candidate, as a replay may fail or prove nothing: ${doubts.join('; ')}`].filter(Boolean);
+    doubts.length && `${MAY_FAIL}${doubts.join('; ')}`].filter(Boolean);
     return { saved: true, id: saved.id, file, replay: replay(saved.id, file), promoted, ...(warning && { warning }), ...(swapped.length && { placeholders: swapped }), ...(literals.length ? { literals } : unread && { unread }), ...(notes.length && { note: notes.join('. ') }) };
   } catch (e) {
     const code = e.code ?? 'UNEXPECTED';
@@ -836,7 +851,7 @@ const needsMore = ({ access, overruled, weak, route }, pageFailed) => (overruled
   access && 'a failed access check overruled the result: the FAIL stands, unless the check was at fault, then correct it, run it and run the scenario again'].filter(Boolean).join('; ')
   : weak ? 'no check proves the PASS: run the scenario again with a check of what the requirement says'
     : route?.saved === false && !UNSAVED_FOR_GOOD.includes(route.reason) ? `the route was not saved (${route.reason}): save it with sf_save_route after one replay, unless the brief says not to save` : undefined);
-tool('sf_scenario', 'Plan, start and end the scenarios that test the requirements: each gets a verdict by code, and a passing one is saved as a route. Send plan before the first step, then start each scenario and end it with result, on the session your checks run on. One call can end one scenario and start the next; the same title as start and end is a FAIL you did not try.\nend returns:\n- verdict, the result to report: on a positive scenario a check whose last record failed makes it FAIL, whatever result says (overruled: true); a negative keeps result, unless access. A retry replaces a record only as the same user and, on the page, at the same viewport, and a weak pass never replaces a fail. unplanned: true means no plan on this session named it, so it was judged as positive\n- checks, what sf_wait, sf_assert_field, sf_list (not its display or mass), and sf_api, sf_measure and sf_on_top with expect compared since start, each with its user and viewport, with the neverSeen, neverSeenSince, coverUnchecked, inBox or maybeUnsaved of an sf_wait. weak: true on a PASS means that no check proves it: each is missing, or is marked weak because its expect copied a px number or a style value from a reading in this run, or because an sf_wait was met only by an error toast and named no type, or only by a box whose value is possibly not saved, or because timeoutMs cut the look of a gone sf_wait short\n- access, the [verified] FAIL lines of sf_verify_checks on this scenario\'s requirement for a persona it ran as: they make a PASS a FAIL, a negative scenario\'s too, until the same check (id, kind, requirement, persona, expect) gives a [verified] PASS there. accessWarning, its FAIL lines that decide nothing: [predicted], another persona\'s, or of a check since corrected. personaUnread, why the org did not say who it ran as: every [verified] line then counted\n- explain, on a FAIL that access alone did not make, read after the verdict and never changing it: CAUSE is a likely cause, NOT SEARCHED a source that was not read, NO CAUSE that none was found in the rest. STALE or NOT STALE says if a reload showed the value the record holds\n- route, on a PASS: { saved: true, id, file, replay, promoted, placeholders } or { saved: false, reason }. replay is the command that runs it again: at once when promoted is true, and for a candidate only after sf_promote_route. Each record Id, and the Name of a record made in the run, is swapped for a {{name}} placeholder with its saved value, which a replay on another org must be given; literals lists one that could not be swapped, and unread says that a Name could not be read. Either keeps the route a candidate, as do a persona, a remap and an SF_TESTER_PROMOTE that is not auto. So does a doubt that note names: an edit saved to a record that no sf_create_record of the route made, or an sf_wait met by an error toast, or given several conditions and met by no success toast, or an sf_wait with stays that passed only after a TEXT_LEFT, or an sf_save that was blocked, in conflict or unchanged. A green sf_verify_checks with no since is kept where it ran; the session\'s last one outside a scenario, with no only, leads each route until the session closes or a start that is not a live restart\nReasons: NO_STEPS, no plan was sent before the steps; NEGATIVE, a negative scenario saves none; NO_ENTRY, no step opened the page, or another step came before the one that did (only sf_whoami, sf_object_context, sf_toasts, sf_page_errors, sf_page_snapshot, sf_api and sf_verify_checks may), or sf_go back went to a page that no step opened (message says so); NO_CHECK, only weak checks, or none, came after the page opened; SAVE_ROUTES_OFF, sf_start\'s saveRoutes is off; NO_CATALOGUE, DUPLICATE_ID, BAD_ARGS or another error\'s code, with its message.\nstart may return routeFirst, the tested routes of this requirement, each with its sf_run_route call and saved values: replay one, each placeholder filled and no step changed, before any tool that opens or acts on the page (ROUTE_FIRST until then).\nChanges nothing in the org.',
+tool('sf_scenario', 'Plan, start and end the scenarios that test the requirements: each gets a verdict by code, and a passing one is saved as a route. Send plan before the first step, then start each scenario and end it with result, on the session your checks run on. One call can end one scenario and start the next; the same title as start and end is a FAIL you did not try.\nend returns:\n- verdict, the result to report: on a positive scenario a check whose last record failed makes it FAIL, whatever result says (overruled: true); a negative keeps result, unless access. A retry replaces a record only as the same user and, on the page, at the same viewport and display density, and a weak pass never replaces a fail. unplanned: true means no plan on this session named it, so it was judged as positive\n- checks, what sf_wait, sf_assert_field, sf_list (not its display or mass), and sf_api, sf_measure and sf_on_top with expect compared since start, each with its user and viewport, with the neverSeen, neverSeenSince, coverUnchecked, inBox or maybeUnsaved of an sf_wait. density is the display density of the page it read, when the page says it. weak: true on a PASS means that no check proves it: each is missing, or reads only density, or is marked weak because its expect copied a px number or a style value from a reading in this run, or because an sf_wait was met only by an error toast and named no type, or only by a box whose value is possibly not saved, or because timeoutMs cut the look of a gone sf_wait short\n- access, the [verified] FAIL lines of sf_verify_checks on this scenario\'s requirement for a persona it ran as: they make a PASS a FAIL, a negative scenario\'s too, until the same check (id, kind, requirement, persona, expect) gives a [verified] PASS there. accessWarning, its FAIL lines that decide nothing: [predicted], another persona\'s, or of a check since corrected. personaUnread, why the org did not say who it ran as: every [verified] line then counted\n- explain, on a FAIL that access alone did not make, read after the verdict and never changing it: CAUSE is a likely cause, NOT SEARCHED a source that was not read, NO CAUSE that none was found in the rest. STALE or NOT STALE says if a reload showed the value the record holds\n- route, on a PASS: { saved: true, id, file, replay, promoted, placeholders } or { saved: false, reason }. replay is the command that runs it again: at once when promoted is true, and for a candidate only after sf_promote_route. Each record Id, and the Name of a record made in the run, is swapped for a {{name}} placeholder with its saved value, which a replay on another org must be given; literals lists one that could not be swapped, and unread says that a Name could not be read. Either keeps the route a candidate, as do a persona, a remap and an SF_TESTER_PROMOTE that is not auto. So does a doubt that note names: an edit saved to a record that no sf_create_record of the route made, or a switch of the display density, or an sf_wait met by an error toast, or given several conditions and met by no success toast, or an sf_wait with stays that passed only after a TEXT_LEFT, or an sf_save that was blocked, in conflict or unchanged. A green sf_verify_checks with no since is kept where it ran; the session\'s last one outside a scenario, with no only, leads each route until the session closes or a start that is not a live restart\nReasons: NO_STEPS, no plan was sent before the steps; NEGATIVE, a negative scenario saves none; NO_ENTRY, no step opened the page, or another step came before the one that did (only sf_whoami, sf_object_context, sf_toasts, sf_page_errors, sf_page_snapshot, sf_api and sf_verify_checks may), or sf_go back went to a page that no step opened (message says so); NO_CHECK, only weak checks or checks of density or its switch, or none, came after the page opened; SAVE_ROUTES_OFF, sf_start\'s saveRoutes is off; NO_CATALOGUE, DUPLICATE_ID, BAD_ARGS or another error\'s code, with its message.\nstart may return routeFirst, the tested routes of this requirement, each with its sf_run_route call and saved values: replay one, each placeholder filled and no step changed, before any tool that opens or acts on the page (ROUTE_FIRST until then).\nChanges nothing in the org.',
   {
     plan: z.array(z.object({
       title: z.string().min(1),
@@ -897,6 +912,7 @@ tool('sf_scenario', 'Plan, start and end the scenarios that test the requirement
         if (!personas) personaUnread ??= `no answer in ${PERSONA_MS / 1000} s`;
       }
       const kind = led.kinds.get(mark.end);
+      await led.reading; // the density of a check that ran beside this call
       Object.assign(out, checks.finish(led, mark.end, mark.result, personas), personaUnread && { personaUnread });
       pageFailed = checks.decide(out.checks, kind, mark.result) === 'FAIL';
       const denied = out.access && !pageFailed; // the access lines alone made it a FAIL
@@ -1093,12 +1109,14 @@ tool('sf_login_as', 'Become another user for this whole session, until sf_start 
     }
   });
 
-tool('sf_whoami', 'The user Id the page runs as, app (the Lightning app the page is in) and apps (the Lightning apps this user can open: label, developerName, console); app null and appReason when they cannot be read, and appReason beside app when it was read from the navigation bar because Lightning did not name it (after a Visualforce page).', {}, async () => {
+tool('sf_whoami', 'The user Id the page runs as, app (the Lightning app the page is in) and apps (the Lightning apps this user can open: label, developerName, console); app null and appReason when they cannot be read, and appReason beside app when it was read from the navigation bar because Lightning did not name it (after a Visualforce page). density is the display density of the session\'s first page, as sf_measure gives it.', {}, async () => {
   const s = need();
   const userId = await lib.session.whoAmI(s);
   const list = await lib.session.apps(s).catch((e) => e);
-  if (list instanceof Error) return { userId, app: null, apps: null, appReason: String(list.message).slice(0, 300) };
-  return { userId, ...(await appNow(s, list)), apps: list.map(({ id, ...a }) => a) };
+  const inApp = list instanceof Error ? { app: null, apps: null, appReason: String(list.message).slice(0, 300) } : { ...(await appNow(s, list)), apps: list.map(({ id, ...a }) => a) };
+  // Last: the app lookup waits for a page that still loads, which names no density yet. When the apps could not be read,
+  // nothing waited, so a page still loading gives null here: a later call, once the page has loaded, reads it.
+  return { userId, density: await lib.session.density(lib.window.base(s)), ...inApp };
 });
 
 tool('sf_open_record', 'Open a record page, a report (00O) or a dashboard (01Z) and wait until it has loaded. A report or dashboard sits in an iframe: it returns frame, to pass to the tools that take one, and the snapshot inside it. Returns highlights false when the page has no Highlights Panel (a template with none): the tools that use its actions cannot. Throws RECORD_UNAVAILABLE when the user cannot see it, UNSUPPORTED_LANGUAGE for a non-English user.',
@@ -1345,11 +1363,18 @@ const expectZ = z.object({
 // The one other element of a call, aimed with the keys of its own aim and place.
 const otherZ = (...more) => z.object(Object.fromEntries(['name', 'role', 'text', 'row', 'column', 'lwcApiName', 'flexiPageApiName', 'frame'].map((k) => [k, z.string().optional()]).concat([['nth', aim.nth.describe('')], ['lwcNth', lwcNth.describe('')], ['inModal', z.boolean().optional()], ...more]))).strict().optional();
 
-tool('sf_on_top', 'Stacking and clipping check on a target: an element by role and name (default button; name "" for an unnamed icon button) or by exact text, narrowed by row and column, in a component (recordId + lwcApiName), the newest modal (inModal) or the page, or with no name the component or modal itself. Returns onTop, the topmost element at its centre and inset corners (through shadow roots, with tag, label and host components), modalOpen, and visible: the share of its box inside the viewport and not cut off by an overflow ancestor (clippedBy), 0 when CSS hides it. Reaches elements an open modal hides. visible and box are the page as it is; an element past the viewport edge is scrolled to the centre for the points only, as a user scrolls to it (scrolled gives the px it moved), and the page is scrolled back, except around an iframe from another domain (a Visualforce page), after sf_wait too: open the page again before you read visible there. With expect, throws MEASURE_MISMATCH unless the value at expect.path (dotted keys into this result, e.g. onTop, visible, box.y) is expect.value.',
+// A layout reading with the display density it ran at, on a mismatch too: the record of its check names it.
+const atDensity = async (measure, judge) => {
+  const drawn = densityFrom(state.s);
+  const out = await measure();
+  const read = { ...out, density: await drawn() };
+  try { return judge ? judge(read) : read; } catch (e) { if (e.evidence) e.evidence.density = read.density; throw e; }
+};
+tool('sf_on_top', 'Stacking and clipping check on a target: an element by role and name (default button; name "" for an unnamed icon button) or by exact text, narrowed by row and column, in a component (recordId + lwcApiName), the newest modal (inModal) or the page, or with no name the component or modal itself. Returns onTop, the topmost element at its centre and inset corners (through shadow roots, with tag, label and host components), modalOpen, and visible: the share of its box inside the viewport and not cut off by an overflow ancestor (clippedBy), 0 when CSS hides it. Reaches elements an open modal hides. visible and box are the page as it is; an element past the viewport edge is scrolled to the centre for the points only, as a user scrolls to it (scrolled gives the px it moved), and the page is scrolled back, except around an iframe from another domain (a Visualforce page), after sf_wait too: open the page again before you read visible there. density is as sf_measure gives it. With expect, throws MEASURE_MISMATCH unless the value at expect.path (dotted keys into this result, e.g. onTop, visible, box.y) is expect.value.',
   { name: z.string().optional(), role: z.string().optional(), text: z.string().optional(), expect: expectZ, ...aim, ...where },
   async ({ name, role, text, expect, row, column, nth, ...at }) => {
-    const out = await lib.layer.onTop(await scopeOf(need(), at), { name, role, text, row, column, nth });
-    return expect ? checks.expectReading(out, expect) : out;
+    const scope = await scopeOf(need(), at);
+    return atDensity(() => lib.layer.onTop(scope, { name, role, text, row, column, nth }), expect && ((read) => checks.expectReading(read, expect)));
   });
 
 tool('sf_hover', 'Put the mouse over an element aimed as sf_click aims (role and name, or exact text, narrowed by row and column, in a component, the newest modal or the page) or by selector, so a tooltip opens or a hover style applies; focus: true also focuses it as the keyboard would (a focus ring, a tooltip that opens on focus) and throws NOT_FOCUSABLE when it cannot take focus. Read what changed with sf_wait (a tooltip text on the page) or sf_measure; a tooltip mounts outside the page main area that sf_page_snapshot reads. Holds until another tool moves the mouse or the focus; focus left by an earlier click stays, and SLDS styles a focused button as hovered. at.hovered says when.',
@@ -1383,7 +1408,7 @@ const measureExpectZ = z.object({
 }).optional().describe(expectZ.description);
 const limitMeasure = (args) => { checks.checkExpect(args); if (args.expect?.to) lib.drag.check({ to: args.expect.to }); };
 
-tool('sf_measure', 'Layout readings in CSS px of the viewport, for one element by role and name or exact text (aimed as sf_on_top aims), every match of a CSS selector (through shadow roots; the first 50), or, with neither, the component or modal itself. Each element gives rect (x, y, width, height, right, bottom); visible, the share of its box that is inside the viewport and not cut off by an overflow ancestor (clippedBy), 0 when CSS hides it (visibility, content-visibility); drawnOpacity, 0 to 1, its own opacity times that of every ancestor, not of what it holds (fading: true while a fade still runs); overflow, x and y, above 0 when content is cut off or scrolls; and the styles named. textBox adds textLines, where the drawn text sits, a box for each line, with clipped: true where an ancestor cuts it sideways (an ellipsis); text more than 1 em from the rest of its line counts as a line of its own. An input\'s value is not text here.\nviewport, count, rendered (matches with a box) and inView (matches that show) give a sweep its denominator.\nWith expect, throws MEASURE_MISMATCH unless the value at expect.path (dotted keys into this result, e.g. elements.0.rect.height) is expect.value, or expect.relations hold to another element, expect.to.',
+tool('sf_measure', 'Layout readings in CSS px of the viewport, for one element by role and name or exact text (aimed as sf_on_top aims), every match of a CSS selector (through shadow roots; the first 50), or, with neither, the component or modal itself. Each element gives rect (x, y, width, height, right, bottom); visible, the share of its box that is inside the viewport and not cut off by an overflow ancestor (clippedBy), 0 when CSS hides it (visibility, content-visibility); drawnOpacity, 0 to 1, its own opacity times that of every ancestor, not of what it holds (fading: true while a fade still runs); overflow, x and y, above 0 when content is cut off or scrolls; and the styles named. textBox adds textLines, where the drawn text sits, a box for each line, with clipped: true where an ancestor cuts it sideways (an ellipsis); text more than 1 em from the rest of its line counts as a line of its own. An input\'s value is not text here.\nviewport, count, rendered (matches with a box) and inView (matches that show) give a sweep its denominator. density is the display density the page was drawn at, Comfy or Compact, or null when the page does not say.\nWith expect, throws MEASURE_MISMATCH unless the value at expect.path (dotted keys into this result, e.g. elements.0.rect.height) is expect.value, or expect.relations hold to another element, expect.to.',
   {
     expect: measureExpectZ,
     name: z.string().optional(), role: z.string().optional(), text: z.string().optional(),
@@ -1400,10 +1425,9 @@ tool('sf_measure', 'Layout readings in CSS px of the viewport, for one element b
     const scope = await scopeOf(need(), at);
     if (expect?.relations) {
       const { toScope, target, placed } = await otherEnd(scope, at.recordId, expect.to, { enter: false }); // measure opens the frame, for rects in page px
-      return checks.expectRelations(await lib.layer.relate(scope, own, toScope, { ...target, frame: placed ? expect.to.frame : frame }), expect);
+      return atDensity(() => lib.layer.relate(scope, own, toScope, { ...target, frame: placed ? expect.to.frame : frame }), (read) => checks.expectRelations(read, expect));
     }
-    const out = await lib.layer.measure(scope, own);
-    return expect ? checks.expectReading(out, expect) : out;
+    return atDensity(() => lib.layer.measure(scope, own), expect && ((read) => checks.expectReading(read, expect)));
   });
 
 tool('sf_toasts', 'The toasts raised since the last action (sf_click, sf_drag, sf_save, sf_press, sf_upload_file, sf_launch_action), edit (sf_fill, sf_set_fields, sf_edit_inline) or page open (sf_open_record, sf_open_tab, sf_open_list, sf_open_related_list, sf_search, sf_go, sf_create_record, sf_edit_record, and sf_form_model or sf_assert_field when they open the record) (type, title, message), even ones already gone or raised before a page load; a toast during a look (sf_api, sf_page_snapshot, sf_measure...) joins that window, and one from before the action, edit or page open never does. Waits up to 5 s for the first.', {},
@@ -1703,7 +1727,7 @@ tool('sf_run_route', 'Run a known route in one call: steps, each another sf-test
 
 // planRoute is sf_run_route's own check, so a saved route is one it would run.
 // ponytail: a {{placeholder}} in a number or boolean arg is refused here; fill it before checking if that bites.
-tool('sf_save_route', 'Save a route by hand to your own route catalogue: one that sf_scenario end did not save (its reason says why), or a failed route you recovered. Run it once with sf_run_route first, and pass the validity that run returned, so a replay can say what changed behind a failure. It is saved as a candidate, which sf_combinations lists at once. With promote it joins the tested routes that replays and CI run, except that a persona route, a route with replaces, and any route while SF_TESTER_PROMOTE is set to something other than auto stay candidates for a person to promote; promoted in the result says which.\nUse a {{name}} placeholder, listed in needs, for each record id and name, or {{stepN.path}} for one that a step returns. A record Id, or the Name of a record the run made, is refused, naming what to use; a record the run made whose Id no step held is not caught by its Name.\nA route saved after sf_login_as is a persona route: it keeps that user\'s profile and permission sets, also on its id, and a replay logs in as a user who matches. Pass the session that logged in, before its sf_end, and leave sf_login_as out of the steps. An sf_verify_checks step leaves out org and since.',
+tool('sf_save_route', 'Save a route by hand to your own route catalogue: one that sf_scenario end did not save (its reason says why), or a failed route you recovered. Run it once with sf_run_route first, and pass the validity that run returned, so a replay can say what changed behind a failure. It is saved as a candidate, which sf_combinations lists at once. With promote it joins the tested routes that replays and CI run, except that a persona route, a route with replaces, one that switches the display density, and any route while SF_TESTER_PROMOTE is set to something other than auto stay candidates for a person to promote; promoted in the result says which.\nUse a {{name}} placeholder, listed in needs, for each record id and name, or {{stepN.path}} for one that a step returns. A record Id, or the Name of a record the run made, is refused, naming what to use; a record the run made whose Id no step held is not caught by its Name.\nA route saved after sf_login_as is a persona route: it keeps that user\'s profile and permission sets, also on its id, and a replay logs in as a user who matches. Pass the session that logged in, before its sf_end, and leave sf_login_as out of the steps. An sf_verify_checks step leaves out org and since.',
   {
     id: z.string().min(1).describe('component@container, unique in the catalogue; a persona is added to it'),
     component: z.string().min(1).describe('the base component, e.g. lightning-combobox'),
@@ -1745,9 +1769,11 @@ tool('sf_save_route', 'Save a route by hand to your own route catalogue: one tha
     }
     // A persona's route is run as another user by a replay: a person judges that, never the tester, so promote saves a candidate.
     const held = !!promote && !!entry.validity?.persona;
+    const switched = promote ? densitySwitch(entry.route) : -1;
     const { mode, warning } = promoteMode();
-    const promoted = mode === 'auto' && !!promote && !held && !entry.replaces; // a remap waits for a person, who retires the stale route
+    const promoted = mode === 'auto' && !!promote && !held && switched < 0 && !entry.replaces; // a remap waits for a person, who retires the stale route
     const note = [held && 'a persona route is not promoted by the tester: saved as a candidate, which a person promotes with sf_promote_route',
+      switched >= 0 && `${MAY_FAIL}step ${switched} ${entry.route[switched].tool} ${SWITCHES}`,
       entry.validity?.persona && !entry.validity.page && 'a persona route is saved with no baseline: replay --baseline reads one once it is tested and green'].filter(Boolean).join('; ');
     return { ...lib.combinations.save(entry, { file, promoted }), promoted, mode, ...(note && { note }), ...(warning && { warning }) };
   });
