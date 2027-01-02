@@ -14,6 +14,8 @@ const LOADS_OUTSIDE = ['src/session.js'];
 // Selects nothing unless a test reaches it: the graph comes first, so agents/sf-tester.md or bench/bench.js still select.
 const OUTSIDE = [/\.md$/, /^docs\//, /^(LICENSE|THIRD_PARTY_NOTICES)$/, /^bench\//, /^\.github\//];
 const SHARE = 0.6;
+// Where the code under test stands: src/ loads modules of automation-scan/ too.
+const CODE = ['src', 'automation-scan'];
 
 // One file's own edges: relative requires, and path.join or path.resolve on __dirname, or on a name built from it,
 // with literal parts. A require of anything else is a dynamic site: the file goes in opaque.
@@ -142,22 +144,21 @@ function changedNames(before = '', after = '') {
   return out;
 }
 
-const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // A pattern for a use of a file's top-level name in text: bare in the file itself and where text takes it out of the module,
 // else as module.name. A property, a key or a word of another name is no use, and with handed neither is a call.
 function useOf(file, name, text, { same, handed }) {
   const end = `(?![\\w$]|:${handed ? '|\\(' : ''})`;
-  const bare = (n) => `(?<![\\w$])(?<!(?<!\\.\\.)\\.)${esc(n)}${end}`;
+  const bare = (n) => `(?<![\\w$])(?<!(?<!\\.\\.)\\.)${RegExp.escape(n)}${end}`;
   if (same) return new RegExp(bare(name));
   const base = path.basename(file, '.js');
-  const from = file === 'src/index.js' ? "require\\('\\.\\.?'\\)" : `(?:require\\('\\.[^']*\\b${esc(base)}(?:\\.js)?'\\)|\\blib\\.${esc(base)}\\b)`;
-  const holders = [file === 'src/index.js' ? 'lib' : esc(base)];
+  const from = file === 'src/index.js' ? "require\\('\\.\\.?'\\)" : `(?:require\\('\\.[^']*\\b${RegExp.escape(base)}(?:\\.js)?'\\)|\\blib\\.${RegExp.escape(base)}\\b)`;
+  const holders = [file === 'src/index.js' ? 'lib' : RegExp.escape(base)];
   const ways = [];
   for (const [, taken, held] of text.matchAll(new RegExp(`(?:const|let)\\s+(?:\\{([^}]*)\\}|(\\w+))\\s*=\\s*${from}(?!\\.)`, 'g'))) {
     if (held) holders.push(held);
     else for (const [n, as = n] of taken.split(',').map((x) => x.split(':').map((y) => y.trim()))) if (n === name) ways.push(bare(as));
   }
-  return new RegExp([...ways, `(?:(?<![\\w$])(?:${holders.join('|')})|${from})\\??\\.${esc(name)}${end}`].join('|'));
+  return new RegExp([...ways, `(?:(?<![\\w$])(?:${holders.join('|')})|${from})\\??\\.${RegExp.escape(name)}${end}`].join('|'));
 }
 
 // The tests a changed .js file reaches by declaration, or ALL. A function is known by what ran it. A constant, a function handed on
@@ -215,14 +216,14 @@ function sameInstall({ before, after }) {
 function select(changed, g = graph(), texts) {
   const picked = new Set();
   const exists = (f) => fs.existsSync(path.join(g.root, f));
-  const inSrc = () => fs.readdirSync(path.join(g.root, 'src'), { recursive: true }).filter((f) => f.endsWith('.js')).map((f) => `src/${f.split(path.sep).join('/')}`);
-  const sources = texts && g.map && new Map([...new Set([...Object.keys(g.map.files), ...inSrc()])].filter(exists).map((f) => [f, { text: g.text(f), cut: units(g.text(f)) }]));
+  const now = () => CODE.filter(exists).flatMap((d) => fs.readdirSync(path.join(g.root, d), { recursive: true }).filter((f) => f.endsWith('.js')).map((f) => `${d}/${f.split(path.sep).join('/')}`));
+  const sources = texts && g.map && new Map([...new Set([...Object.keys(g.map.files), ...now()])].filter(exists).map((f) => [f, { text: g.text(f), cut: units(g.text(f)) }]));
   for (const f of changed) {
     const text = texts?.[f];
     if ((ALL_OF.some((re) => re.test(f)) && !(text && sameInstall(text))) || g.opaque.some((o) => o.file === f)) return 'ALL';
     const names = (t) => [...g.reach.get(t)].some((n) => f === n || f.startsWith(`${n}/`));
     const known = g.map?.files[f];
-    const code = !known && g.map && /^src\/.*\.js$/.test(f); // newer than the map
+    const code = !known && g.map && f.endsWith('.js') && CODE.some((d) => f.startsWith(`${d}/`)); // newer than the map
     // By its path alone, a file that is gone or newer than the map reaches what nothing here can say.
     if (!text && (code || (known && !exists(f)))) return 'ALL';
     let hits;
@@ -241,7 +242,7 @@ function select(changed, g = graph(), texts) {
   return [...picked].sort();
 }
 
-module.exports = { select, graph, units, changedNames, esc };
+module.exports = { select, graph, units, changedNames };
 
 if (require.main === module) {
   const args = process.argv.slice(2);

@@ -190,6 +190,10 @@ test('a source file newer than the map selects the tests of what uses it, and ev
   const diff = (from, to) => select(['src/late.js'], at, { 'src/late.js': { before: late, after: late.replace(from, to) } });
   assert.deepEqual(diff('= 3', '= 4'), ['test/over.test.js']);
   assert.equal(diff('const LATE', 'process.on(1);\nconst LATE'), 'ALL');
+  const scan = graph(repo({ ...MAPPED, 'automation-scan/late.js': late, 'src/c.js': "const late = require('../automation-scan/late');\nconst over = (n) => late.add(n);\nmodule.exports = { over };\n" }));
+  const edited = { before: late, after: late.replace('= 3', '= 4') };
+  assert.deepEqual(select(['automation-scan/late.js'], scan, { 'automation-scan/late.js': edited }), ['test/over.test.js'], 'a module of automation-scan that src/ loads is no other');
+  assert.equal(select(['automation-scan/late.js'], scan), 'ALL');
   const before = MAPPED['src/a.js'];
   const through = graph(repo({ ...MAPPED, 'src/late.js': "const a = require('./a');\nconst add = () => a.LIMIT;\nmodule.exports = { add };\n", 'src/c.js': "const late = require('./late');\nconst over = () => late.add();\nmodule.exports = { over };\n" }));
   assert.deepEqual(select(['src/a.js'], through, { 'src/a.js': { before, after: before.replace('= 10', '= 11') } }), ['test/click.test.js', 'test/over.test.js', 'test/server.test.js'], 'and a change that reaches a test through it');
