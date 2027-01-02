@@ -57,7 +57,7 @@ test('--name asks which one when subtests of two parents have the name, and take
   assert.deepEqual(named('same'), { code: 1, said: 'NOT RUN: 2 tests in made.js have the name "same". Give one as "first > same" or "second > same"' });
   assert.equal(named('second > same').code, 1);
   assert.deepEqual(named('first > same'), { code: 0, said: 'ran "first > same" once: passed' });
-  assert.deepEqual(named('shared'), { code: 1, said: 'NOT RUN: 2 tests in made.js have the name "shared". Give one as "<a name made in code> > shared" or "plain > shared"' });
+  assert.deepEqual(named('shared'), { code: 1, said: 'NOT RUN: 2 tests in made.js have the name "shared". Give one as "plain > shared", or under the name that the code makes for its parent' });
   assert.equal(named('loop 2 > shared').code, 1);
   assert.deepEqual(named('plain > shared'), { code: 0, said: 'ran "plain > shared" once: passed' });
   assert.deepEqual(named('twice'), { code: 0, said: 'ran "twice" once: passed' });
@@ -144,22 +144,22 @@ test('--record writes the map when every test passes, and --since runs what the 
   write('.gitignore', 'node_modules\n');
   write('src/extra.js', extra(2));
   write('test/one.test.js', one(5));
-  write('test/two.test.js', "require('../src/extra').other();\nrequire('node:test')('two', () => {});\n");
+  write('test/two.test.js', "require('../src/extra').other();\nrequire('node:test')('two', () => require('./select-tests').graph());\n"); // reads the map, as a test of this repo does
   // Of the three that no run without an org can record, four only mentions the variable.
   write('test/helpers.js', "module.exports = { skip: !process.env.SF_TESTER_ORG };\n");
   write('test/four.test.js', "require('../src/extra');\nrequire('node:test')('four', () => ({ env: { SF_TESTER_ORG: '' } }));\n");
-  write('test/three.test.js', "require('../src/extra');\nconst { skip } = require('./helpers');\nrequire('..');\nrequire('node:test')('three', { skip }, () => 'sf_go');\n");
-  write('test/five.test.js', "const { nav, extra } = require('..');\nconst ORG = process.env.SF_TESTER_ORG;\nrequire('node:test')('five', { skip: !ORG }, () => nav.openTab(extra));\n");
+  write('test/three.test.js', "require('../src/extra');\nconst { skip } = require('./helpers');\nconst lib = require('..');\nrequire('node:test')('three', { skip }, () => ['sf_go', lib.apex]);\n");
+  write('test/five.test.js', "const { drag: { drag }, extra } = require('..');\nconst ORG = process.env.SF_TESTER_ORG;\nrequire('node:test')('five', { skip: !ORG }, () => drag(extra));\n");
   const go = (...args) => { const r = spawnSync(process.execPath, [path.join(at, 'test/run.js'), ...args], { encoding: 'utf8', env: { ...env, SF_TESTER_ORG: '' } }); return { code: r.status, out: r.stdout + r.stderr }; };
   const git = (...args) => assert.equal(spawnSync('git', ['-C', at, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { encoding: 'utf8' }).status, 0, args[0]);
 
-  for (const more of [['--list'], ['--since', 'main']]) assert.equal(go('--record', ...more).code, 2, more[0]); // here, so that a broken check runs three small tests
+  for (const more of [['--list'], ['--since', 'main']]) assert.equal(go('--record', ...more).code, 2, more[0]); // here, so that a broken check runs the small tests
+  write('test/reach.json', '<<<<<<< HEAD');
   const red = go('--record');
   assert.equal(red.code, 1);
   assert.match(red.out, /test\/reach\.json is unchanged: 1 tests failed\n$/);
-  assert.equal(fs.existsSync(path.join(at, 'test/reach.json')), false);
+  assert.equal(fs.readFileSync(path.join(at, 'test/reach.json'), 'utf8'), '<<<<<<< HEAD');
   write('test/one.test.js', one(4));
-  write('test/reach.json', '<<<<<<< HEAD');
   assert.equal(go('--record').code, 0, 'it writes a broken map again');
   const map = JSON.parse(fs.readFileSync(path.join(at, 'test/reach.json'), 'utf8'));
   assert.deepEqual([map.tests, map.files['src/extra.js']], [['test/five.test.js', 'test/four.test.js', 'test/one.test.js', 'test/three.test.js', 'test/two.test.js'], { '': '1-4', other: '4', twice: '2' }]);
@@ -171,7 +171,7 @@ test('--record writes the map when every test passes, and --since runs what the 
   write('src/extra.js', extra('2 * 1'));
   const green = go();
   assert.equal(green.code, 0, green.out);
-  assert.match(green.out, /1 files changed: 1 of 5 test files\n {2}test\/one\.test\.js\nnot chosen, [^\n]*: test\/five\.test\.js test\/three\.test\.js\nroutes, for node src\/cli\.js replay --org <org> --catalogue src\/combinations\.json --since main:\n/);
+  assert.match(green.out, /1 files changed: 1 of 5 test files\n {2}test\/one\.test\.js\nnot chosen, [^\n]*: test\/five\.test\.js test\/three\.test\.js, which use a changed file\nroutes, for node src\/cli\.js replay --org <org> --catalogue src\/combinations\.json --since main:\n/);
   assert.match(green.out, /✔ one/);
   assert.doesNotMatch(green.out, /✔ two/);
   write('src/extra.js', extra(3));
@@ -184,10 +184,16 @@ test('--record writes the map when every test passes, and --since runs what the 
   git('add', '-A');
   git('commit', '-q', '-m', 'y');
   write('src/late.js', 'const late = () => 2;\nmodule.exports = { late };\n');
-  assert.match(go('--list').out, /: 1 of 5 test files\n {2}test\/one\.test\.js\nroutes,/, 'a source file newer than the map, which no org test names');
+  assert.match(go('--list').out, /: 1 of 5 test files\n {2}test\/one\.test\.js\nnot chosen, [^\n]*: 2 more that only load one\nroutes,/, 'a source file newer than the map, which no org test names');
   git('commit', '-q', '-a', '-m', 'z');
-  fs.appendFileSync(path.join(at, 'src/go.js'), '// more\n');
-  assert.match(go('--list').out, /: 0 of 5 test files\nnot chosen, [^\n]*: test\/three\.test\.js\nroutes,/, 'by the tool it calls');
+  const noted = (f) => { const was = fs.readFileSync(path.join(at, f), 'utf8'); write(f, `${was}// more\n`); const said = /^not chosen, .*?: (.*)$/m.exec(go('--list').out)?.[1]; write(f, was); return said; };
+  const three = 'test/three.test.js, which use a changed file; 1 more that only load one';
+  assert.equal(noted('src/go.js'), three, 'by the tool it calls');
+  assert.equal(noted('src/apex.js'), three, 'by the name it takes off the barrel');
+  assert.equal(noted('src/drag.js'), 'test/five.test.js, which use a changed file; 1 more that only load one', 'by a name of a name');
+  assert.equal(noted('src/explain/apex.js'), '2 more that only load one', 'another file of that name');
+  assert.equal(noted('src/index.js'), 'test/five.test.js test/three.test.js, which use a changed file');
+  assert.equal(noted('test/helpers.js'), 'test/three.test.js, which use a changed file');
   write('src/combinations.json', '{');
   assert.equal(go('--list').code, 1, 'the routes could not be read');
 });

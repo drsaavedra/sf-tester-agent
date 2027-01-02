@@ -40,14 +40,14 @@ function trailsOf(name, text) {
   const cut = units(text);
   const nameOf = (u) => /^test\((['"`])((?:(?!\$\{).)*?)(?<!\\)\1/.exec(u.text)?.[2].replace(/\\(['"`])/g, '$1');
   const parents = cut.filter((u) => quoted.some((q) => u.text.includes(`.test(${q}`))).map(nameOf);
-  return cut.some((u) => nameOf(u) === name) || !parents.some(Boolean) ? [[name]] : parents.map((p) => [p ?? '<a name made in code>', name]);
+  return cut.some((u) => nameOf(u) === name) || !parents.some(Boolean) ? [[name]] : parents.map((p) => p && [p, name]);
 }
 // Node runs a subtest only when its parent's name matches too.
 const patternsFor = (trail) => trail.map((_, i) => new RegExp(`^${trail.slice(0, i + 1).map(RegExp.escape).join(' ')}$`));
 
 async function byName(name, file, { log = console.log, root = ROOT } = {}) {
   const trails = trailsOf(name, fs.readFileSync(path.resolve(root, file), 'utf8'));
-  if (trails.length > 1) { log(`NOT RUN: ${trails.length} tests in ${file} have the name "${name}". Give one as ${trails.map((t) => `"${t.join(' > ')}"`).join(' or ')}`); return 1; }
+  if (trails.length > 1) { log(`NOT RUN: ${trails.length} tests in ${file} have the name "${name}". Give one as ${trails.filter(Boolean).map((t) => `"${t.join(' > ')}"`).join(' or ')}${trails.includes(undefined) ? ', or under the name that the code makes for its parent' : ''}`); return 1; }
   const ran = await runTests([file], { patterns: patternsFor(trails[0]), root });
   if (ran.some((t) => t.whole && !t.ok)) { log(`NOT RUN: ${file} broke outside its tests, as it says above`); return 1; }
   const mine = ran.filter((t) => [name, name.split(' > ').at(-1)].includes(t.name));
@@ -78,11 +78,14 @@ function changedSince(ref) {
 
 // A test file with tests that need an org: it takes skip from the helpers, or reads the variable itself.
 const ORG_TEST = /^const \{[^}]*\bskip\b[^}]*\} = require\('\.\/helpers'\)|^const \w+ = process\.env\.SF_TESTER_ORG;/m;
-// A test's text that takes a source file out of the repo, or calls a tool that the file is for.
-function named(f) {
-  const m = RegExp.escape(path.basename(f, '.js'));
-  const tools = (require('../src/select').TOOLS[f] ?? []).map((t) => /^sf_\w+/.exec(t)?.[0]).filter(Boolean);
-  return new RegExp([`require\\('\\.[^']*\\b${m}(?:\\.js)?'\\)`, `\\blib\\.${m}\\b`, `\\{[^}]*\\b${m}\\b[^}]*\\} = (?:lib|require\\('\\.\\.(?:/src)?'\\));`, ...tools.map((t) => `'${t}'`)].join('|'));
+// A test's text that takes the file by its path, a module of src/ out of the barrel, or calls a tool that runs that module.
+function named(f, server) {
+  const to = path.posix.relative('test', f).replace(/\.js$/, '').replace(/^(?!\.)/, './').replace(/(?<=\.)\/src\/index$|\/index$/, '');
+  const m = /^src\/(?!index)(\w[\w-]*)\.js$/.exec(f)?.[1];
+  const inside = '(?:[^{}]|\\{[^{}]*\\})*';
+  const uses = new RegExp(`\\blib\\.${m}\\b|require\\('\\./${m}'\\)`);
+  const tools = m ? server.filter((u) => /^sf_/.test(u.names[0]) && uses.test(u.text)).map((u) => `'${u.names[0]}'`) : [];
+  return new RegExp([`require\\('${RegExp.escape(to)}(?:\\.js)?'\\)`, ...(m ? [`\\blib\\.${m}\\b`, `^const \\{${inside}\\b${m}\\b${inside}\\} = (?:lib|require\\('\\.\\.'\\));`] : []), ...tools].join('|'), 'm');
 }
 async function since(ref, { list, log = console.log }) {
   const { files, base, texts } = changedSince(ref);
@@ -93,9 +96,13 @@ async function since(ref, { list, log = console.log }) {
   log(`since ${ref} (merge base ${base.slice(0, 7)}), ${files.length} files changed: ${run.length} of ${every.length} test files${picked === 'ALL' ? ', as the change reaches every test' : ''}`);
   run.forEach((f) => log(`  ${f}`));
   // An org test skips while the record is made, so the record cannot say what it runs.
-  const uses = files.filter((f) => f.endsWith('.js')).map(named);
-  const org = every.filter((t) => !run.includes(t) && ORG_TEST.test(g.text(t)) && uses.some((re) => re.test(g.text(t))));
-  if (org.length) log(`not chosen, though they name a changed file or its tools and have tests that need an org, which the record does not know: ${org.join(' ')}`);
+  const js = files.filter((f) => f.endsWith('.js'));
+  const uses = js.map((f) => named(f, units(g.text('src/server.js'))));
+  const loads = new Set(js.flatMap((f) => g.map?.ran(f, '') ?? (/^(src|automation-scan)\//.test(f) ? g.map?.ran('src/index.js', '') : undefined) ?? []));
+  const org = every.filter((t) => !run.includes(t) && ORG_TEST.test(g.text(t)));
+  const by = org.filter((t) => uses.some((re) => re.test(g.text(t))));
+  const rest = org.filter((t) => !by.includes(t) && loads.has(t)).length;
+  if (by.length || rest) log(`not chosen, with tests that need an org, so the record does not know what they run: ${by.length ? `${by.join(' ')}, which use a changed file` : ''}${by.length && rest ? '; ' : ''}${rest ? `${rest} more that only load one` : ''}`);
   const flags = ['--catalogue', 'src/combinations.json', '--since', ref];
   log(`routes, for node src/cli.js replay --org <org> ${flags.join(' ')}:`);
   const plan = spawnSync(process.execPath, ['src/cli.js', 'replay', '--plan', ...flags], { cwd: ROOT, encoding: 'utf8' });
@@ -128,12 +135,18 @@ function reachOf(tests, records, root = ROOT) {
 // NODE_OPTIONS with the recorder behind what is set already; quoted, since the path can hold a space.
 const preload = (own = process.env.NODE_OPTIONS) => [own, `--require="${path.join(__dirname, 'record-reach.js').replace(/[\\"]/g, '\\$&')}"`].filter(Boolean).join(' ');
 
+const parses = (text) => { try { return !!JSON.parse(text); } catch { return false; } };
 async function record({ log = console.log } = {}) {
-  const { tests } = graph(ROOT, null); // not the old map: it can be broken, as by a merge, and this writes it again
+  const { tests } = graph(ROOT, null);
+  // A map that a merge broke would fail the tests that read it, so it is out of the way while they run.
+  const file = path.join(__dirname, 'reach.json');
+  const old = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : undefined;
+  const broken = old !== undefined && !parses(old);
   const options = preload();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-tester-reach-'));
   const records = [];
   let failed = 0;
+  if (broken) fs.rmSync(file);
   try {
     for (const [i, t] of tests.entries()) {
       const own = path.join(dir, String(i));
@@ -144,10 +157,13 @@ async function record({ log = console.log } = {}) {
       for (const f of fs.readdirSync(own)) for (const [file, at] of Object.entries(JSON.parse(fs.readFileSync(path.join(own, f), 'utf8')))) merged[file] = [...new Set([...(merged[file] ?? []), ...at])];
       records.push(merged);
     }
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    if (broken) fs.writeFileSync(file, old);
+  }
   // A failed test stops early, so its map would miss what it did not reach.
   if (failed) { log(`test/reach.json is unchanged: ${failed} tests failed`); return 1; }
-  fs.writeFileSync(path.join(__dirname, 'reach.json'), `${JSON.stringify(reachOf(tests, records), null, 1)}\n`);
+  fs.writeFileSync(file, `${JSON.stringify(reachOf(tests, records), null, 1)}\n`);
   log(`test/reach.json: ${tests.length} test files`);
   return 0;
 }

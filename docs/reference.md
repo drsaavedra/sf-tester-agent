@@ -2009,8 +2009,8 @@ node test/run.js --since main --list   # print them, and do not run them
   than the record is selected by each file that it loads.
 - A change to what `npm` installs (`package-lock.json`, or `package.json` but not only its scripts) selects every test file.
 - Before the tests run, the command prints the routes that the change reaches, and the `replay` command for them.
-- It also names the test files that need an org and that name a changed file or one of its tools. The record does not know
-  what these tests run, because they skip without an org: run them by hand.
+- It also names the test files that need an org and that use a changed file or one of its tools, and it counts those that
+  only load one. The record does not know what these tests run, because they skip without an org: run them by hand.
 
 `node test/run.js --record` runs the whole suite and writes `test/reach.json` again. Do this at the end of a round of
 pull requests. The record can be older than the code: a test that started to call a function after the record was made is
