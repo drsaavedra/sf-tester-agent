@@ -11,7 +11,7 @@ This page holds the detail that the [README](../README.md) leaves out. Start wit
 - [Experience Cloud sites](#experience-cloud-sites): why a site cannot be tested yet
 - [What is in the repo](#what-is-in-the-repo)
 - [Setup](#setup): what the install commands rely on
-- [Running a test](#running-a-test): the brief, headed runs, production orgs and prototypes
+- [Running a test](#running-a-test): the brief, headed runs, production orgs, prototypes and the states of a design
 - [Explain a FAIL](#explain-a-fail): the likely cause of a FAIL, its five families and its line format
 - [Verify a metadata change with no browser](#verify-a-metadata-change-with-no-browser): the nine check kinds, `--matrix`, `--cascade` and the cascade map
   - [Tested versions](#tested-versions)
@@ -100,7 +100,7 @@ can prove nothing. There are six reasons:
 
 After promotion, a rerun is one `sf_run_route` call with the record ids filled in. The server holds the tester to it: when
 `sf_scenario` `start` names a planned positive scenario whose requirement is the requirement of a tested route (case, spaces, quotes and a full stop at the end do not count) in
-the catalogue (in the session's app, or a route that names no app), `start` returns `routeFirst` (each route's id, its
+the catalogue (in the session's app, or a route that names no app), `start` returns `routeFirst` (each route's id, its `task`, its
 `placeholders`, the `values` they were saved with, and its `sf_run_route` call), and each tool that opens,
 reads through or acts on the page is refused `ROUTE_FIRST` until `sf_run_route` replays one of those routes in the
 scenario: its id with its saved steps, where a `{{name}}` placeholder is a wildcard and a `{{stepN.path}}`
@@ -108,11 +108,22 @@ reference must be sent as saved. A `{{name}}` sent unfilled is refused `BAD_ARGS
 its argument and the placeholder, and the refusal stays. The same id with other steps is another route, as is an `sf_run_route` with another id
 or none: each is refused before any of its steps runs when one of its steps is such a tool, and for the same id the
 message names the first step that differs. A replay that passes, fails or ends `STALE_ROUTE` lifts the refusal, and so does the
-end of the scenario or a start on another org. A replay, or an `end` that saves its route promoted, lifts its requirement for the rest of the run: a later scenario
-of that requirement gets no `routeFirst` until `sf_end`, an `end` with `close: true` that closes the session, or a start on another org. A negative scenario never gets one. A
-retried `start` keeps a refusal that a replay lifted, keeps one that is still due, and sets one when its plan brings the
-requirement. Looks, logins and the records of the run stay allowed. In the benchmark run of 2026-10-20 (6 routes, 3 runs each, 18 runs per arm), a generic Playwright MCP agent took 12 model turns and 460k tokens,
+end of the scenario or a start on another org. A negative scenario never gets one. A
+retried `start` does not bring back a refusal that a replay lifted. It keeps the routes that are still due, but not those that belong to a different scenario of the run.
+It sets a refusal when its plan brings the requirement. Looks, logins and the records of the run stay allowed. In the benchmark run of 2026-10-20 (6 routes, 3 runs each, 18 runs per arm), a generic Playwright MCP agent took 12 model turns and 460k tokens,
 sf-tester exploring took 10 and 455k, and sf-tester replaying the saved route took 4 and 169k. The benchmark is in [bench](../bench/README.md).
+
+Scenarios can share a requirement, such as the states of a screen. Thus the title of a scenario tells which routes are for it. A route belongs to the title
+that is its `task` (case, spaces, quotes and a full stop at the end do not count). `start` uses the first of these rules that applies:
+
+1. If tested routes of the requirement belong to the title of the scenario, `start` returns only those routes.
+2. If not, `start` returns the tested routes of the requirement that do not belong to a different positive scenario of the run. The scenarios of the run are
+   those of the last `plan`, and those that started. Thus a route saved by hand with other words, or with an old title, is still used. A new state
+   does not wait for the route of a different state.
+
+A replay, or an `end` that saves its route promoted, lifts the refusal for the title of the scenario and for its requirement, for the rest of the run. After that, a
+scenario of that requirement gets a `routeFirst` only for routes that belong to its own title. `sf_end`, an `end` with `close: true` that closes the
+session, or a start on another org starts a new run. Keep the title of a scenario the same from run to run. If you save its route by hand, use the title as the `task`.
 
 Before a saved route runs, `sf_run_route` checks it against the org with no browser: the hash of its app, of the
 FlexiPage it ends on, and of what each persona permission set grants (object, field, tab, Apex class, Visualforce
@@ -320,6 +331,50 @@ For a list of more than 8 rows, `rows` gives the number of rows, and only the fi
 entries are too long for one answer, each entry gives its first ones, and `more` and `moreRows` are the numbers of the others.
 
 What a `compare` does not see is in [known limits](known-limits.md#prototypes).
+
+### Check each state of a design
+
+A screen can have more states than the normal one: empty, loading, error, long text, many rows, or what a user with less access sees. The tester
+plans one scenario for each state that the requirement, the brief or the prototype draws or names, and for each user that the state is for. It does
+not add a state scenario if none of them draws or names the state. Thus, to get a check of a state, draw it in the prototype or name it in the brief.
+This limit is only for state scenarios. On an org that is not production, the tester also does checks from the rules of the org that try to break the
+change. Such a check can show an error that the prototype does not draw.
+
+For the view of a user with less access, name that user in the brief. Write what the user cannot open or see, in the brief or in a note of the prototype. If you do not, the access check
+before the run can find the access missing, and the run stops with `SETUP NEEDED`.
+
+If the brief names no record for a state and the org has none in that state, the tester makes the record. The name starts with the prefix of the brief
+(`SMOKE TEST` by default). The tester makes none if the brief tells it not to. On a production org, it makes only the records that the brief asks for.
+For a state with many rows, give the number of rows in the brief or the prototype. Without a number, the tester uses a list that is there already. If there
+is no such list, the state is not tested.
+
+The states of a screen share a requirement, thus the title of a scenario tells which saved route is for which state. The tester makes each title from the
+requirement, the state and the role of the user. It does not use the username, because that is different on each org. Thus give each user a role in the brief.
+
+The report shows what occurred with each drawn state:
+
+- The page comes to the state: the scenario gives the result of its checks.
+- The tester does what leads to the state, and the page does not come to it: the scenario is a FAIL, and the report gives the cause. For
+  a short state, see the list below.
+- The tester has no means to cause the state, such as an error of the server: the report shows the state as not tested, with the reason. If the
+  scenario started before the tester found this, its result is a FAIL with a reason that starts with `not tested:`. The report does not put it in the
+  list of what to fix.
+- The tester did not run the state for a different reason: the report names the state and gives the reason.
+
+With a prototype, the tester uses `press` for a state behind a click, and `root` for a state that the file draws beside other states. These cases
+have a limit or a different check:
+
+- A control that the normal state draws and this state does not: `compare` does not tell you that the page shows it (L73 in
+  [known limits](known-limits.md#prototypes)). Thus the tester uses `sf_wait` with `gone: true` and `exact` to make sure that the page does not show it.
+  For a control with no drawn text, such as an icon, the tester uses `sf_measure` with a selector such as `role=button[name="Delete"]`. The expected
+  value of `rendered` is 0. In the normal state, the same selector must find the control. If no selector finds it there, the report shows the control as
+  not checked. The tester does this check only for a control in the area that the drawings of the two states show. The report shows the others as not checked.
+- A state that can be too short for a `compare`, such as loading: the tester tries `compare` first. If the state is gone before the read, the tester opens
+  the page again and uses `sf_watch` with a sample each 50 ms. The samples give the result, and the report shows only this second run. If no sample shows the state and the load was
+  longer than 1 second, the result is a FAIL. If the load was shorter, the state is not tested. The report shows the other elements of that state as not checked.
+  A replay of the saved route does not check that the state shows, and the report of each run tells you this.
+- A state that shows only while the page opens: the state is not tested, because a page load stops `sf_watch`.
+- A state that shows only after a user types: see L76 in [known limits](known-limits.md#prototypes).
 
 ## Explain a FAIL
 

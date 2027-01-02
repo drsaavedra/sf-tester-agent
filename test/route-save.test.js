@@ -2189,6 +2189,98 @@ test('route first: after one replay of a requirement, later scenarios of it, the
   assert.deepEqual(moved.body.routeFirst?.map((r) => r.id), ['r1@x'], 'another org is a new run');
 });
 
+// The states of one screen share its requirement: the route of one tests nothing of another.
+const CREW = 'The list shows the crew';
+const states = (...titles) => titles.map((title) => ({ title, kind: 'positive', requirement: CREW }));
+const routeOf = (id, task, requirement = CREW) => ({ id, task, requirement });
+const idsOf = (r) => r.body.routeFirst?.map((x) => x.id);
+const next = (call, end, start, more = {}) => call('sf_scenario', { end, result: 'FAIL', reason: 'probe', start, ...more });
+
+test('route first: a scenario waits only on the route saved under its own title, planned alone too', { timeout: 30_000 }, async (t) => {
+  const { call, file } = await serve(t);
+  tested(file, [routeOf('full@x', 'List: full'), routeOf('empty@x', 'List: empty')]);
+  const start = await call('sf_scenario', { plan: states('list:  Empty.'), start: 'list:  Empty.' });
+  assert.deepEqual(start.body.routeFirst?.map((r) => [r.id, r.task]), [['empty@x', 'List: empty']], JSON.stringify(start.body));
+  assert.equal((await call('sf_run_route', { id: 'full@x', steps: replayed })).body.code, 'ROUTE_FIRST', 'the route of another state lifts nothing');
+  assert.equal((await call('sf_run_route', { id: 'empty@x', steps: replayed })).isError, false);
+  assert.equal((await call(...open)).isError, false, 'its own route lifts it');
+  assert.equal(idsOf(await next(call, 'list:  Empty.', 'List: empty', { plan: states('List: empty') })), undefined, 'replayed once, its title goes free, however it is written');
+});
+
+test('route first: a state with no route is not held to another state\'s, and the replay of one does not free one with its own', { timeout: 30_000 }, async (t) => {
+  const { call, file } = await serve(t);
+  tested(file, [routeOf('empty@x', 'List: empty'), routeOf('full@x', 'List: full')]);
+  const fresh = await call('sf_scenario', { plan: states('List: error', 'List: empty', 'List: full'), start: 'List: error' });
+  assert.equal(fresh.body.routeFirst, undefined, JSON.stringify(fresh.body));
+  assert.equal((await call(...open)).isError, false, 'it acts without a replay');
+  assert.deepEqual(idsOf(await next(call, 'List: error', 'List: empty')), ['empty@x']);
+  assert.equal((await call('sf_run_route', { id: 'empty@x', steps: replayed })).isError, false);
+  assert.deepEqual(idsOf(await next(call, 'List: empty', 'List: full')), ['full@x']);
+});
+
+test('route first: a route under other words, or a title planned and never started, goes to a scenario with none of its own', { timeout: 30_000 }, async (t) => {
+  const { call, file } = await serve(t);
+  tested(file, [routeOf('hand@x', 'the crew shows'), routeOf('old@x', 'List: none'), routeOf('full@x', 'List: full')]);
+  await call('sf_scenario', { plan: states('List: none', 'List: full') });
+  assert.deepEqual(idsOf(await call('sf_scenario', { plan: states('List: empty', 'List: full'), start: 'List: empty' })), ['hand@x', 'old@x']);
+  await next(call, 'List: empty', 'List: none', { plan: states('List: none') });
+  assert.deepEqual(idsOf(await next(call, 'List: none', 'List: empty', { plan: states('List: empty') })), ['hand@x', 'full@x'], 'a started title keeps its route, a plan left behind does not');
+  await call('sf_start', { org: 'other', session: 'default' });
+  assert.deepEqual(idsOf(await call('sf_scenario', { start: 'List: empty' })), ['hand@x', 'old@x', 'full@x'], 'another org is a new run');
+});
+
+test('route first: a negative scenario, or one of another requirement, owns no route of this one', { timeout: 30_000 }, async (t) => {
+  const { call, file } = await serve(t);
+  tested(file, [routeOf('empty@x', 'List: empty')]);
+  const [one, two] = states('List: full', 'List: empty');
+  for (const beside of [{ ...two, kind: 'negative' }, { ...two, requirement: 'The list sorts' }]) {
+    await call('sf_start', { org: 'stub' });
+    assert.deepEqual(idsOf(await call('sf_scenario', { plan: [one, beside], start: one.title })), ['empty@x'], JSON.stringify(beside));
+    await call('sf_end', {});
+  }
+  await call('sf_start', { org: 'stub' });
+  assert.equal(idsOf(await call('sf_scenario', { plan: [one, two], start: one.title })), undefined, 'control: a positive one of it does');
+});
+
+test('route first: a replay lifts the title and the requirement, each for itself', { timeout: 30_000 }, async (t) => {
+  const { call, file } = await serve(t);
+  const routes = [routeOf('hand@x', 'the crew shows'), routeOf('empty@x', 'List: empty'), routeOf('crew@x', CREW)];
+  tested(file, routes);
+  await call('sf_scenario', { plan: states('List: empty', 'List: error', CREW), start: 'List: empty' });
+  await call('sf_run_route', { id: 'empty@x', steps: replayed });
+  assert.equal(idsOf(await next(call, 'List: empty', 'List: error')), undefined, 'the replay of its own route lifts the requirement too');
+  assert.deepEqual(idsOf(await next(call, 'List: error', CREW)), ['crew@x'], 'a lifted requirement is not a lifted title');
+  await call('sf_end', {});
+  await call('sf_start', { org: 'stub' });
+  assert.deepEqual(idsOf(await call('sf_scenario', { plan: states('List: error'), start: 'List: error' })), ['hand@x', 'empty@x', 'crew@x']);
+  await call('sf_run_route', { id: 'hand@x', steps: replayed });
+  tested(file, [...routes, routeOf('error@x', 'List: error')]);
+  assert.equal(idsOf(await next(call, 'List: error', 'List: none', { plan: states('List: none') })), undefined);
+  assert.equal(idsOf(await next(call, 'List: none', 'List: error')), undefined, 'the replay of another route lifts the title too');
+});
+
+test('route first: a retried start keeps its own route due, and drops those of another title of the run', { timeout: 30_000 }, async (t) => {
+  const { call, file } = await serve(t);
+  tested(file, [routeOf('hand@x', 'the crew shows'), routeOf('empty@x', 'List: empty'), routeOf('full@x', 'List: full')]);
+  const edited = (title) => ({ ...states(title)[0], requirement: `${CREW} (edited)` });
+  assert.deepEqual(idsOf(await call('sf_scenario', { plan: states('List: error', 'List: full'), start: 'List: error' })), ['hand@x', 'empty@x']);
+  assert.deepEqual(idsOf(await call('sf_scenario', { plan: [edited('List: error'), ...states('List: empty')], start: 'List: error' })), ['hand@x'], 'less the route that now has its scenario');
+  assert.deepEqual(idsOf(await next(call, 'List: error', 'List: full', { plan: states('List: full', 'List: empty') })), ['full@x']);
+  assert.deepEqual(idsOf(await call('sf_scenario', { plan: [edited('List: full'), ...states('List: empty')], start: 'List: full' })), ['full@x'], 'its own stays due under a reworded requirement');
+  await call('sf_scenario', { plan: states('List: full', 'List: empty') });
+  fs.writeFileSync(file, '{');
+  assert.deepEqual(idsOf(await call('sf_scenario', { start: 'List: full' })), ['full@x'], 'and with a catalogue that cannot be read');
+});
+
+test('route first: a retried start goes free when its only route due is another title\'s', { timeout: 30_000 }, async (t) => {
+  const { call, file } = await serve(t);
+  tested(file, [routeOf('empty@x', 'List: empty')]);
+  await call('sf_scenario', { plan: states('List: error'), start: 'List: error' });
+  assert.equal((await call(...open)).body.code, 'ROUTE_FIRST', 'control: alone, it waits on any route of the requirement');
+  await call('sf_scenario', { plan: states('List: error', 'List: empty'), start: 'List: error' });
+  assert.equal((await call(...open)).isError, false);
+});
+
 test('route first: a start on another org closes the scenario, and its refusal with it', { timeout: 30_000 }, async (t) => {
   const { call, file } = await serve(t);
   tested(file, [{ id: 'r1@x', requirement: 'Close a Case' }]);
@@ -2628,6 +2720,15 @@ test('end save: a route promoted under auto lifts route first for its requiremen
   await call('sf_end', {});
   await call('sf_start', { org: 'stub' }); // control: a new run waits on it again
   assert.deepEqual((await firstOf(call, 'Next', 'Close a Case')).body.routeFirst?.map((r) => r.id), [idOf('Saves')]);
+});
+
+test('end save: a state saved promoted goes free for the rest of the run, and does not free one with a route of its own', { timeout: 30_000 }, async (t) => {
+  const { call, file } = await serve(t, { env: { SF_TESTER_PROMOTE: 'auto' } });
+  tested(file, [routeOf('full@x', 'List: full')]);
+  await call('sf_scenario', { plan: states('List: empty', 'List: full') });
+  assert.equal((await run(call, 'List: empty', 'PASS', [open, ['sf_api', check]], false)).body.route.promoted, true);
+  assert.equal(idsOf(await call('sf_scenario', { start: 'List: empty' })), undefined);
+  assert.deepEqual(idsOf(await next(call, 'List: empty', 'List: full')), ['full@x']);
 });
 
 test('route first lists the value each placeholder was saved with, so the saved record can be replayed', { timeout: 30_000 }, async (t) => {

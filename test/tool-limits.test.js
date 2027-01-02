@@ -238,14 +238,62 @@ test('the agent holds the page to a prototype the brief names, and reports what 
   assert.match(raw.match(/^description: .*$/m)[0], /add the line `Prototype: <absolute path>` to its `\.html` file \(save an artifact link to a file first\)/);
   assert.match(agent, /a `Prototype: <path>` line: the absolute path of an `\.html` file that draws the screen\. What it draws is a requirement/);
   assert.match(agent, /`sf_prototype` when it has a `Prototype:` line/);
-  assert.match(agent, /`read` it with `sf_prototype` after `sf_start` and before the plan, so that the scenarios come from what it draws: one for each state \(`press` for one behind a click\), as each user it is for\./);
+  assert.match(agent, /`read` it with `sf_prototype` after `sf_start` and before the plan \(step 5\): `press` for a state behind a click, `root` for one drawn beside others\./);
   assert.match(agent, /In each, bring the page to that state, wait for it \(`sf_wait`\), then `compare`; for a component opened with `sf_go`, give no place\./);
   // An ignore is the way to hide a fault, so its use is bounded, and a control a user must not see still gets a check.
   assert.match(agent, /Leave out notes and sample data with `root` or `ignore`, each `ignore` with its reason, never because an element differs\./);
   assert.match(agent, /What the brief or a note says a user does not see is an `ignore` too, proved with `sf_wait` `gone: true`\./);
   // A tester that read the file's CSS made a check of text-align from it, which failed a good page.
-  assert.match(agent, /The file's source can show which states there are, but take no check from it, only from `sf_prototype`: a style or a structure in it is not the page's\./);
+  assert.match(agent, /The file's source can show which states there are, and its notes who sees what, but take no other check from it, only from `sf_prototype`: a style or a structure in it is not the page's\./);
   assert.match(agent, /a prototype's `unread`, `pictures` and `noCheck` \(`prototypes` in what `sf_end` or `closed` returns\) as not checked/);
+});
+
+// A state is tested because the design draws it: one left out is reported, and one nobody draws is not added.
+test('the agent plans a scenario for each state the design draws, and no other', () => {
+  const raw = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8');
+  const agent = raw.replace(/\s+/g, ' ');
+  const five = agent.match(/ 5\. Turn each requirement .*? 6\. A colour/)[0];
+  // Positive, so that a failed compare overrules a PASS: an error state reads as a negative, which keeps its result.
+  assert.match(five, /Plan one `positive` scenario for each state that the requirement, the brief or its prototype draws or names \(empty, loading, error, long text, many rows, what a user with less access sees\) and each user it is for, with that state as its `technique`/);
+  // The ban is on state scenarios: the checks that try to break the change still run.
+  assert.match(five, /, and no state scenario for one nobody draws\./);
+  assert.match(five, /Then, drawn or not, try to break the change:/);
+  assert.match(five, /In the rule on records below, each is a scenario of the brief; for many rows with no number given, use a list already there; with none there, not tested\./);
+  // What the tester cannot cause is no fault of the page; a state the page should come to and does not is one.
+  assert.match(five, /A state you have no means to cause \(a server error\) stays out of the plan; one already started ends FAIL with a reason that starts `not tested:`\./);
+  assert.match(five, /Report each drawn state you did not run or could not cause as not tested, with why, not under what to fix\./);
+  assert.match(five, /One that does not show after you did what leads to it is a FAIL, bar a short one \(step 6\)\./);
+  // The states of a screen share a requirement, so the server tells their routes apart by title.
+  assert.match(five, /Its route is found by its title: keep that simple and the same from run to run \(requirement, state, and the user by role as the brief names it, never a username\)\./);
+  assert.match(agent, /Expect a persona to be blocked only when the brief or its prototype says so\./);
+  assert.match(agent, /A persona the brief or its prototype \(Read its source\) expects to be blocked from one of them goes in a call without it, and your check for it expects that\./);
+  // A drawing of a part leaves controls out, "New" is found in "New Case", and a text wait never sees an icon.
+  assert.match(agent, /Prove the same way, with `exact` and in the place you `compare`, each control that the normal state draws and this one does not, only inside the area both drawings cover; report the others as not checked\./);
+  assert.match(agent, /A control with no drawn text \(an icon\) takes `sf_measure` in place of `sf_wait`, by role and its `label` in `read`: `selector: 'role=button\[name="Delete"\]'`, `expect` `rendered` 0\./);
+  // A wrong name, a role that only Chrome has and an aria-hidden area all count 0 as well, so the selector proves itself first.
+  assert.match(agent, /The same selector must first read `rendered` 1 or more in the normal state: on 0 there, add `\[include-hidden\]` or use a CSS selector, and when none reads it there, report the control as not checked\./);
+  // A spinner can be shorter than the gap of a watch, and a page load ends one: neither is a fault of the page.
+  assert.match(agent, /For a state that is gone before `compare` reads it \(loading\), `end` the scenario FAIL with the reason `not tested: gone before compare`, open its page again and `start` the same title: `sf_watch` `start` with `everyMs` 50, the click, `sf_wait` for what replaces it, `sf_watch` `stop`\. The samples decide, and you report only this second run\./);
+  assert.match(agent, /With no sample of it, it is a FAIL when the load took more than 1 s \(the click's `clicked` to the wait's `seen`\), else not tested; one that shows only while the page opens is not tested\./);
+  assert.match(agent, /Report its other elements as not checked and, on each replay too, that the saved route does not check that state\./);
+  assert.match(raw.match(/^description: .*$/m)[0], /Name each state of the design that it does not draw \(empty, error\), and what a user with less access lacks\./);
+});
+
+test('sf_scenario takes the state a design draws as a technique', { timeout: 30_000 }, async () => {
+  const { tools: listed } = await client.listTools();
+  const { plan } = listed.find((t) => t.name === 'sf_scenario').inputSchema.properties;
+  assert.match(plan.items.properties.technique.description, /, or the state a design draws \(empty, loading, error\)$/);
+});
+
+// The title a route was saved under is what gives it back to its scenario, so each place that writes or reads one says so.
+test('the tools and the agent say that a route is found by the title it was saved under', { timeout: 30_000 }, async () => {
+  const { tools: listed } = await client.listTools();
+  const of = (name) => listed.find((t) => t.name === name);
+  assert.match(of('sf_scenario').description, /start may return routeFirst, the tested routes saved under this title, else those of its requirement not saved under another title of this run, each with its sf_run_route call/);
+  assert.match(of('sf_scenario').inputSchema.properties.plan.items.properties.title.description, /^its saved route is found by it: keep it the same from run to run$/);
+  assert.match(of('sf_save_route').inputSchema.properties.task.description, /^for a planned scenario, its title; else the check in user terms/);
+  const agent = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' ');
+  assert.match(agent, /save that route with `sf_save_route`, the scenario's title as its `task`, after one replay with `sf_run_route`\./);
 });
 
 // Every literal no('X') reason end gives is named in sf_scenario's description; a no(code) from an error is not scanned.
