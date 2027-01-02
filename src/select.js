@@ -10,7 +10,6 @@ const FIXTURE = 'test/fixture/force-app/main/default/';
 const ACCESS = ['permissionsets', 'profiles'];
 // Every route runs in some app, so an app file takes the smoke slice beside the routes that open or name it.
 const SMOKE_TOO = ['applications'];
-const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const SHAPE = ['fields', 'validationRules', 'recordTypes'];
 // A metadata folder name in the case the rules use (PermissionSets/ is permissionsets/), as the sf CLI on macOS reads it.
 const FOLDERS = ['objects', 'tabs', 'lwc', 'aura', ...ACCESS, ...SMOKE_TOO, ...SHAPE];
@@ -34,7 +33,7 @@ const within = (f, prefix) => f.toLowerCase().startsWith(prefix.toLowerCase());
 
 // The metadata root a file sits under: the fixture project's, else main/default/ or <folder>/main/default/ of a package directory, in any case.
 const rootOf = (f, packages = []) => [FIXTURE, ...packages.map((d) => `${under(d)}main/default/`)].find((r) => within(f, r))
-  ?? packages.map((d) => f.match(new RegExp(`^${esc(under(d))}[^/]+/main/default/`, 'i'))?.[0]).find(Boolean);
+  ?? packages.map((d) => f.match(new RegExp(`^${RegExp.escape(under(d))}[^/]+/main/default/`, 'i'))?.[0]).find(Boolean);
 
 const tested = (cat) => (cat?.combinations || []).filter((e) => e.status === 'tested');
 // A route as it runs: a refreshed baseline changes what a replay reports, not what it does. Its persona is who runs it.
@@ -53,33 +52,43 @@ function reaching(before = {}, after = {}) {
   return { changed, reach };
 }
 
-// The steps whose handler calls each tool module: its tools, a tool with one argument (sf_press.to), with a leading dot the scopeOf argument (a drag's to and a layout
-// expect's have their own) that reaches it, or expect.to, a layout check with a second element.
-// ponytail: not a file that requires it, a call under every step (nav.isId, layer.read) or a bare recordId (lwc.onRecord): the end-of-goal replay finds those.
+// The steps whose handler calls each tool module. Not a file that requires it, a call under every step (nav.isId, layer.read) or a
+// bare recordId (lwc.onRecord): the full replay at the end of a round finds those.
 const TOOLS = {
+  // sf_x: the tool. sf_x.arg: with that argument. sf_x!arg: without it. .arg: any step with that scope. expect.to: a layout check with a second element.
   'src/access.js': ['sf_verify_checks'],
   'src/action.js': ['sf_launch_action'],
   'src/api.js': ['sf_api'],
   'src/apex.js': ['sf_apex'],
   'src/assert.js': ['sf_assert_field'],
+  'src/cascade.js': ['sf_verify_checks'],
   'src/contrast.js': ['sf_measure'],
   'src/discover.js': ['sf_open_record', 'sf_actions', 'sf_form_model', 'sf_object_context'],
   'src/files.js': ['sf_upload_file'],
   'src/form.js': ['sf_edit_record', 'sf_create_record', 'sf_edit_inline', 'sf_set_fields', 'sf_save', 'sf_cancel'],
   'src/drag.js': ['sf_drag', 'expect.to'], // check holds the to of both: a layout expect without one never meets it
+  'src/gate.js': ['sf_verify_checks'],
   'src/go.js': ['sf_go', 'sf_open_record'],
+  'src/improvements.js': ['sf_improvements', 'sf_fix_improvement', 'sf_record_improvement'],
   'src/layer.js': ['sf_on_top', 'sf_measure', '.frame'],
   'src/list.js': ['sf_list'],
   'src/lwc.js': ['sf_lwc_read', '.lwcApiName'],
   'src/modal.js': ['sf_modal', 'sf_launch_action', 'sf_prototype', '.inModal'],
   'src/nav.js': ['sf_open_record', 'sf_open_tab', 'sf_open_list', 'sf_open_related_list', 'sf_search', 'sf_form_model', 'sf_page_snapshot'],
+  'src/navmap.js': ['sf_map_feature'],
+  'src/preflight.js': ['sf_preflight'],
   'src/prototype.js': ['sf_prototype'],
   'src/semantics.js': ['sf_measure', 'sf_press.to', 'sf_prototype'],
+  'src/verify.js': ['sf_verify_checks', 'sf_create_record', 'sf_object_context', 'sf_open_list!listView'], // an object's home reads its describe; every replay connects with it
   'src/watch.js': ['sf_watch'],
 };
-// Under every route (act.js is sf_click and sf_wait) or under none: the smoke slice alone.
-const WIDE = ['act', 'anchors', 'cascade', 'cascade-log', 'checks', 'cli', 'combinations', 'composed', 'errors', 'fit', 'gate', 'improvements', 'index', 'iso', 'navmap', 'page',
-  'preflight', 'replay', 'rule', 'select', 'server', 'session', 'tool-limits', 'validity', 'verify', 'wait', 'window', 'xml'].map((m) => `src/${m}.js`);
+// Of those, the files that no other tool calls: the routes of their tools alone, without the smoke slice.
+const ALONE = ['access', 'cascade', 'contrast', 'drag', 'files', 'gate', 'go', 'improvements', 'navmap', 'preflight', 'verify', 'watch'].map((m) => `src/${m}.js`);
+// No route that passes runs a line of these: a replay explains a red alone, and this file picks the routes.
+const IN_NONE = /^src\/(explain\/|select\.js$)/;
+// Under every route, or under many tools (act.js is sf_click and sf_wait): the smoke slice alone.
+const WIDE = ['act', 'anchors', 'cascade-log', 'checks', 'cli', 'combinations', 'composed', 'errors', 'fit', 'index', 'iso', 'page',
+  'replay', 'rule', 'server', 'session', 'tool-limits', 'validity', 'wait', 'window', 'xml'].map((m) => `src/${m}.js`);
 
 // The first tested route of each container, in catalogue order: one route through every kind of page.
 function smoke(entries) {
@@ -124,7 +133,7 @@ function select(files, before, after, labels = {}, packages = [], at = (p) => p)
       const shape = type === 'objects' && SHAPE.includes(kind);
       if (shape) wide.from.push(`${f} (data shape)`);
       const routesNaming = (n) => {
-        const re = new RegExp(`(?<!\\w)${esc(n)}(?!\\w)`);
+        const re = new RegExp(`(?<!\\w)${RegExp.escape(n)}(?!\\w)`);
         return now.filter((e) => re.test(text.get(e.id))).map((e) => e.id);
       };
       // A tab or app selects every route that opens it or names it by any of its names, in any case and as the route
@@ -134,7 +143,7 @@ function select(files, before, after, labels = {}, packages = [], at = (p) => p)
         const want = new Set(all.map(fold));
         const opening = now.filter((e) => OPENS[type](e).some((v) => v != null && want.has(fold(v)))).map((e) => e.id);
         const forms = [...new Set(all.flatMap((n) => [n, JSON.stringify(n).slice(1, -1)]))];
-        const re = new RegExp(`(?<!\\w)(?:${forms.map(esc).join('|')})(?!\\w)`, 'i');
+        const re = new RegExp(`(?<!\\w)(?:${forms.map(RegExp.escape).join('|')})(?!\\w)`, 'i');
         const reached = new Set(all.length ? [...opening, ...now.filter((e) => re.test(text.get(e.id))).map((e) => e.id)] : []);
         if (!reached.size) { if (!SMOKE_TOO.includes(type)) wide.from.push(`${f} (no route names ${all.join(' or ')})`); continue; }
         reached.forEach((id) => hits.add(id));
@@ -154,7 +163,8 @@ function select(files, before, after, labels = {}, packages = [], at = (p) => p)
       || /^automation-scan\/.*\.(js|json)$/.test(f) || f.startsWith('.github/workflows/') || f.startsWith('test/fixture/')) {
       // src/ requires the scan's code, so a change there reaches what a change of src/ does.
       // The CI steps and the fixture project (sfdx-project.json, config) run before any route.
-      wide.from.push(f);
+      if (IN_NONE.test(f)) continue;
+      if (!ALONE.includes(f)) wide.from.push(f);
       if (TOOLS[f]) { TOOLS[f].forEach((t) => stepping.add(t)); tools.from.push(f); }
     } else if (/(^|\/)(sfdx-project\.json|\.forceignore)$/.test(f)) {
       // A project file decides what deploys (a package added or removed, a path ignored): smoke, as the fixture's do.
@@ -166,9 +176,10 @@ function select(files, before, after, labels = {}, packages = [], at = (p) => p)
   }
   fixture.ids = now.filter((e) => hits.has(e.id)).map((e) => e.id);
   if (wide.from.length) wide.ids = smoke(now);
-  tools.ids = now.filter((e) => stepsOf(e).some((s) => stepping.has(s.tool) || (s.args?.expect?.to && stepping.has('expect.to')) || [s.args, s.args?.to, s.args?.expect?.to].some((a) => Object.entries(a || {}).some(([k, v]) => v && (stepping.has(`.${k}`) || stepping.has(`${s.tool}.${k}`)))))).map((e) => e.id);
+  const without = [...stepping].filter((t) => t.includes('!')).map((t) => t.split('!'));
+  tools.ids = now.filter((e) => stepsOf(e).some((s) => stepping.has(s.tool) || without.some(([t, k]) => s.tool === t && !s.args?.[k]) || (s.args?.expect?.to && stepping.has('expect.to')) || [s.args, s.args?.to, s.args?.expect?.to].some((a) => Object.entries(a || {}).some(([k, v]) => v && (stepping.has(`.${k}`) || stepping.has(`${s.tool}.${k}`)))))).map((e) => e.id);
   const all = new Set([catalogue, fixture, wide, tools].flatMap((r) => r.ids));
   return { reasons: [catalogue, fixture, wide, tools], ids: now.filter((e) => all.has(e.id)).map((e) => e.id) };
 }
 
-module.exports = { select, names, rootOf, under, within, smoke, FIXTURE, TOOLS, WIDE };
+module.exports = { select, names, rootOf, under, within, smoke, FIXTURE, TOOLS, WIDE, ALONE };

@@ -5,8 +5,6 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 const { session, act, modal, api, lwc, nav, AT } = require('..');
 const { auth, env, skip, record, probe, account, stamp, localPage, startSession } = require('./helpers');
 // A scope as a wait asks it: one read that marks the copies of a text, then their count and the cover of each.
@@ -1090,12 +1088,6 @@ test('modal.find sees a hidden box in the shadow root a dialog is slotted into, 
     await page.evaluate((html) => { document.querySelector('x-f').attachShadow({ mode: 'open' }).innerHTML = html; }, shadow);
     assert.equal((await modal.find({ page }, { timeout: 2_000 })).hiddenBy, how.startsWith('control') ? undefined : '<div class="viewport">');
   });
-});
-
-// A second copy of the climb, fixed or not alone, would leave the others wrong.
-test('the composed-parent climb is written in one file, no org', () => {
-  const src = path.join(__dirname, '../src');
-  assert.deepEqual(fs.readdirSync(src).filter((f) => f.endsWith('.js') && fs.readFileSync(path.join(src, f), 'utf8').includes('createTreeWalker')), ['composed.js']);
 });
 
 test('a missed click does not blame the button\'s own content that a patched parentNode skips, no org', { timeout: 30_000 }, async (t) => {

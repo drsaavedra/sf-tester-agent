@@ -1239,7 +1239,7 @@ in the repo, tracked or new, a project in a subfolder too, and takes each one's 
   smoke slice, as `(metadata)` and `(project)` (the fixture's own project files under `test/fixture/` print with no
   tag). Paths match in any case, and a package directory of `.` holds every
   file under its project's folder, which for the top `sfdx-project.json` is the whole repo.
-- The smoke slice is the first route of each container without `sideEffects`, about 36. Changes to `src/`, the
+- The smoke slice is the first route of each container without `sideEffects`, about 36. Changes to most files of `src/`, the
   code of `automation-scan/` (`src/` uses it), `package.json`, `.github/workflows`, a permission set or profile, an app
   (every route runs in one), the fixture project outside `force-app`, or a fixture or package file no route names
   select it.
@@ -1247,10 +1247,16 @@ in the repo, tracked or new, a project in a subfolder too, and takes each one's 
   routes with a step that file is for, under `tools`: a step of its tool, or any step aimed at a component
   (`lwcApiName`, for `lwc.js`), a modal (`inModal`, for `modal.js`) or an iframe (`frame`, for `layer.js`).
   A change to `drag.js` also selects each layout check that has `expect.to`, because `drag.js` checks the keys of `to`.
+  A change to `verify.js` also selects each `sf_open_list` that has no `listView`, because that step asks it
+  for the describe of the object.
   A change to `semantics.js` selects each `sf_measure` and each `sf_press` that has `to`. A route that reaches
   the file another way is not selected, and the full replay finds that: through a file that requires it, or by a
   call every step makes (`layer.js` reads the page under each click).
   A file under every route (`act.js`, `session.js`, `server.js`) selects the smoke slice alone.
+- A tool's file that no other tool calls (the `ALONE` list in `src/select.js`, for example `drag.js`, `go.js` and
+  `verify.js`) selects the routes of its tools without the smoke slice. When no route uses its tool, as for
+  `preflight.js`, it selects nothing. A change under `src/explain/` or in `src/select.js` also selects nothing. A route that
+  passes does not run that code: `replay` explains a failure only, and `select.js` only chooses the routes.
 - Docs and tests outside every package directory select nothing. With a package directory of `.`, a doc or a test
   under that project's folder takes the smoke slice as `(metadata)`, except a file under `test/fixture/` or `src/`,
   which takes it by the rules above and prints with no tag.
@@ -1395,9 +1401,9 @@ The `replay-routes` job in `.github/workflows/validation.yml` replays the fixtur
 org. The workflow runs by hand at the end of each development phase, and each week on Sunday at 16:00 UTC; `pull_request:` and `push:` come
 back under `on:` to restore per-PR runs. With them on, a pull request replays only the routes it affects, with `--since`
 its base branch. A separate plan job works
-that out first, so a pull request that affects none never waits for the org. The full suite takes about 40 minutes,
-so it runs by hand or in the weekly run, on `main`. The weekly run replays the routes only. It does not run the
-`npm test` shards. Without the secret of step 3, the weekly run fails and names the secret. The replay step passes `--app`
+that out first, so a pull request that affects none never waits for the org. On that org a replay of all the routes took
+28 to 40 minutes, so it runs by hand or in the weekly run, on `main`. The weekly run replays the routes only. It does not
+run the `npm test` shards. Without the secret of step 3, the weekly run fails and names the secret. The replay step passes `--app`
 with the Sales app, so each run starts there whatever app the last run left the org's user in. It runs one at a time. Each deploy sends all
 of `force-app` and adds a version to every flow, and Salesforce stops at 50 per flow, so a run deploys only when the
 fixture changed: a pull request when its diff touches `force-app` or `sfdx-project.json`, and a run on
@@ -1987,14 +1993,50 @@ The tests read `SF_TESTER_ORG`, `SF_TESTER_USER` and `SF_TESTER_REPLAY_ONLY`: se
 
 ## Tests
 
-`npm test` runs everything. The org tests skip unless `SF_TESTER_ORG` (an org alias) and `SF_TESTER_USER` point at
+Run only the tests that your change reaches:
+
+```sh
+node test/run.js --since main          # the test files that the diff from main reaches
+node test/run.js --since main --list   # print them, and do not run them
+```
+
+- The command compares each changed file with the merge base of the ref and `HEAD`. It also reads the edits that are
+  not committed and the new files. It finds the declarations (functions, constants, tools) that changed.
+- `test/reach.json` records which declarations each test file ran. A changed function selects the test files that ran
+  it. A changed constant, or a function that runs in the page, selects the test files of the code that names it.
+- A changed test file selects itself. A test file that names a changed file by its path is always selected.
+- A source file that is newer than the record selects the test files of the code that names it. A test file that is newer
+  than the record is selected by each file that it loads.
+- A change to what `npm` installs (`package-lock.json`, or `package.json` but not only its scripts) selects every test file.
+- Before the tests run, the command prints the routes that the change reaches, and the `replay` command for them.
+- It also names the test files that need an org and that use a changed file or one of its tools, and it counts those that
+  only load one. The record does not know what these tests run, because they skip without an org: run them by hand.
+
+`node test/run.js --record` runs the whole suite and writes `test/reach.json` again. Do this at the end of a round of
+pull requests. The record can be older than the code: a test that started to call a function after the record was made is
+not selected by a change to that function. The whole suite at the end of the round finds a failure of that type.
+
+To run one test, give its name and its file:
+
+```sh
+node test/run.js --name "names reads the component a fixture file defines from its path" test/select.test.js
+```
+
+Give a subtest by its own name. Give it as `"parent > subtest"` when the code makes its name, or when two tests have a
+subtest of that name: the command then runs nothing and prints the names. The command exits 1 when no test of that name
+ran, or when that test was skipped. Do not use `node --test --test-name-pattern` for this: it prints `pass 1` when no
+test has the name.
+
+`npm test` runs everything. Run it once at the end of a round of pull requests, over all of them together. The org tests skip unless `SF_TESTER_ORG` (an org alias) and `SF_TESTER_USER` point at
 a scratch org with `test/fixture` deployed. `SF_TESTER_USER` is the username of the fixture's platform user (from
 `test/fixture/config/platform-user-def.json`), not the org's admin: the tests log in as it and expect its limits.
 
-Before you close a goal whose pull requests changed `src/` (other than `src/combinations.json`), replay every tested
-route on that scratch org, once, at the goal's final commit. A pull request does not wait for it: with per-PR CI on, its CI replays the
-smoke slice and the routes with a step the changed tool file is for, so a change that breaks any other route is found
-by the full replay at the goal's close.
+Before you close a goal whose pull requests changed `src/`, replay the routes that the goal reaches on that scratch
+org, with `replay --since <commit the goal started from>`. Replay every tested route once at the end of a round of pull
+requests. That replay finds a route that a change breaks in a way that `--since` does not follow. Also replay every
+route by hand for a new Salesforce release, a new Chrome or a change to the org itself.
+
+To replay every route:
 
 1. Once for the org: do steps 1, 2, 4 and 6 of "This repo's validation org", then open the `SF_TESTER_USER` record
    once as the admin (the second half of step 5; the user already exists).
@@ -2005,6 +2047,6 @@ by the full replay at the goal's close.
      node --test test/combinations.test.js
    ```
 
-   It skips only the routes marked `sideEffects` and takes about 20 minutes on a scratch org.
-3. If a route fails, run it again alone with `SF_TESTER_REPLAY_ONLY='^(<id>|<id>)$'`. Close the goal only when
+   It skips only the routes marked `sideEffects`. It takes as long as a full `replay`: 60 to 85 minutes on a scratch org.
+3. If a route fails, run it again alone with `SF_TESTER_REPLAY_ONLY='^(<id>|<id>)$'`. Close the round only when
    every route passes.

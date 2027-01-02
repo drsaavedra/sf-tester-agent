@@ -354,10 +354,9 @@ test('a stale route is a red subtest; a sideEffects route and an unplanned one a
   assert.ok(!subtest({ status: 'fail', step: 2, error: 'boom' }).skip, 'control: a red route is run');
 });
 
-// About 3.3 s an entry: 295 entries run 16 min, past the 15 min this had.
-// The CLI's replay, records from the catalogue's placeholders. SF_TESTER_REPLAY_ONLY (a regex on the id) replays a
-// slice; a sideEffects entry (a Flow Error email) runs only with SF_TESTER_REPLAY_SIDE_EFFECTS=1.
-test('every tested route replays on the fixture org', { skip, timeout: 2_400_000 }, async (t) => {
+// The CLI's replay: 60 to 85 min on a scratch org, twice that when every route fails and runs again. SF_TESTER_REPLAY_ONLY (a
+// regex on the id) replays a slice; a sideEffects entry (a Flow Error email) runs only with SF_TESTER_REPLAY_SIDE_EFFECTS=1.
+test('every tested route replays on the fixture org', { skip, timeout: 10_800_000 }, async (t) => {
   const { results, cleanup } = await replay({ org: env.org, file: combinations.BUNDLED, only: process.env.SF_TESTER_REPLAY_ONLY, sideEffects: process.env.SF_TESTER_REPLAY_SIDE_EFFECTS === '1' });
   const byId = new Map(results.map((r) => [r.id, r]));
   for (const entry of combinations.list({ file: combinations.BUNDLED }).filter((c) => c.status === 'tested')) {
