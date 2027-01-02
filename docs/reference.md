@@ -1771,9 +1771,14 @@ Two records are the same check when all of these are the same:
 - The user, in `user`. An `sf_api` read with `as: "admin"` has the owner of the org alias as its user.
 - The page size, in `viewport`, when the check reads the page. An `sf_wait` in a popup has the size of the first page. After `sf_viewport` resizes a popup
   that opened with its own size, a wait in it has the size of the popup and `popup: true`, thus it is a different check. An `sf_api` check and an `sf_assert_field` with `via: "api"` have no `viewport`.
+- The display density, in `density`, when the check reads the page and the checks of that user in the scenario name two densities. Thus a pass at `Compact` does not
+  remove a FAIL at `Comfy`, and the scenario gives a FAIL. When the page does not tell its density, or loads again at a different one during the check, an `sf_measure` or
+  an `sf_on_top` check has `density: null`, and other checks have no `density`. Such a check has the density that the checks before and after it name, if both name the same one.
+  If they do not, or if an `sf_wait` for `Refresh Now` is between them, the check removes no FAIL. Its own FAIL goes away only
+  when the same check passes at both densities after it. The tool reads the density for a maximum of 1 second.
+  A check of only `density`, and an `sf_wait` with only `Refresh Now` and `gone: true`, do not use the density: a retry of them is the same check.
 
-The record of an `sf_measure` or an `sf_on_top` check also has `density`, the display density of the page, or `null`. It is not in the list above. Thus a
-pass at `Compact` removes a FAIL of the same check at `Comfy`. Use one scenario for each density.
+Use one scenario for each density, so that the report gives a verdict for each.
 
 The `kind` of a scenario does not change while the scenario is open. A `plan` that changes it gives `BAD_ARGS`, and the tool applies nothing of that call.
 An open scenario that no plan named is positive. End the scenario, plan it with the other `kind`, then start it again.
