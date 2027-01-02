@@ -17,7 +17,7 @@ function follow() {
     const real = cp[name];
     cp[name] = (cmd, args, o) => {
       const [list, opts] = Array.isArray(args) ? [args, o] : [[], args ?? o];
-      return real(cmd, list, opts?.env ? { ...opts, env: { ...opts.env, ...more } } : opts);
+      return real(cmd, list, opts?.env && !opts.env.REACH_DIR ? { ...opts, env: { ...opts.env, ...more } } : opts); // one that records elsewhere keeps its own
     };
   }
 }
@@ -44,7 +44,10 @@ function record() {
 }
 
 // The runner itself (node --test) runs no test, and a file from outside the repo (the sf CLI) has nothing to record.
-if (REACH_DIR) {
+// Once: a second reading of the counts would find them at zero.
+const once = Symbol.for('sf-tester reach');
+if (REACH_DIR && !globalThis[once]) {
+  globalThis[once] = true;
   follow();
   if (!process.execArgv.includes('--test') && (process.argv[1] || '').startsWith(`${REACH_ROOT}/`)) record();
 }

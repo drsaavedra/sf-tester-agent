@@ -110,7 +110,7 @@ function reachOf(tests, records, root = ROOT) {
   records.forEach((ran, i) => {
     for (const [file, offsets] of Object.entries(ran)) {
       if (file.endsWith('.test.js') || !fs.existsSync(path.join(root, file))) continue; // a test selects itself; a copy a test made is gone
-      for (const o of offsets) ((files[file] ??= Object.create(null))[nameAt(file, o)] ??= new Set()).add(i);
+      for (const o of [0, ...offsets]) ((files[file] ??= Object.create(null))[nameAt(file, o)] ??= new Set()).add(i);
     }
   });
   const ranges = (set) => [...set].sort((a, b) => a - b).reduce((out, n) => { const r = out.at(-1); if (r && r[1] === n - 1) r[1] = n; else out.push([n, n]); return out; }, []).map(([a, b]) => (a === b ? `${a}` : `${a}-${b}`)).join();

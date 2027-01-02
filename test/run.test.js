@@ -84,7 +84,7 @@ test('the map names the declaration that each recorded function starts in', () =
   fs.writeFileSync(path.join(root, 'src/a.js'), src);
   fs.writeFileSync(path.join(root, 'own.test.js'), '');
   const at = (s) => src.indexOf(s);
-  assert.deepEqual(reachOf(['t0', 't1', 't2', 't3'], [{ 'src/a.js': [0] }, { 'src/a.js': [0, at('() => 1'), at('function valueOf')] }, { 'src/a.js': [0, at('(x) =>')] }, { 'src/a.js': [0, at('function two')], 'gone.js': [0], 'own.test.js': [0] }], root),
+  assert.deepEqual(reachOf(['t0', 't1', 't2', 't3'], [{ 'src/a.js': [0] }, { 'src/a.js': [0, at('() => 1'), at('function valueOf')] }, { 'src/a.js': [at('(x) =>')] }, { 'src/a.js': [0, at('function two')], 'gone.js': [0], 'own.test.js': [0] }], root),
     { tests: ['t0', 't1', 't2', 't3'], files: { 'src/a.js': { '': '0-3', one: '1', two: '2-3', valueOf: '1' } } });
 });
 
@@ -108,6 +108,20 @@ c.stdout.on('data', () => c.kill());
   const merged = reachOf(records.map((_, i) => `${i}`), records, root).files;
   assert.deepEqual(Object.keys(merged['own.js']).sort(), ['', "c.stdout.on('data', () => c.kill());", 'near']);
   assert.equal(merged['far child.js'].far.split(/[-,]/).length, 2, 'both children');
+});
+
+// So that this file can be recorded itself: its own recordings are kept apart from the one around them.
+test('a recording inside a recording keeps what each one saw', { timeout: 60_000 }, () => {
+  const [outer, inner] = ['outer', 'inner'].map((n) => { const d = path.join(root, n); fs.mkdirSync(d); return d; });
+  fs.copyFileSync(path.join(__dirname, 'record-reach.js'), path.join(root, 'again.js')); // the recorder of another checkout
+  fs.writeFileSync(path.join(root, 'in.js'), 'const mine = () => 1;\nmine();\n');
+  fs.writeFileSync(path.join(root, 'out.js'), `const env = { ...process.env, REACH_DIR: ${JSON.stringify(inner)}, NODE_OPTIONS: process.env.NODE_OPTIONS + ' --require="' + __dirname + '/again.js"' };
+require('node:child_process').spawnSync(process.execPath, [__dirname + '/in.js'], { env });\n`);
+  const r = spawnSync(process.execPath, [path.join(root, 'out.js')], { encoding: 'utf8', env: { ...env, REACH_DIR: outer, REACH_ROOT: root, NODE_OPTIONS: preload('') } });
+  assert.equal(r.status, 0, r.stderr);
+  const saw = (dir) => fs.readdirSync(dir).map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')));
+  assert.deepEqual(saw(outer).map(Object.keys), [['out.js']]);
+  assert.deepEqual(saw(inner).map((x) => x['in.js']), [[0, 'const mine = '.length]]);
 });
 
 // A repo of its own with this repo's source and command, and two small tests.
