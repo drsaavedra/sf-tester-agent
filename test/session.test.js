@@ -304,6 +304,31 @@ test('currentApp answers no app at once on a page without Aura', { timeout: 30_0
   assert.ok(Date.now() - t0 < 3_000, `took ${Date.now() - t0} ms`);
 });
 
+// Each page is its own list of answers, one for each read.
+test('the density of a call is the one of the page it read, and none when it changed or is not known, no org', async () => {
+  const at = async (pages, { opens, to } = {}) => {
+    const s = { page: pages[0] };
+    const after = session.densityFrom(s, async (page) => { const a = page.shift(); if (a instanceof Error) throw a; return a; }, opens);
+    if (to) s.page = pages[1];
+    return after();
+  };
+  for (const [what, got, expected] of [
+    ['no change', at([['Comfy', 'Comfy']]), 'Comfy'], ['loaded again at another', at([['Comfy', 'Compact']]), null], ['still loading first', at([[null, 'Compact']]), 'Compact'], ['gone at the end', at([['Comfy', null]]), null],
+    ['too busy first', at([['busy', 'Compact']]), null], ['too busy at the end', at([['Comfy', 'busy']]), null], ['too busy at both', at([['busy', 'busy']]), null], ['too busy after a load', at([[null, 'busy']]), null],
+    ['a call that opens its page', at([['Compact']], { opens: true }), 'Compact'], ['one that ends in another window', at([['Comfy'], ['Compact']], { to: true }), 'Compact'],
+  ]) assert.equal(await got, expected, what);
+  await assert.rejects(at([[new Error('a fault in the read'), 'Comfy']]), /a fault in the read/);
+  const early = session.densityFrom({ page: 'p' }, async () => { throw new Error('a fault in the read'); });
+  await new Promise((done) => { setImmediate(done); }); // the call still runs: nobody waits for the first read yet
+  await assert.rejects(early(), /a fault in the read/);
+  const s = { page: ['Comfy'], windows: [{ isClosed: () => true, url: () => 'popup' }], left: [] };
+  const first = { isClosed: () => false, url: () => 'first' };
+  s.windows.unshift(first);
+  const asked = [];
+  await session.densityFrom(s, async (page) => { asked.push(page === first); return 'Comfy'; })();
+  assert.deepEqual(asked, [true, true], 'the window in front once a popup closed');
+});
+
 // Lightning keeps the config under a minified key of $A, and answers an empty text when it has set no density.
 test('density is the one the page was drawn at, and null when the page does not say, no org', { timeout: 30_000 }, async (t) => {
   const page = await localPage(t);
