@@ -1247,6 +1247,8 @@ in the repo, tracked or new, a project in a subfolder too, and takes each one's 
   routes with a step that file is for, under `tools`: a step of its tool, or any step aimed at a component
   (`lwcApiName`, for `lwc.js`), a modal (`inModal`, for `modal.js`) or an iframe (`frame`, for `layer.js`).
   A change to `drag.js` also selects each layout check that has `expect.to`, because `drag.js` checks the keys of `to`.
+  A change to `verify.js` also selects each `sf_open_list` that has no `listView`, because that step asks it
+  for the describe of the object.
   A change to `semantics.js` selects each `sf_measure` and each `sf_press` that has `to`. A route that reaches
   the file another way is not selected, and the full replay finds that: through a file that requires it, or by a
   call every step makes (`layer.js` reads the page under each click).
@@ -1399,9 +1401,9 @@ The `replay-routes` job in `.github/workflows/validation.yml` replays the fixtur
 org. The workflow runs by hand at the end of each development phase, and each week on Sunday at 16:00 UTC; `pull_request:` and `push:` come
 back under `on:` to restore per-PR runs. With them on, a pull request replays only the routes it affects, with `--since`
 its base branch. A separate plan job works
-that out first, so a pull request that affects none never waits for the org. The full suite takes about 40 minutes,
-so it runs by hand or in the weekly run, on `main`. The weekly run replays the routes only. It does not run the
-`npm test` shards. Without the secret of step 3, the weekly run fails and names the secret. The replay step passes `--app`
+that out first, so a pull request that affects none never waits for the org. On that org a replay of all the routes took
+28 to 40 minutes, so it runs by hand or in the weekly run, on `main`. The weekly run replays the routes only. It does not
+run the `npm test` shards. Without the secret of step 3, the weekly run fails and names the secret. The replay step passes `--app`
 with the Sales app, so each run starts there whatever app the last run left the org's user in. It runs one at a time. Each deploy sends all
 of `force-app` and adds a version to every flow, and Salesforce stops at 50 per flow, so a run deploys only when the
 fixture changed: a pull request when its diff touches `force-app` or `sfdx-project.json`, and a run on
@@ -2007,8 +2009,8 @@ node test/run.js --since main --list   # print them, and do not run them
   than the record is selected by each file that it loads.
 - A change to what `npm` installs (`package-lock.json`, or `package.json` but not only its scripts) selects every test file.
 - Before the tests run, the command prints the routes that the change reaches, and the `replay` command for them.
-- It also names the test files that load a changed file and have tests that need an org. The record does not know what
-  these tests run, because they skip without an org: run them by hand.
+- It also names the test files that need an org and that name a changed file or one of its tools. The record does not know
+  what these tests run, because they skip without an org: run them by hand.
 
 `node test/run.js --record` runs the whole suite and writes `test/reach.json` again. Do this at the end of a round of
 pull requests. The record can be older than the code: a test that started to call a function after the record was made is
@@ -2021,8 +2023,9 @@ node test/run.js --name "names reads the component a fixture file defines from i
 ```
 
 Give a subtest by its own name. Give it as `"parent > subtest"` when the code makes its name, or when two tests have a
-subtest of that name. The command exits 1 when no test of that name ran, or when that test was skipped. Do not use `node --test --test-name-pattern` for this: it prints
-`pass 1` when no test has the name.
+subtest of that name: the command then runs nothing and prints the names. The command exits 1 when no test of that name
+ran, or when that test was skipped. Do not use `node --test --test-name-pattern` for this: it prints `pass 1` when no
+test has the name.
 
 `npm test` runs everything. Run it once at the end of a round of pull requests, over all of them together. The org tests skip unless `SF_TESTER_ORG` (an org alias) and `SF_TESTER_USER` point at
 a scratch org with `test/fixture` deployed. `SF_TESTER_USER` is the username of the fixture's platform user (from
