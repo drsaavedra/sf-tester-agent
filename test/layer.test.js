@@ -7,7 +7,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { session, lwc, act, modal, layer } = require('..');
-const { expectReading, map } = require('../src/checks');
+const { expectReading, expectRelations, map } = require('../src/checks');
 const { auth, env, skip, probe, localPage, startSession } = require('./helpers');
 
 test('layer', { skip, timeout: 300_000 }, async (t) => {
@@ -213,9 +213,170 @@ test('layer measure, no org', { timeout: 30_000 }, async (t) => {
     assert.deepEqual([framed.elements[0].visible, framed.inView], [0, 0], 'in an iframe that CSS hides');
   });
 
-  await t.test('a name and a selector together are refused', async () => {
-    await assert.rejects(layer.measure(body, { name: 'Go', selector: 'button' }), { code: 'BAD_ARGS' });
+  await t.test('a page with no aim is refused', async () => {
     await assert.rejects(layer.measure(page), { code: 'BAD_ARGS' });
+  });
+});
+
+// Two controls and the button they sit beside, a hidden and a boxless one, and the button's own row, which it is centred in.
+test('layer relate reads two elements in one state of the page, no org', { timeout: 60_000 }, async (t) => {
+  const page = await localPage(t);
+  const body = page.locator('body');
+  const at = (x, y, width, height, css = '') => `style="position:absolute;left:${x}px;top:${y}px;width:${width}px;height:${height}px;${css}"`;
+  const open = (more = '') => page.setContent(`<section ${at(0, 0, 400, 60)}><button class="c" ${at(10, 10, 80, 40)}>Clear</button><button class="c" ${at(100, 10, 80, 40)}>Copy</button><button id="add" ${at(190, 10, 20, 40)}>Add</button></section>
+    <button id="hidden" ${at(10, 10, 80, 40, 'visibility:hidden')}>Hidden</button><button id="gone" style="display:none">Gone</button>${more}`);
+  await open();
+  const held = async (aim, to, relations, toScope = body) => expectRelations(await layer.relate(body, { timeout: 1_000, ...aim }, toScope, { timeout: 1_000, ...to }), { relations });
+  const code = (c, re = /./) => (e) => e.code === c && re.test(e.message);
+
+  await t.test('one element, every match of a selector, and a box it is centred in', async () => {
+    const r = await held({ name: 'Clear' }, { name: 'Add' }, ['leftOf', 'sameRow', 'alignedTop']);
+    assert.deepEqual([r.elements[0].rect.right, r.to.rect.x, r.to.label, r.to.shown, r.elements[0].hides], [90, 190, 'Add', undefined, undefined]);
+    assert.equal((await held({ selector: '.c' }, { selector: '#add' }, ['leftOf', 'sameRow', 'centredY'])).count, 2);
+    await held({ name: 'Add' }, {}, ['centredX', 'centredY'], page.locator('section'));
+    await assert.rejects(held({ selector: 'section button' }, { selector: '#hidden' }, ['alignedTop']), code('MEASURE_MISMATCH', /"Hidden" has no box or is hidden/));
+    await assert.rejects(held({ selector: '.c' }, { name: 'Copy', nth: 1 }, ['leftOf']), code('BAD_ARGS', /one of those the selector matches/));
+    await assert.rejects(held({ selector: '.c' }, { selector: 'section' }, ['centredX']), code('MEASURE_MISMATCH', /2 of 2 matches fail/));
+  });
+
+  await t.test('nth picks one match of a selector on either side, and to must be one', async () => {
+    assert.deepEqual((await held({ selector: '.c', nth: 1 }, { selector: '.c', nth: 2 }, ['leftOf'])).count, 1);
+    await assert.rejects(held({ name: 'Add' }, { selector: '.c' }, ['rightOf']), code('AMBIGUOUS'));
+    await assert.rejects(held({ name: 'Add' }, { selector: '.none' }, ['rightOf']), code('NOT_FOUND'));
+  });
+
+  await t.test('a name or a row beside a selector is refused, on either side and with no relation', async () => {
+    await assert.rejects(layer.measure(body, { name: 'Add', selector: '.c' }), code('BAD_ARGS', /a selector and name/));
+    await assert.rejects(held({ selector: '.c', row: 'Ada' }, { name: 'Add' }, ['leftOf']), code('BAD_ARGS', /a selector and row/));
+    await assert.rejects(held({ name: 'Clear' }, { selector: '#add', text: 'Add' }, ['leftOf']), code('BAD_ARGS', /expect\.to gives a selector and text/));
+  });
+
+  await t.test('nth beside a selector with no relation, and an empty selector on either side, are refused', async () => {
+    await assert.rejects(layer.measure(body, { selector: '.c', nth: 2 }), code('BAD_ARGS', /read match 2 at elements\.1/));
+    await assert.rejects(layer.measure(body, { selector: '' }), code('BAD_ARGS', /the call gives an empty selector/));
+    await assert.rejects(held({ name: 'Clear' }, { selector: '' }, ['leftOf']), code('BAD_ARGS', /expect\.to gives an empty selector/));
+  });
+
+  await t.test('the element itself is no other element, however it is aimed', async () => {
+    await assert.rejects(held({ name: 'Add' }, { selector: '#add' }, ['sameRow']), code('BAD_ARGS', /the element itself/));
+  });
+
+  await t.test('the page keeps no handle of an element, after a pass or a refusal', async () => {
+    const proto = Object.getPrototypeOf(body);
+    const real = { one: proto.elementHandle, all: proto.elementHandles };
+    const made = [];
+    proto.elementHandle = async function (...a) { const h = await real.one.apply(this, a); made.push(h); return h; };
+    proto.elementHandles = async function (...a) { const hs = await real.all.apply(this, a); made.push(...hs); return hs; };
+    try {
+      await held({ selector: '.c' }, { name: 'Add' }, ['leftOf']);
+      await assert.rejects(held({ selector: 'section button' }, { name: 'Add' }, ['leftOf']), code('BAD_ARGS'));
+    } finally { Object.assign(proto, { elementHandle: real.one, elementHandles: real.all }); }
+    const live = await Promise.all(made.map((h) => h.evaluate(() => true).catch(() => false)));
+    assert.deepEqual([made.length >= 7, live.filter(Boolean).length], [true, 0], `of ${made.length}`);
+  });
+
+  await t.test('no box, hidden and no match hold nothing', async () => {
+    for (const aim of [{ selector: '#gone' }, { selector: '#hidden' }]) await assert.rejects(held(aim, { name: 'Add' }, ['leftOf']), code('MEASURE_MISMATCH', /holds no relation/), aim.selector);
+    await assert.rejects(held({ selector: '.none' }, { name: 'Add' }, ['leftOf']), code('MEASURE_MISMATCH', /no element matches/));
+  });
+
+  await t.test('in an iframe both are in page px, and an iframe that CSS hides hides what it holds', async () => {
+    const frame = (css) => `<iframe srcdoc="<button style='position:absolute;left:0;top:0;width:50px;height:40px'>In</button>" ${at(300, 10, 100, 60, `border:0;${css}`)}></iframe>`;
+    await open(frame(''));
+    assert.equal((await held({ frame: 'iframe', name: 'In' }, { name: 'Add' }, ['rightOf', 'alignedTop'])).elements[0].rect.x, 300);
+    assert.equal((await held({ name: 'Add' }, { selector: 'iframe' }, ['leftOf', 'alignedTop'])).to.rect.width, 100, 'the iframe itself, by its selector');
+    await open(frame('content-visibility:hidden'));
+    await assert.rejects(held({ frame: 'iframe', text: 'In' }, { name: 'Add' }, ['rightOf']), code('MEASURE_MISMATCH', /"In" has no box or is hidden/));
+  });
+
+  await t.test('an iframe of another site, as a Visualforce page is, is compared with the page around it', async () => {
+    const server = require('node:http').createServer((_, res) => { res.setHeader('Content-Type', 'text/html'); res.end('<button style="position:absolute;left:0;top:0;height:40px">Far</button>'); });
+    await new Promise((r) => server.listen(0, r));
+    try {
+      await page.goto(`http://127.0.0.1:${server.address().port}`); // localhost is another site, so its frame has a process of its own
+      await open(`<iframe src="http://localhost:${server.address().port}" ${at(300, 10, 100, 60, 'border:0')}></iframe>`);
+      await held({ frame: 'iframe', name: 'Far' }, { name: 'Add' }, ['rightOf', 'sameRow']);
+      await held({ name: 'Add' }, { frame: 'iframe', name: 'Far' }, ['leftOf', 'sameRow']);
+    } finally { server.closeAllConnections(); server.close(); }
+  });
+
+  await t.test('a move between the two reads is read again, and one that does not stop is no reading', async () => {
+    // Reading Add moves Clear under it: times says how often.
+    const moving = async (times) => {
+      await open();
+      await page.evaluate((n) => {
+        const [add, clear] = [document.querySelector('#add'), document.querySelector('.c')];
+        const box = add.getBoundingClientRect.bind(add);
+        add.getBoundingClientRect = () => { if (n-- > 0) clear.style.top = `${parseInt(clear.style.top, 10) + 50}px`; return box(); };
+      }, times);
+    };
+    await moving(1);
+    await assert.rejects(held({ name: 'Clear' }, { name: 'Add' }, ['sameRow']), (e) => code('MEASURE_MISMATCH')(e) && e.evidence.actual.box.y === 60);
+    await moving(Infinity);
+    await assert.rejects(held({ name: 'Clear' }, { name: 'Add' }, ['leftOf']), code('TARGET_MOVED', /still moved after 5 s/));
+  });
+
+  await t.test('matches that leave after the first read are no match, not a move', async () => {
+    await open();
+    await page.evaluate(() => {
+      const add = document.querySelector('#add');
+      const box = add.getBoundingClientRect.bind(add);
+      add.getBoundingClientRect = () => { setTimeout(() => document.querySelectorAll('.c').forEach((e) => e.remove())); return box(); };
+    });
+    // The wait for a match is longer than the 5 s the two have to stand still.
+    await assert.rejects(held({ selector: '.c', timeout: 5_200 }, { name: 'Add' }, ['leftOf']), code('MEASURE_MISMATCH', /no element matches, so none is leftOf to button "Add"/));
+  });
+
+  // Add goes to each place in turn, once per read of it, or every 60 ms from the first read.
+  const sliding = async (places, every) => {
+    await open();
+    await page.evaluate(([lefts, every]) => {
+      const add = document.querySelector('#add');
+      const box = add.getBoundingClientRect.bind(add);
+      const go = () => { if (lefts.length) add.style.left = `${lefts.shift()}px`; };
+      let started;
+      add.getBoundingClientRect = () => { if (!every) setTimeout(go); else started ??= setInterval(go, every); return box(); };
+    }, [places, every]);
+  };
+
+  await t.test('a to that moves beside a still element is read where it stops, for a pass and for a miss', async () => {
+    await sliding([190]);
+    await page.evaluate(() => { document.querySelector('#add').style.left = '20px'; });
+    await held({ name: 'Clear' }, { name: 'Add' }, ['leftOf']); // it was over Clear when it was read first
+    await sliding([20]);
+    await assert.rejects(held({ name: 'Clear' }, { name: 'Add' }, ['leftOf']), (e) => code('MEASURE_MISMATCH')(e) && e.evidence.actual.to.x === 20);
+  });
+
+  await t.test('a to that stands still for a moment on its way has not stopped', async () => {
+    await sliding([300, 280, 260, 240, 220, 200, 180, 160, 140, 120, 100, 80, 60, 40, 20], 60);
+    await assert.rejects(held({ name: 'Clear' }, { name: 'Add' }, ['leftOf']), (e) => code('MEASURE_MISMATCH')(e) && e.evidence.actual.to.x === 20);
+  });
+
+  await t.test('two elements that never show together hold nothing', async () => {
+    await open();
+    await page.evaluate(() => {
+      const [add, clear] = [document.querySelector('#add'), document.querySelector('.c')];
+      const [its, mine] = [add, clear].map((e) => e.getBoundingClientRect.bind(e));
+      let read; // Add is hidden when it is read first, and shows once Clear, read again, hides
+      add.style.visibility = 'hidden';
+      add.getBoundingClientRect = () => { read = true; return its(); };
+      clear.getBoundingClientRect = () => { if (read) setTimeout(() => { clear.style.visibility = 'hidden'; add.style.visibility = ''; }); return mine(); };
+    });
+    await assert.rejects(held({ selector: '.c', nth: 1 }, { selector: '#add' }, ['leftOf']), code('MEASURE_MISMATCH', /"Clear" has no box or is hidden/));
+  });
+
+  await t.test('the wait for an element to show takes nothing from the 5 s it has to stand still', async () => {
+    await open();
+    await page.evaluate(() => {
+      const [add, clear] = [document.querySelector('#add'), document.querySelector('.c')];
+      clear.remove();
+      setTimeout(() => {
+        document.querySelector('section').prepend(clear);
+        const box = add.getBoundingClientRect.bind(add);
+        add.getBoundingClientRect = () => { setTimeout(() => { add.style.left = '20px'; }, 50); return box(); };
+      }, 5_200);
+    });
+    await assert.rejects(held({ name: 'Clear', timeout: 10_000 }, { name: 'Add' }, ['leftOf']), code('MEASURE_MISMATCH', /leftOf is off by 70 px/));
   });
 });
 

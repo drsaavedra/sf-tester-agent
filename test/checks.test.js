@@ -606,6 +606,129 @@ test('tolerance widens a px key only: a count compares exactly', () => {
   assert.deepEqual(near.map(([path, value]) => code({ path, value, tolerance: 2 })), Array(4).fill(undefined));
 });
 
+// A box and the one it is held to, as the layout reading gives them. TO is 100 by 40 px at 200, 100.
+const rect = (x, y, width, height) => ({ x, y, width, height, right: x + width, bottom: y + height });
+const TO = { tag: 'button', label: 'Add', rect: rect(200, 100, 100, 40) };
+const related = (boxes, expect, to = TO) => { try { checks.expectRelations({ count: boxes.length, elements: boxes.map((r, i) => ({ tag: 'button', label: `B${i}`, rect: r })), to }, expect); } catch (e) { return e; } };
+// Each relation with boxes that just hold it at the default 1 px, then ones 1 px further off.
+for (const [relation, holds, fails] of [
+  ['leftOf', [rect(101, 0, 100, 10)], [rect(102, 0, 100, 10)]],
+  ['rightOf', [rect(299, 0, 50, 10)], [rect(298, 0, 50, 10)]],
+  ['above', [rect(0, 81, 10, 20)], [rect(0, 82, 10, 20)]],
+  ['below', [rect(0, 139, 10, 20)], [rect(0, 138, 10, 20)]],
+  ['sameRow', [rect(0, 90, 10, 20), rect(0, 130, 10, 20), rect(0, 40, 10, 80)], [rect(0, 89, 10, 20), rect(0, 131, 10, 20), rect(0, 39, 10, 80)]], // the shorter one decides; no tolerance
+  ['alignedLeft', [rect(199, 0, 10, 10), rect(201, 0, 10, 10)], [rect(198, 0, 10, 10), rect(202, 0, 10, 10)]],
+  ['alignedRight', [rect(289, 0, 10, 10), rect(291, 0, 10, 10)], [rect(288, 0, 10, 10), rect(292, 0, 10, 10)]],
+  ['alignedTop', [rect(0, 99, 10, 10), rect(0, 101, 10, 10)], [rect(0, 98, 10, 10), rect(0, 102, 10, 10)]],
+  ['alignedBottom', [rect(0, 129, 10, 10), rect(0, 131, 10, 10)], [rect(0, 128, 10, 10), rect(0, 132, 10, 10)]],
+  ['centredX', [rect(244, 0, 10, 10), rect(246, 0, 10, 10)], [rect(243, 0, 10, 10), rect(247, 0, 10, 10)]],
+  ['centredY', [rect(0, 114, 10, 10), rect(0, 116, 10, 10)], [rect(0, 113, 10, 10), rect(0, 117, 10, 10)]],
+]) {
+  test(`the relation ${relation} holds up to its limit and fails 1 px past it`, () => {
+    for (const r of holds) assert.equal(related([r], { relations: [relation] }), undefined, `holds: ${JSON.stringify(r)}`);
+    for (const r of fails) {
+      const e = related([r], { relations: [relation] });
+      assert.deepEqual([e?.code, e?.evidence.failed, e?.evidence.actual], ['MEASURE_MISMATCH', [relation], { box: r, to: TO.rect }], `fails: ${JSON.stringify(r)}`);
+    }
+  });
+}
+
+test('every relation above has a test, and a tolerance widens all but sameRow', () => {
+  assert.deepEqual(Object.keys(checks.RELATIONS), ['leftOf', 'rightOf', 'above', 'below', 'sameRow', 'alignedLeft', 'alignedRight', 'alignedTop', 'alignedBottom', 'centredX', 'centredY']);
+  const near = rect(105, 89, 100, 20); // 5 px over the left edge, 1 px short of the row
+  assert.equal(related([near], { relations: ['leftOf'], tolerance: 5 }), undefined);
+  assert.match(related([near], { relations: ['leftOf', 'sameRow'], tolerance: 0 }).message, /^MEASURE_MISMATCH: button "B0" against button "Add": leftOf is off by 5 px \(tolerance 0 px\), sameRow is off by 1 px$/);
+  assert.equal(related([near], { relations: ['leftOf', 'sameRow'], tolerance: 0 }).evidence.tolerance, 0);
+  const row = related([near], { relations: ['leftOf', 'sameRow'], tolerance: 5 });
+  assert.deepEqual([row.evidence.failed, 'tolerance' in row.evidence], [['sameRow'], false]);
+  assert.match(row.message, /sameRow is off by 1 px$/, 'no tolerance beside a miss that takes none');
+});
+
+test('a relation fails for one match of several, for none, and for a box that does not show', () => {
+  const good = rect(0, 100, 50, 40);
+  const one = related([good, rect(400, 100, 50, 40), good], { relations: ['leftOf', 'sameRow'] });
+  assert.deepEqual([one.evidence.element, one.evidence.failed, one.evidence.actual.box.x], [1, ['leftOf'], 400]);
+  assert.match(one.message, /; 1 of 3 matches fail$/);
+  const none = related([], { relations: ['leftOf'] });
+  assert.deepEqual([none.code, none.evidence.actual], ['MEASURE_MISMATCH', { box: null, to: TO.rect }]);
+  const blank = /has no box or is hidden by CSS, so it holds no relation$/;
+  assert.match(related([rect(0, 0, 0, 0)], { relations: ['leftOf'] }).message, blank);
+  assert.match(related([good], { relations: ['leftOf'] }, { ...TO, hidden: true }).message, new RegExp(`button "Add" ${blank.source}`));
+  const over = { count: 51, elements: [{ tag: 'i', rect: good }], to: TO };
+  assert.throws(() => checks.expectRelations(over, { relations: ['leftOf'] }), { code: 'BAD_ARGS' }, 'matches nobody read are no pass');
+  const missed = { ...over, count: 60, elements: [{ tag: 'i', rect: rect(400, 100, 50, 40) }, ...over.elements] };
+  assert.throws(() => checks.expectRelations(missed, { relations: ['leftOf'] }), { code: 'MEASURE_MISMATCH', message: /; 1 of the 2 read fail, and 58 more match but were not read$/ });
+});
+
+test('an sf_measure expect is a path with a value, or relations with to, each aimed by something', () => {
+  const code = (expect, aim = { name: 'Clear' }) => { try { checks.checkExpect({ expect, ...aim }); } catch (e) { return e.code; } };
+  const [relations, to] = [['leftOf'], { name: 'Add' }];
+  for (const good of [undefined, { path: 'count', value: null }, { relations, to }, { relations, to: { inModal: true } }, { relations, to: { selector: 'b', nth: 2 } }]) assert.equal(code(good), undefined, JSON.stringify(good));
+  for (const bad of [{}, { path: 'count' }, { value: 1 }, { relations }, { to }, { relations, to, path: 'count' }, { relations, to, value: 1 }, { relations, to: { role: 'img' } }, { relations, to: { selector: 'b', text: 'x' } }]) assert.equal(code(bad), 'BAD_ARGS', JSON.stringify(bad));
+  for (const empty of [{}, { selector: '' }, { inModal: false }]) assert.throws(() => checks.checkExpect({ expect: { relations, to: empty }, name: 'Clear', lwcApiName: 'card' }), { code: 'BAD_ARGS', message: /expect\.to names no element/ }, JSON.stringify(empty));
+  for (const inside of [{ frame: 'iframe' }, { frame: 'iframe', inModal: true }]) assert.throws(() => checks.checkExpect({ expect: { relations, to: inside }, name: 'Clear' }), { code: 'BAD_ARGS', message: /expect\.to gives a frame and no element in it.* its selector in place of frame/ }, JSON.stringify(inside));
+  for (const inside of [{ frame: 'iframe' }, { frame: 'iframe', lwcApiName: 'card' }]) assert.throws(() => checks.checkExpect({ expect: { relations, to }, ...inside }), { code: 'BAD_ARGS', message: /the call gives a frame and no element in it/ }, JSON.stringify(inside));
+  const nothing = { code: 'BAD_ARGS', message: /the call names no element/ };
+  for (const expect of [undefined, { path: 'count', value: 1 }, { relations, to }]) {
+    for (const aim of [{}, { role: 'img' }, { inModal: false }, { selector: '', lwcApiName: 'card' }]) assert.throws(() => checks.checkExpect({ expect, ...aim }), nothing, JSON.stringify([expect, aim]));
+    for (const aim of [{ inModal: true }, { lwcApiName: 'card' }, ...(expect?.relations ? [] : [{ frame: 'iframe' }])]) assert.doesNotThrow(() => checks.checkExpect({ expect, ...aim }), JSON.stringify([expect, aim]));
+  }
+  assert.throws(() => checks.checkExpect({ expect: { relations, to: { selector: '', lwcApiName: 'card' } }, name: 'Clear' }), { code: 'BAD_ARGS', message: /expect\.to names no element/ }, 'an empty selector beside a place');
+  const offers = (args) => { try { checks.checkExpect(args); } catch (e) { return e.message.match(/or a component.*/)?.[0]; } };
+  const [withIframe, without] = ['or a component, modal or iframe to measure', 'or a component or modal to measure'];
+  assert.deepEqual([{}, { expect: { path: 'count', value: 1 } }, { expect: { relations, to } }, { name: 'Clear', expect: { relations, to: {} } }, { name: 'Clear', expect: { to: {} } }].map(offers), [withIframe, withIframe, without, without, without], 'an iframe alone is offered only where it is taken');
+  for (const one of [{ name: '' }, { lwcApiName: 'card', inModal: true }, { frame: 'iframe', name: 'In' }, { selector: 'iframe' }]) assert.equal(code({ relations, to: one }), undefined, JSON.stringify(one));
+  assert.throws(() => checks.checkExpect({ expect: { relations, to: { name: 'Add', lwcApiName: 'card' } }, name: 'Clear' }), { code: 'BAD_ARGS', message: /the component card and the call gives no recordId/ });
+  assert.equal(code({ relations, to: { lwcApiName: 'card' } }, { name: 'Clear', recordId: '{{step0.recordId}}' }), undefined, 'a record that an earlier step gives');
+  assert.equal(code({ relations, to }, { lwcApiName: 'card', role: 'img' }), 'BAD_ARGS', 'a role alone is no aim');
+  assert.equal(code({ relations, to }, { lwcApiName: 'card' }), undefined, 'the component itself');
+});
+
+test('a selector with a name, role, text, row or column is refused, whatever the expect', () => {
+  const given = (aim, expect) => { try { checks.checkExpect({ selector: 'td', ...aim, expect }); } catch (e) { return e.code; } };
+  const forms = [undefined, { path: 'count', value: 1 }, { relations: ['leftOf'], to: { name: 'Add' } }];
+  for (const key of ['name', 'role', 'text', 'row', 'column']) assert.deepEqual(forms.map((f) => given({ [key]: 'x' }, f)), ['BAD_ARGS', 'BAD_ARGS', 'BAD_ARGS'], key);
+  const said = (args) => { try { checks.checkExpect(args); } catch (e) { return e.message; } };
+  assert.match(said({ selector: 'td', row: 'Ada', column: 'Name' }), /the call gives a selector and row, column, .* give the selector alone, or leave it out$/, 'nth picks none here');
+  assert.match(said({ selector: 'td', role: 'cell', expect: forms[2] }), /the call gives a selector and role, .* with nth for one match/);
+  assert.match(said({ name: 'Clear', expect: { ...forms[2], to: { selector: 'b', text: 'x' } } }), /expect\.to gives a selector and text, .* with nth for one match/);
+});
+
+test('nth beside a selector is refused unless the call has relations, and the message says where that match is', () => {
+  const given = (expect, nth = 2) => () => checks.checkExpect({ selector: 'td', nth, expect });
+  for (const expect of [undefined, { path: 'elements.0.rect.width', value: 50 }]) assert.throws(given(expect), { code: 'BAD_ARGS', message: /read match 2 at elements\.1 in expect\.path/ }, JSON.stringify(expect));
+  assert.doesNotThrow(given({ relations: ['leftOf'], to: { name: 'Add' } }));
+  assert.throws(given(undefined, 50), { code: 'BAD_ARGS', message: /read match 50 at elements\.49 / }, 'the last one read');
+  assert.throws(given(undefined, 51), { code: 'BAD_ARGS', message: /only the first 50 are read, so narrow the selector to reach match 51\. / });
+});
+
+test('a relation is recorded with both boxes, and its key holds the relations and to', async () => {
+  const args = (relations, to, more) => ({ name: 'Clear', expect: { relations, to, ...more } });
+  const box = rect(0, 100, 50, 40);
+  const out = { count: 1, elements: [{ rect: box }], to: TO };
+  const miss = fail('MEASURE_MISMATCH', { actual: { box, to: TO.rect } });
+  assert.deepEqual(checks.map('sf_measure', args(['sameRow', 'leftOf'], { name: 'Add' }), out),
+    { tool: 'sf_measure', oracle: 'layout', target: { name: 'Clear', to: { name: 'Add' }, tolerance: 1 }, expected: ['leftOf', 'sameRow'], actual: { box, to: TO.rect }, pass: true });
+  const verdict = (then) => {
+    const led = checks.ledger(new Map(), 'a');
+    checks.begin(led, 'Beside');
+    led.checks.push(checks.map('sf_measure', args(['leftOf', 'sameRow'], { name: 'Add' }), null, miss), checks.map('sf_measure', then, out));
+    return checks.finish(led, 'Beside', 'PASS').verdict;
+  };
+  assert.equal(verdict(args(['sameRow', 'leftOf'], { name: 'Add' }, { tolerance: 1 })), 'PASS', 'the same check, tried again');
+  assert.equal(verdict(args(['leftOf', 'sameRow', 'leftOf'], { name: 'Add' })), 'PASS', 'a relation named twice is the same check');
+  assert.equal(verdict(args(['leftOf', 'sameRow'], { name: 'Save' })), 'FAIL', 'another element');
+  assert.equal(verdict(args(['leftOf'], { name: 'Add' })), 'FAIL', 'fewer relations');
+  assert.equal(verdict(args(['leftOf', 'sameRow'], { name: 'Add' }, { tolerance: 9 })), 'FAIL', 'a wider tolerance');
+  // A look at the element first does not make the relation a copied value.
+  const ledgers = new Map();
+  const led = checks.ledger(ledgers, 's1');
+  const call = checks.recorded(ledgers, () => 's1', 'sf_measure', async () => out);
+  await call({ name: 'Clear' }, {});
+  await call(args(['leftOf'], { name: 'Add' }), {});
+  assert.deepEqual([led.readings.length, led.checks.length, led.checks[0].weak], [1, 1, undefined]);
+});
+
 test('at reads a dotted path and gives undefined where nothing is', () => {
   assert.equal(checks.at({ a: [{ b: 7 }] }, 'a.0.b'), 7);
   assert.equal(checks.at({ a: null }, 'a.0.b'), undefined);

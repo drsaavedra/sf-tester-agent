@@ -1287,6 +1287,16 @@ const scopeOf = async (s, { recordId, lwcApiName, lwcNth: nth, flexiPageApiName,
   return (await lib.layer.oneFrame(scope, frame, 20_000)).contentFrame().locator('body');
 };
 
+// Where the other element of a call is looked for: in the place its aim names, else where the call's own is. foundBy stays that of the call's own.
+// enter: go inside its frame too; without it the frame is the caller's to open.
+const otherEnd = async (scope, recordId, { frame, lwcApiName, lwcNth: nth, flexiPageApiName, inModal, ...target }, { enter = true } = {}) => {
+  if (!(lwcApiName || inModal || frame)) return { toScope: scope, target };
+  const { foundBy } = state;
+  const toScope = await scopeOf(need(), { recordId, lwcApiName, lwcNth: nth, flexiPageApiName, inModal, frame: enter ? frame : undefined });
+  state.foundBy = foundBy;
+  return { toScope, target, placed: true };
+};
+
 tool('sf_upload_file', 'Give files to the one file input in a component (recordId + lwcApiName), the newest modal (inModal), or the page, as the file picker would, or to the one name or nth picks (the Upload Files button of a related list counts as one); presses Done on the Upload Files dialog, waiting for it however late once the uploader sends its request; at.fileSet and at.done say when. unconfirmed: no dialog and no request of Lightning\'s uploader was seen, so read the page. Throws NO_SINGLE_FILE_INPUT (inputs lists their names), and UPLOAD_FAILED when the dialog shows an alert, not every file uploaded, or a related list\'s button opened none (count, alerts; it closes the dialog once the page has finished opening it, so the page stays usable, and closed says whether it did; viewport says whether the page behind was seen hidden first).',
   { paths: z.array(z.string()).describe('absolute file paths'), name: z.string().optional().describe('the input\'s label or accessible name'), nth: z.number().int().min(1).optional().describe('1-based, in page order: which of several inputs, or of several with that name'), ...where },
   async ({ paths, name, nth, ...at }) => lib.files.upload(need(), await scopeOf(state.s, at), paths, { name, nth }));
@@ -1332,6 +1342,9 @@ const expectZ = z.object({
   tolerance: z.number().min(0).optional().describe('px that a number at x, y, width, height, left, top, right or bottom may differ by, default 0; any other value compares exactly'),
 }).optional().describe('take value from the requirement, the design or a reading a person approved, never from this run: a copied one makes the check weak');
 
+// The one other element of a call, aimed with the keys of its own aim and place.
+const otherZ = (...more) => z.object(Object.fromEntries(['name', 'role', 'text', 'row', 'column', 'lwcApiName', 'flexiPageApiName', 'frame'].map((k) => [k, z.string().optional()]).concat([['nth', aim.nth.describe('')], ['lwcNth', lwcNth.describe('')], ['inModal', z.boolean().optional()], ...more]))).strict().optional();
+
 tool('sf_on_top', 'Stacking and clipping check on a target: an element by role and name (default button; name "" for an unnamed icon button) or by exact text, narrowed by row and column, in a component (recordId + lwcApiName), the newest modal (inModal) or the page, or with no name the component or modal itself. Returns onTop, the topmost element at its centre and inset corners (through shadow roots, with tag, label and host components), modalOpen, and visible: the share of its box inside the viewport and not cut off by an overflow ancestor (clippedBy), 0 when CSS hides it. Reaches elements an open modal hides. visible and box are the page as it is; an element past the viewport edge is scrolled to the centre for the points only, as a user scrolls to it (scrolled gives the px it moved), and the page is scrolled back, except around an iframe from another domain (a Visualforce page), after sf_wait too: open the page again before you read visible there. With expect, throws MEASURE_MISMATCH unless the value at expect.path (dotted keys into this result, e.g. onTop, visible, box.y) is expect.value.',
   { name: z.string().optional(), role: z.string().optional(), text: z.string().optional(), expect: expectZ, ...aim, ...where },
   async ({ name, role, text, expect, row, column, nth, ...at }) => {
@@ -1346,28 +1359,35 @@ tool('sf_hover', 'Put the mouse over an element aimed as sf_click aims (role and
 tool('sf_drag', 'Drag an element, aimed as sf_click aims, with the mouse: to another element (to), or by an offset in px (by: a column divider, aimed as the slider "<column> column width"). Returns facts to judge, not a verdict: dropped (false: the page took no drop, but the order changed), moved (px; with to, as seen from the target, so a message that opens between them counts too), resized, order, url, and what the source\'s place, the target\'s place and elsewhere lost and gained (texts, values, [images]): a page can refuse a drop in words. It reads the page, not the server: check a saved value with sf_assert_field. DRAG_NO_EFFECT: nothing came of it at either end; saw has text that changed. DRAG_BLOCKED: an end is covered, disabled or off the page, and nothing was dragged. DRAG_STOPPED: the mouse was pressed, then the target left or another page opened: read the page before a retry. To move a Kanban card, sf_list move also confirms the save.',
   {
     name: z.string().optional(), role: z.string().optional(), text: z.string().optional(), ...aim, ...where,
-    to: z.object(Object.fromEntries(['name', 'role', 'text', 'row', 'column', 'lwcApiName', 'flexiPageApiName', 'frame'].map((k) => [k, z.string().optional()]).concat([['nth', aim.nth.describe('')], ['lwcNth', lwcNth.describe('')], ['inModal', z.boolean().optional()]]))).strict().optional()
-      .describe('the element to drop on, aimed with the same keys; looked for where the source is unless it names a place of its own'),
+    to: otherZ().describe('the element to drop on, aimed with the same keys; looked for where the source is unless it names a place of its own'),
     by: z.object({ x: z.number().optional(), y: z.number().optional() }).strict().optional().describe('px right (x) and down (y)'),
   },
   async ({ name, role, text, row, column, nth, to, by, ...at }) => {
     lib.drag.check({ to, by });
     const scope = await scopeOf(need(), at);
-    const { lwcApiName, lwcNth: copy, flexiPageApiName, inModal, frame, ...target } = to || {};
-    const toScope = lwcApiName || inModal || frame ? await scopeOf(need(), { recordId: at.recordId, lwcApiName, lwcNth: copy, flexiPageApiName, inModal, frame }) : scope;
+    const { toScope, target } = to ? await otherEnd(scope, at.recordId, to) : {};
     if (formHere()) state.form.touched = true; // as a click
-    return lib.drag.drag(scope, { source: { name, role, text, row, column, nth }, to: to && target, toScope, by });
+    return lib.drag.drag(scope, { source: { name, role, text, row, column, nth }, to: target, toScope, by });
   });
 
 tool('sf_viewport', 'Resize the page viewport in CSS px so the layout reflows (a breakpoint, a narrower window), and return viewport as the page reads it. A session starts at 1470x956, a 13-inch MacBook Air screen, and keeps a resize until sf_start restarts it; a window that opens with a size of its own keeps that until you resize in it.',
   { width: z.number().int().min(320).max(3840), height: z.number().int().min(320).max(2160).optional().describe('default: the current height') },
   async (size) => ({ viewport: await lib.session.resize(need(), size) }));
 
-tool('sf_measure', 'Layout readings in CSS px of the viewport, for one element by role and name or exact text (aimed as sf_on_top aims), every match of a CSS selector (through shadow roots; the first 50), or, with neither, the component or modal itself. Each element gives rect (x, y, width, height, right, bottom); visible, the share of its box that is inside the viewport and not cut off by an overflow ancestor (clippedBy), 0 when CSS hides it (visibility, content-visibility); drawnOpacity, 0 to 1, its own opacity times that of every ancestor, not of what it holds (fading: true while a fade still runs); overflow, x and y, above 0 when content is cut off or scrolls; and the styles named. textBox adds textLines, where the drawn text sits, a box for each line, with clipped: true where an ancestor cuts it sideways (an ellipsis); text more than 1 em from the rest of its line counts as a line of its own. An input\'s value is not text here.\nviewport, count, rendered (matches with a box) and inView (matches that show) give a sweep its denominator.\nWith expect, throws MEASURE_MISMATCH unless the value at expect.path (dotted keys into this result, e.g. elements.0.rect.height) is expect.value.',
+// Its two forms in one object, since a union's refusal names no key; checks.checkExpect tells them apart.
+const measureExpectZ = z.object({
+  path: z.string().optional(), value: expectZ.unwrap().shape.value.optional(),
+  relations: z.array(z.enum(Object.keys(checks.RELATIONS))).min(1).optional().describe('in place of path and value: every match must hold them all to the one element at to. sameRow: at least half the shorter one\'s height is shared. Centred in a box: the box as to'),
+  to: otherZ(['selector', z.string().optional()]).describe('aimed with the same keys; looked for where the element is unless it names a place of its own; a place alone is that component or modal, and an iframe itself is a selector. No key names the page around the call\'s own place: for an element there, swap the aims and the relation. A component as to needs the call\'s recordId, so one opened with no record cannot be to'),
+  tolerance: expectZ.unwrap().shape.tolerance.describe('px that a number at x, y, width, height, left, top, right or bottom may differ by, default 0; any other value compares exactly. For relations but sameRow, default 1'),
+}).optional().describe(expectZ.description);
+const limitMeasure = (args) => { checks.checkExpect(args); if (args.expect?.to) lib.drag.check({ to: args.expect.to }); };
+
+tool('sf_measure', 'Layout readings in CSS px of the viewport, for one element by role and name or exact text (aimed as sf_on_top aims), every match of a CSS selector (through shadow roots; the first 50), or, with neither, the component or modal itself. Each element gives rect (x, y, width, height, right, bottom); visible, the share of its box that is inside the viewport and not cut off by an overflow ancestor (clippedBy), 0 when CSS hides it (visibility, content-visibility); drawnOpacity, 0 to 1, its own opacity times that of every ancestor, not of what it holds (fading: true while a fade still runs); overflow, x and y, above 0 when content is cut off or scrolls; and the styles named. textBox adds textLines, where the drawn text sits, a box for each line, with clipped: true where an ancestor cuts it sideways (an ellipsis); text more than 1 em from the rest of its line counts as a line of its own. An input\'s value is not text here.\nviewport, count, rendered (matches with a box) and inView (matches that show) give a sweep its denominator.\nWith expect, throws MEASURE_MISMATCH unless the value at expect.path (dotted keys into this result, e.g. elements.0.rect.height) is expect.value, or expect.relations hold to another element, expect.to.',
   {
-    expect: expectZ,
+    expect: measureExpectZ,
     name: z.string().optional(), role: z.string().optional(), text: z.string().optional(),
-    selector: z.string().optional().describe('CSS selector, e.g. lightning-helptext or .slds-modal__container'),
+    selector: z.string().optional().describe('CSS selector, e.g. lightning-helptext or .slds-modal__container; nth picks one match only with expect.relations, else read elements.<n-1>'),
     styles: z.array(z.string()).optional().describe('computed CSS properties to read, e.g. grid-template-columns, z-index'),
     textBox: z.boolean().optional().describe('also return textLines: the box of the text on each line'),
     ...aim, ...where,
@@ -1375,7 +1395,14 @@ tool('sf_measure', 'Layout readings in CSS px of the viewport, for one element b
     frame: z.string().optional().describe('CSS selector of an iframe in the target (e.g. a Visualforce page): aim and selector then look inside it, rects in page px'),
   },
   async ({ name, role, text, selector, styles, textBox, frame, expect, row, column, nth, ...at }) => {
-    const out = await lib.layer.measure(await scopeOf(need(), at), { name, role, text, selector, styles, textBox, frame, row, column, nth });
+    const own = { name, role, text, selector, styles, textBox, frame, row, column, nth };
+    limitMeasure({ expect, ...own, ...at });
+    const scope = await scopeOf(need(), at);
+    if (expect?.relations) {
+      const { toScope, target, placed } = await otherEnd(scope, at.recordId, expect.to, { enter: false }); // measure opens the frame, for rects in page px
+      return checks.expectRelations(await lib.layer.relate(scope, own, toScope, { ...target, frame: placed ? expect.to.frame : frame }), expect);
+    }
+    const out = await lib.layer.measure(scope, own);
     return expect ? checks.expectReading(out, expect) : out;
   });
 
@@ -1521,6 +1548,7 @@ function stepLimits(name, { path, recordId, objectApiName, ...rest }) {
   if (name === 'sf_wait') lib.act.conditions(rest);
   if (name === 'sf_drag') lib.drag.check(rest);
   if (name === 'sf_hover') lib.act.oneAim(rest);
+  if (name === 'sf_measure') limitMeasure({ ...rest, recordId });
   if (name === 'sf_press' && plain(rest.key)) lib.act.refuseTabKey(rest.key);
   if (name === 'sf_go') { lib.go.check({ ...rest, recordId }); lib.nav.segment(...[rest.name].filter(plain)); }
   else if (name !== 'sf_open_record' && !LOOKS.includes(name) && rest.via !== 'api' && !rest.inModal && plain(recordId)) lib.nav.recordOnly(recordId);

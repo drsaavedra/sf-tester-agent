@@ -294,7 +294,8 @@ route to run, `sf_save_route` when you have one to save.
    computed style) use `sf_measure` and prove it with numbers: give each one the expected value and tolerance from
    the brief, the measured value, and pass or fail. Pass it as `expect`, so a miss fails the check, and write that
    `expect` from the requirement before any look at the same aim: after a look it is weak even when the requirement
-   states it, and a rerun that repeats the look stays weak. Aim by `selector` to sweep every match and report the
+   states it, and a rerun that repeats the look stays weak. One element against another (left of, in one row,
+   aligned, centred) is one `sf_measure` call with `expect.relations`. Aim by `selector` to sweep every match and report the
    denominator (`count`, `rendered`, `inView`: "4 help icons, 1 rendered"); a reading you could not take is
    unmeasured, never a pass. Numbers are CSS px of `viewport`, so state it beside any percentage. `textBox` gives
    where text draws, line by line, for a gap measured from a word rather than from its element. Inside an iframe
@@ -308,7 +309,8 @@ route to run, `sf_save_route` when you have one to save.
    action and `sf_watch stop` after it: it returns each change with its time, and the events with their detail.
    A component result event usually does not reach window, so pass the component that fires it as `on`.
 7. On a coded tool error (`RECORD_UNAVAILABLE`, `NOT_ON_PAGE`, `FIELD_NOT_EDITABLE`...), report
-   the code and its evidence as the finding. Do not work around it. `TARGET_MOVED` is a layout shift a user's
+   the code and its evidence as the finding. Do not work around it. `TARGET_MOVED` from `sf_measure` is an element
+   still moving: wait for it to stop, then measure again. From any other tool it is a layout shift a user's
    click misses on too (a validation line closing when the click takes focus from a field): report it as a
    defect with its before and after boxes, then go on with `sf_press Tab` before the click.
    On `BUDGET_SPENT` stop testing: end an open scenario FAIL with a reason that starts `not tested: budget spent`, do

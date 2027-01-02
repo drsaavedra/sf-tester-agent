@@ -21798,6 +21798,81 @@
       "notes": "the component keeps what was dropped only until the page loads again"
     },
     {
+      "id": "layout-relations@custom-component",
+      "component": "custom LWC with a toolbar of buttons (sfUiCrew)",
+      "container": "component opened by its own URL",
+      "interaction": "check where buttons sit against each other",
+      "task": "Open the sfUiCrew component and check that Export and Clear are to the left of Add crew, in one centred row, and that the right edge of Send plan lines up with that of Add crew.",
+      "needs": [],
+      "route": [
+        {
+          "tool": "sf_go",
+          "args": {
+            "to": "component",
+            "name": "c__sfUiCrew"
+          }
+        },
+        {
+          "tool": "sf_measure",
+          "args": {
+            "role": "button",
+            "name": "Export",
+            "expect": {
+              "relations": [
+                "leftOf",
+                "sameRow",
+                "centredY"
+              ],
+              "to": {
+                "role": "button",
+                "name": "Add crew"
+              }
+            }
+          }
+        },
+        {
+          "tool": "sf_measure",
+          "args": {
+            "role": "button",
+            "name": "Clear",
+            "expect": {
+              "relations": [
+                "leftOf",
+                "sameRow",
+                "centredY"
+              ],
+              "to": {
+                "role": "button",
+                "name": "Add crew"
+              }
+            }
+          }
+        },
+        {
+          "tool": "sf_measure",
+          "args": {
+            "role": "button",
+            "name": "Send plan",
+            "expect": {
+              "relations": [
+                "alignedRight"
+              ],
+              "to": {
+                "role": "button",
+                "name": "Add crew"
+              }
+            }
+          }
+        }
+      ],
+      "status": "tested",
+      "verified": {
+        "on": "2027-01-01",
+        "by": "replay on a scratch org; it fails with Export moved to the right of Add crew"
+      },
+      "notes": "Clear and Add crew show only to a user with the custom permission SfUi_See_More, which the permission set SfUi_Probe gives"
+    },
+    {
       "id": "back@record-page",
       "component": "record page",
       "container": "record page",

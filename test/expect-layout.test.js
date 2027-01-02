@@ -1,8 +1,9 @@
 'use strict';
 
-// expect on a layout reading, against the fixture's probe modal and clip card. Green on the fixture as it ships; the
-// patches in test/fixture/red-proofs each turn one test red (a modal 94 px above the window, a hover card cropped): git apply
-// one, deploy that component to a scratch org, run this file, then git apply -R it and deploy again.
+// expect on a layout reading, against the fixture's probe modal and clip card. Green on the fixture as it ships; two
+// patches in test/fixture/red-proofs each turn one test red, modal-clipped (94 px above the window) and hover-card-cropped:
+// git apply one, deploy that component to a scratch org, run this file, then git apply -R it and deploy again.
+// crew-button-moved there turns no test here red: it fails the saved route layout-relations@custom-component.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');

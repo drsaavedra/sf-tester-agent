@@ -1,0 +1,15 @@
+diff --git a/test/fixture/force-app/main/default/lwc/sfUiCrew/sfUiCrew.html b/test/fixture/force-app/main/default/lwc/sfUiCrew/sfUiCrew.html
+index e75f32a..c86a581 100644
+--- a/test/fixture/force-app/main/default/lwc/sfUiCrew/sfUiCrew.html
++++ b/test/fixture/force-app/main/default/lwc/sfUiCrew/sfUiCrew.html
+@@ -13,9 +13,9 @@
+                     <input id="crew-find" class="slds-input crew-find" type="text" autocomplete="off" value={find} oninput={handleFind} />
+                 </div>
+                 <div class="crew-line crew-buttons">
+-                    <lightning-button label="Export" onclick={handleExport}></lightning-button>
+                     <lightning-button lwc:if={canChange} label="Clear" onclick={handleClear}></lightning-button>
+                     <lightning-button lwc:if={canChange} data-id="add" label="Add crew" variant="brand" onclick={handleAdd}></lightning-button>
++                    <lightning-button label="Export" onclick={handleExport}></lightning-button>
+                 </div>
+             </div>
+             <!-- Show inactive and Notify by email -->

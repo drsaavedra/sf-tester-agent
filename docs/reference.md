@@ -1093,7 +1093,8 @@ in the repo, tracked or new, a project in a subfolder too, and takes each one's 
   select it.
 - A tool's own file under `src/` (`list.js`, `form.js`, `nav.js`; the `TOOLS` map in `src/select.js`) also selects the
   routes with a step that file is for, under `tools`: a step of its tool, or any step aimed at a component
-  (`lwcApiName`, for `lwc.js`), a modal (`inModal`, for `modal.js`) or an iframe (`frame`, for `layer.js`). A route that reaches
+  (`lwcApiName`, for `lwc.js`), a modal (`inModal`, for `modal.js`) or an iframe (`frame`, for `layer.js`).
+  A change to `drag.js` also selects each layout check that has `expect.to`, because `drag.js` checks the keys of `to`. A route that reaches
   the file another way is not selected, and the full replay finds that: through a file that requires it, or by a
   call every step makes (`layer.js` reads the page under each click).
   A file under every route (`act.js`, `session.js`, `server.js`) selects the smoke slice alone.
@@ -1420,7 +1421,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `APP_NOT_OPENED` | 2 | `session.js` | {name} did not open in {...} s: the page shows app {...} at {...} |
 | `APP_UNAVAILABLE` | 1 | `session.js` | {name} is not a Lightning app this user can open |
 | `AUTH_UNREADABLE` | 1 | `session.js` | {alias} has auth, but it could not be read (keychain or file access); try sf org display -o {alias} |
-| `BAD_ARGS` | 77 | `access.js`, `act.js`, `checks.js`, `combinations.js`, `drag.js`, `form.js`, `go.js`, `improvements.js`, `layer.js`, `list.js`, `lwc.js`, `nav.js`, `navmap.js`, `replay.js`, `server.js`, `watch.js` | give a name ("" for an unnamed icon button), a text, or a row for a role alone |
+| `BAD_ARGS` | 83 | `access.js`, `act.js`, `checks.js`, `combinations.js`, `drag.js`, `form.js`, `go.js`, `improvements.js`, `layer.js`, `list.js`, `lwc.js`, `nav.js`, `navmap.js`, `replay.js`, `server.js`, `watch.js` | give a name ("" for an unnamed icon button), a text, or a row for a role alone |
 | `BUDGET_SPENT` | 1 | `server.js` | this session used its budget of {led.budget} tool calls: end an open scenario with a reason that starts "not tested:", then call sf_end |
 | `CANCELLED` | 2 | `server.js` | the caller cancelled sf_start, so {id} was closed |
 | `CLICK_MISSED` | 2 | `act.js` | "{...}" took the press, but the release did not reach it, so no click did: {why} |
@@ -1452,7 +1453,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `LIST_UNAVAILABLE` | 8 | `nav.js` | {what} did not load |
 | `LOCATOR_TIMEOUT` | 1 | `form.js` | {field.label}: {e.message} |
 | `LOGIN_AS_DISABLED` | 1 | `session.js` | tick "Administrators Can Log in as Any User" in Setup > Login Access Policies |
-| `MEASURE_MISMATCH` | 1 | `checks.js` | {path} is {...}, not {...}{...} |
+| `MEASURE_MISMATCH` | 2 | `checks.js` | {path} is {...}, not {...}{...} |
 | `NOTHING_BACK` | 1 | `go.js` | this page is the first the session opened, so there is no page to go back to |
 | `NOTIFY_NOT_SET` | 1 | `list.js` | "Send notification email" stayed {...}; nothing was submitted |
 | `NOT_ADMIN_ALIAS` | 1 | `preflight.js` | {org} connects as {user}, who lacks View All Data: these reads need an admin, as a user's own access hides objects and apps from them; give an admin's alias |
@@ -1512,7 +1513,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `START_TIMEOUT` | 2 | `server.js`, `session.js` | the start deadline left under {...} s to open {app} |
 | `TAB_UNAVAILABLE` | 3 | `nav.js` | {name} is not a tab this user can open |
 | `TARGET_COVERED` | 1 | `act.js` | {...} is covered by {over}, so the mouse does not reach it: close or wait out what covers it, or, for a `selector`, none of the points tried on it shows, so what covers it takes the mouse of a user too |
-| `TARGET_MOVED` | 1 | `act.js` | "{...}" moved during the click ({...} px {...}), so the release missed it and no click reached it: a layout shift, such as a validation line opening or closing when the click took focus from a field |
+| `TARGET_MOVED` | 2 | `act.js`, `layer.js` | "{...}" moved during the click ({...} px {...}), so the release missed it and no click reached it: a layout shift, such as a validation line opening or closing when the click took focus from a field |
 | `TEXT_COVERED` | 1 | `act.js` | "{c.text}" is on the page but covered by {...} |
 | `TEXT_LEFT` | 1 | `act.js` | "{text}" showed, but left after {ms} ms: with stays it must still show there after {STAYS_MS} ms |
 | `TIMEOUT` | 10 | `act.js`, `action.js`, `form.js` | "{text}" did not {...} within {timeout} ms |
@@ -1612,6 +1613,31 @@ Some codes have cases that their message in the table does not show:
 - `FIELD_NOT_SHOWN` from `sf_assert_field` with `shows`: the one field on the page with the label is a different field, for example `Contact.Rating` in a panel of
   a related record. `shows` gives its object and its name, also in the check in `sf_scenario`. Open the tab that holds the correct field first. A field without a name on the page is read.
 - `visible` of `sf_measure` and `sf_on_top` is 0 for an element that CSS hides with `visibility` or `content-visibility`. `inView` of `sf_measure` does not count it.
+- `sf_measure` with a `selector` takes no `name`, `role`, `text`, `row` or `column`: the answer is `BAD_ARGS`. It reads each match, thus it also refuses `nth` without `relations`. Match 2 is `elements.1` in `expect.path`.
+  A saved route with such a step also stops with `BAD_ARGS`, before its first step. Earlier versions ignored these keys, thus remove them from the step.
+  An empty `selector`, or a call that names no element, component, modal or iframe, is also `BAD_ARGS`, before the first step of a route.
+- `expect` of `sf_measure` has two forms: `path` with `value`, or `relations` with `to`. The second form compares the box of the element with the box of
+  one other element, for example `{ "relations": ["leftOf", "sameRow"], "to": { "name": "Add" } }`. All the relations must be true.
+  - `leftOf`, `rightOf`, `above` and `below` compare the two edges that are nearest. They set no maximum distance. `leftOf` does not tell that the
+    two elements are in one row, thus add `sameRow`.
+  - `sameRow` is true when the two boxes share a minimum of half the height of the shorter box.
+  - `alignedLeft`, `alignedRight`, `alignedTop` and `alignedBottom` compare one edge. `centredX` and `centredY` compare the centres. To check that an
+    element is in the centre of a box, give the box as `to`.
+  - `tolerance` is 1 px when you do not give it, because a browser rounds. It does not apply to `sameRow`.
+  - `to` takes the keys that aim the element, and `selector`. Without a place of its own, the tool looks for it where the element is. No key names the
+    page around an iframe, a component or a modal. To compare with an element there, swap the two aims and use the opposite relation: aim the
+    call at the element on the page, and `to` at the one inside. A `selector` cannot then compare each match, because `to` is one element.
+    Keep the `recordId` in the call when `to` gives an `lwcApiName`: `to` has no such key, and the tool looks for the component on that record. A component
+    that you opened with no record cannot be `to` by its `lwcApiName`.
+  - A `to` with a `frame` and no element in it is `BAD_ARGS`, because the box would be that of the page inside. To compare with the iframe itself, give
+    its selector: `"to": { "selector": "iframe[title='Report Viewer']" }`.
+  - When more than one element matches `to`, the answer is `AMBIGUOUS`: give `nth`. When `to` is the element itself, or names no element and no
+    place, the answer is `BAD_ARGS`.
+  - With a `selector`, each match must have all the relations. No match gives `MEASURE_MISMATCH`. When more than 50 match and the first 50 pass, the
+    answer is `BAD_ARGS`, because the tool did not read the others. When one of the first 50 fails, the message also tells how many it did not read.
+  - `MEASURE_MISMATCH` gives the two boxes in `actual`, and the relations that are not true in `failed`. An element that has no box, or that CSS hides, has no relation.
+- `TARGET_MOVED` from `sf_measure` with `relations`: one of the two elements continued to move for 5 s, thus the tool did not read the two boxes together.
+  Wait until it stops, then measure again.
 - `AMBIGUOUS` for a component (`lwcApiName`): more than one copy shows. `copies` gives the text of each copy and the components that it is in. When the page
   has the component in more than one place, `places` gives them. Give `lwcNth`, a number from 1. `nth` counts the elements in the component, not
   the components. An `lwcNth` with no `lwcApiName` is `BAD_ARGS`.
@@ -1679,7 +1705,8 @@ On a positive scenario, `sf_scenario` `end` reads the last record of each check.
 A weak pass does not remove a FAIL. To remove it, do the check again in a way that is not weak.
 Two records are the same check when all of these are the same:
 
-- The tool, the expected value and the target. The target of an `sf_measure` or an `sf_on_top` is the element, `lwcNth` included. The target of an
+- The tool, the expected value and the target. The target of an `sf_measure` or an `sf_on_top` is the element, `lwcNth` included. With `relations`, it
+  also holds `to` and the tolerance, and the sequence of the relations is not important. The target of an
   `sf_wait` is its `lwcNth`, when you give it: waits on two copies of a component are two checks. Without `lwcNth`, a wait has no target, and a wait for the
   same condition in a different component is the same check. A wait that passes with `lwcNth` also removes an earlier FAIL of the same condition without
   `lwcNth`. A pass without `lwcNth` does not remove a FAIL with one, because it does not tell which copy passed.

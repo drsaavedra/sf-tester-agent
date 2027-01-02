@@ -1,0 +1,66 @@
+/* One row: its parts are centred on one line. */
+.crew-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+.crew-heading {
+    justify-content: flex-start;
+}
+.crew-toolbar {
+    justify-content: space-between;
+}
+.crew-buttons {
+    flex-wrap: nowrap;
+}
+.crew-find {
+    width: 14rem;
+}
+.crew-options {
+    gap: 2rem;
+    margin: 0.75rem 0;
+}
+
+.crew-status {
+    padding: 0.125rem 0.5rem;
+    border-radius: 4px;
+    background: #fff3d6;
+    color: #5c3b00;
+    font-size: 12px;
+}
+
+.crew-form {
+    margin-bottom: 0.75rem;
+}
+.crew-boxes {
+    align-items: flex-start;
+    margin-bottom: 0.75rem;
+}
+
+/* The same height in every state, so the buttons under it stay in place. */
+.crew-list {
+    height: 14rem;
+    margin-bottom: 0.75rem;
+    overflow: auto;
+}
+.crew-list:focus-visible {
+    outline: 2px solid #0176d3;
+    outline-offset: -2px;
+}
+.crew-message {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+}
+/* The spinner covers the nearest positioned box: this one, not the text under it. */
+.crew-spinner {
+    position: relative;
+    width: 100%;
+    height: 3rem;
+}
+.crew-said {
+    min-height: 1.25rem;
+    margin-top: 0.5rem;
+}

@@ -621,9 +621,12 @@ async function pastOwnChart(target, timeout) {
   }), null, { timeout });
 }
 
-// A route checks this before its first step too.
-function oneAim({ selector, ...by }) {
-  if (selector && ['name', 'role', 'text', 'row', 'column'].some((k) => by[k] != null)) throw new SfUiError('BAD_ARGS', 'aim by selector and nth, or by name or text, not both', { selector });
+const MAX_MEASURED = 50; // the matches of a selector that layer.measure reads
+// A route checks this before its first step too. who: the aim at fault. nth: whether it picks one match of the selector there.
+function oneAim({ selector, ...by }, { who = 'the call', nth = true } = {}) {
+  const beside = ['name', 'role', 'text', 'row', 'column'].filter((k) => by[k] != null);
+  if (selector && beside.length) throw new SfUiError('BAD_ARGS', `${who} gives a selector and ${beside.join(', ')}, which a selector does not take: give the selector ${nth ? 'with nth for one match' : 'alone'}, or leave it out`, { selector, beside });
+  if (selector && by.nth != null && !nth) throw new SfUiError('BAD_ARGS', `a selector reads every match, so nth picks none: ${by.nth > MAX_MEASURED ? `only the first ${MAX_MEASURED} are read, so narrow the selector to reach match ${by.nth}` : `read match ${by.nth} at elements.${by.nth - 1} in expect.path`}. nth picks one only with expect.relations`, { selector, nth: by.nth });
 }
 
 // Puts the mouse over the element, so a tooltip opens or a hover style applies, and with focus also focuses it (a
@@ -1281,4 +1284,4 @@ async function waitFor(scope, { text, gone = false, exact = false, stays = false
   throw new SfUiError('TIMEOUT', `none of ${what.join(', ')} within ${timeout} ms${note}`, { conditions: conds, timeout, toasts: raised(page), snapshot: await shot() });
 }
 
-module.exports = { SECRET, lost, near, coverOver, click, hover, oneAim, knowCustomHome, press, refuseTabKey, fill, within, openRich, richGroup, replaceText, boxValue, readBack, NUMBER, hostNumber, plainNumber, typeNumber, WAIT_MS, GONE_MS, STAYS_MS, STAYS_MAX_MS, TOAST_TYPES, conditions, waitFor, toasts, armToasts, readPage, forgetTexts, recordToasts, raised, mainOf, ariaOf, snapshot, marked, cut, DIALOG_MAX, resolve, rowsOf, newContext };
+module.exports = { SECRET, lost, near, coverOver, click, hover, oneAim, MAX_MEASURED, bySelector, knowCustomHome, press, refuseTabKey, fill, within, openRich, richGroup, replaceText, boxValue, readBack, NUMBER, hostNumber, plainNumber, typeNumber, WAIT_MS, GONE_MS, STAYS_MS, STAYS_MAX_MS, TOAST_TYPES, conditions, waitFor, toasts, armToasts, readPage, forgetTexts, recordToasts, raised, mainOf, ariaOf, snapshot, marked, cut, DIALOG_MAX, resolve, rowsOf, newContext };

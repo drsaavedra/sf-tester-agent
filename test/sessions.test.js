@@ -310,8 +310,10 @@ test('lwcNth reaches the component lookup, and is BAD_ARGS with no lwcApiName', 
   const call = await serve(t, {}, ['-r', path.join(__dirname, 'stub-server.js')]);
   await call('sf_start', { org: 'stub' }, 10_000);
   const at = { recordId: 'a', lwcApiName: 'copy', lwcNth: 2 };
-  const calls = [['sf_lwc_read', at], ['sf_click', { ...at, name: 'Go' }], ['sf_drag', { recordId: 'a', lwcApiName: 'long', text: 'Card', to: { text: 'Done', lwcApiName: 'copy', lwcNth: 2 } }]];
+  const calls = [['sf_lwc_read', at], ['sf_click', { ...at, name: 'Go' }]];
   for (const [tool, args] of calls) assert.deepEqual((await call(tool, args, 10_000)).body.foundBy, { via: 'copy', nth: 2 }, tool);
+  const drag = await call('sf_drag', { recordId: 'a', lwcApiName: 'long', text: 'Card', to: { text: 'Done', lwcApiName: 'copy', lwcNth: 2 } }, 10_000);
+  assert.deepEqual(drag.body.dragged.looked, ['a', 'copy', { nth: 2 }], 'the copy a drag ends on');
   const bare = [['sf_click', { name: 'Go', lwcNth: 2 }], ['sf_wait', { text: 'Go', lwcNth: 2, timeoutMs: 0 }], ['sf_drag', { text: 'Card', to: { text: 'Done', lwcNth: 2 } }]];
   for (const [tool, args] of bare) {
     const { body } = await call(tool, args, 10_000);

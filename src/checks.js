@@ -2,7 +2,7 @@
 
 // Typed check records: what a checking tool compared and with which oracle. Pure, so the server and a route share it.
 const { SfUiError } = require('./errors');
-const { GONE_MS } = require('./act');
+const { GONE_MS, oneAim } = require('./act');
 const FAIL = { sf_assert_field: ['FIELD_VALUE_MISMATCH', 'FIELD_NOT_SHOWN'], sf_api: ['VALUE_MISMATCH'], sf_wait: ['TIMEOUT', 'TEXT_COVERED', 'TEXT_LEFT'], sf_measure: ['MEASURE_MISMATCH'], sf_on_top: ['MEASURE_MISMATCH'], sf_list: ['SORT_NOT_APPLIED', 'LIST_MISMATCH', 'SEARCH_NOT_APPLIED', 'SELECTION_MISMATCH', 'NOT_DELETED', 'ROW_STILL_SHOWN', 'NOT_SAVED', 'FILTER_NOT_SAVED', 'NOT_MOVED', 'RECORD_NOT_SHOWN', 'OWNER_NOT_CHANGED'] };
 // sf_list actions that confirm only that a view rendered (display) or a dialog opened (mass): no check.
 const LIST_UNCHECKED = ['display', 'mass'];
@@ -213,6 +213,69 @@ function expectReading(out, { path, value, tolerance = 0 }) {
   return out;
 }
 
+// How many px a box is off from each relation to another. sameRow: the shorter of the two shares at least half its height.
+const apart = (from, to) => (a, b) => Math.abs((a[from] + a[to]) / 2 - (b[from] + b[to]) / 2);
+const RELATIONS = {
+  leftOf: (a, b) => a.right - b.x,
+  rightOf: (a, b) => b.right - a.x,
+  above: (a, b) => a.bottom - b.y,
+  below: (a, b) => b.bottom - a.y,
+  sameRow: (a, b) => Math.min(a.height, b.height) / 2 - (Math.min(a.bottom, b.bottom) - Math.max(a.y, b.y)),
+  alignedLeft: apart('x', 'x'),
+  alignedRight: apart('right', 'right'),
+  alignedTop: apart('y', 'y'),
+  alignedBottom: apart('bottom', 'bottom'),
+  centredX: apart('x', 'right'),
+  centredY: apart('y', 'bottom'),
+};
+const RELATION_PX = 1; // the default tolerance: a browser rounds
+
+// The rules of an sf_measure aim and its expect, which a route meets before its first step.
+function checkExpect({ expect, ...aim }) {
+  const { path, value, relations, to } = expect ?? {};
+  oneAim(aim, { nth: !!relations }); // with any expect or none: a row beside a selector would be left out in silence
+  // A frame is where to look, so alone it would measure the body inside, whose box is not the iframe's.
+  for (const [who, x] of [...(relations ? [['the call', aim]] : []), ['expect.to', to]]) {
+    if (x?.frame && x.name == null && x.text == null && !x.selector) throw new SfUiError('BAD_ARGS', `${who} gives a frame and no element in it: name one, or for the iframe itself give its selector in place of frame`, { expect });
+  }
+  for (const [who, x] of [['the call', aim], ...(to ? [['expect.to', to]] : [])]) {
+    if (x.selector === '' || (x.name == null && x.text == null && !x.selector && !['lwcApiName', 'inModal', 'frame'].some((k) => x[k]))) throw new SfUiError('BAD_ARGS', `${who} names no element: give it a name, a text or a selector, or a component${who === 'the call' && !relations ? ', modal or iframe' : ' or modal'} to measure`, { selector: x.selector, expect });
+  }
+  if (!expect) return;
+  const related = relations || to;
+  if (related ? !relations || !to || path !== undefined || value !== undefined : path === undefined || value === undefined) throw new SfUiError('BAD_ARGS', 'give expect.path with value, or expect.relations with to', { expect });
+  if (related) oneAim(to, { who: 'expect.to' });
+  for (const [who, x] of related ? [['the call', aim], ['expect.to', to]] : []) {
+    if (x.name == null && x.text == null && !x.selector && ['role', 'row', 'column', 'nth'].some((k) => x[k] != null)) throw new SfUiError('BAD_ARGS', `${who} gives role, row, column or nth with no name, text or selector, which aims at the whole component: give one`, { expect });
+  }
+  // A component is looked for on a record page, which to has no key for; inModal goes before it.
+  if (to?.lwcApiName && !to.inModal && !aim.recordId) throw new SfUiError('BAD_ARGS', `expect.to gives the component ${to.lwcApiName} and the call gives no recordId, the record page it is looked for on: give the call its recordId`, { expect });
+}
+
+// Every match held to all the relations, each to the one element at out.to. One with no box, or that CSS hides, holds none.
+function expectRelations(out, { relations, tolerance = RELATION_PX }) {
+  const { to, elements, count } = out;
+  const unread = count - elements.length;
+  const said = (e) => `${e.tag}${e.label ? ` "${e.label}"` : ''}`;
+  const unseen = (e) => e.hidden || !(e.rect.width > 0 && e.rect.height > 0);
+  const widened = (r) => r !== 'sameRow'; // it takes no tolerance
+  const off = (r, e) => Math.round(RELATIONS[r](e.rect, to.rect) * 100) / 100;
+  const misses = elements.flatMap((e, element) => {
+    const failed = relations.filter((r) => unseen(e) || unseen(to) || off(r, e) > (widened(r) ? tolerance : 0));
+    return failed.length ? [{ e, element, failed }] : [];
+  });
+  if (count && !misses.length) {
+    if (unread) throw new SfUiError('BAD_ARGS', `${count} elements match and only the first ${elements.length} were read, so the rest are not checked: narrow the selector`, { count, measured: elements.length });
+    return out;
+  }
+  const [{ e, element, failed } = { failed: relations }] = misses;
+  const blank = [e, to].find((x) => x && unseen(x));
+  const why = !e ? `no element matches, so none is ${relations.join(', ')} to ${said(to)}`
+    : blank ? `${said(blank)} has no box or is hidden by CSS, so it holds no relation`
+    : `${said(e)} against ${said(to)}: ${failed.map((r) => `${r} is off by ${off(r, e)} px${widened(r) ? ` (tolerance ${tolerance} px)` : ''}`).join(', ')}`;
+  throw new SfUiError('MEASURE_MISMATCH', `${why}${unread ? `; ${misses.length} of the ${elements.length} read fail, and ${unread} more match but were not read` : count > 1 ? `; ${misses.length} of ${count} matches fail` : ''}`, { expected: relations, failed, ...(failed.some(widened) && { tolerance }), ...(count > 1 && { element }), actual: { box: e?.rect ?? null, to: to.rect } });
+}
+
 const AIM = ['selector', 'name', 'role', 'text', 'row', 'column', 'nth', 'recordId', 'lwcApiName', 'lwcNth', 'inModal', 'frame', 'flexiPageApiName'];
 const pick = (args, keys) => Object.fromEntries(keys.filter((k) => args[k] !== undefined).map((k) => [k, args[k]]));
 // The one condition of an sf_wait, as its check names it: a retry with another aim is the same check.
@@ -238,7 +301,9 @@ function map(tool, args, out, err) {
     return make('api', args.expect.equals, pass ? args.expect.equals : got.actual ?? null, { path: args.path, as: args.as || 'user', at: args.expect.path }, missing && { missing: true });
   }
   if (LAYOUT.includes(tool)) {
-    const { path, value, tolerance } = args.expect;
+    const { path, value, tolerance, relations, to } = args.expect;
+    // The same relations in another order are one check; box is the first match's, or the one that failed.
+    if (relations) return make('layout', [...new Set(relations)].sort(), pass ? { box: out.elements[0].rect, to: out.to.rect, ...(out.count > 1 && { count: out.count }) } : got.actual, { ...pick(args, AIM), to, tolerance: tolerance ?? RELATION_PX });
     // The aim is in the key: a pass on one element must not replace a fail on another that shares the path.
     return make('layout', value, pass ? at(out, path) ?? null : got.actual ?? null, { ...pick(args, AIM), path, ...(tolerance && { tolerance }) });
   }
@@ -264,4 +329,4 @@ function map(tool, args, out, err) {
   }
 }
 
-module.exports = { noteAccess, accessOf, samePersona, keyed, words, decide, isPx, LAYOUT, NEEDS_EXPECT, LIST_UNCHECKED, at, AIM, expectReading, record, weak, ledger, noteError, noteApex, free, sweep, begin, finish, latest, drain, recorded, waited, map, FAIL };
+module.exports = { noteAccess, accessOf, samePersona, keyed, words, decide, isPx, LAYOUT, NEEDS_EXPECT, LIST_UNCHECKED, at, AIM, RELATIONS, checkExpect, expectRelations, expectReading, record, weak, ledger, noteError, noteApex, free, sweep, begin, finish, latest, drain, recorded, waited, map, FAIL };

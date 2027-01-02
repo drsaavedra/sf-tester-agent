@@ -1,0 +1,81 @@
+<template>
+    <article class="slds-card" aria-labelledby="crew-title">
+        <!-- Title and status -->
+        <header class="slds-card__header crew-line crew-heading">
+            <h2 id="crew-title" class="slds-card__header-title">Crew for flight 418</h2>
+            <span class="crew-status">{status}</span>
+        </header>
+        <div class="slds-card__body slds-card__body_inner">
+            <!-- Toolbar -->
+            <div class="crew-line crew-toolbar">
+                <div class="crew-line">
+                    <label for="crew-find">Find crew</label>
+                    <input id="crew-find" class="slds-input crew-find" type="text" autocomplete="off" value={find} oninput={handleFind} />
+                </div>
+                <div class="crew-line crew-buttons">
+                    <lightning-button label="Export" onclick={handleExport}></lightning-button>
+                    <lightning-button lwc:if={canChange} label="Clear" onclick={handleClear}></lightning-button>
+                    <lightning-button lwc:if={canChange} data-id="add" label="Add crew" variant="brand" onclick={handleAdd}></lightning-button>
+                </div>
+            </div>
+            <!-- Show inactive and Notify by email -->
+            <div class="crew-line crew-options">
+                <lightning-input type="checkbox" label="Show inactive" onchange={handleInactive}></lightning-input>
+                <lightning-input type="toggle" label="Notify by email" message-toggle-active="On" message-toggle-inactive="Off" onchange={handleEmail}></lightning-input>
+            </div>
+            <!-- New crew member form -->
+            <div lwc:if={adding} class="slds-box slds-box_small crew-form" role="group" aria-label="New crew member">
+                <div class="crew-line crew-boxes">
+                    <lightning-input data-id="name" label="Name" required pattern=".*\S.*" message-when-pattern-mismatch="Complete this field." onchange={handleName}></lightning-input>
+                    <lightning-input data-id="role" label="Role"></lightning-input>
+                </div>
+                <p lwc:if={error} role="alert" class="slds-text-color_error">{error}</p>
+                <div class="crew-line crew-buttons">
+                    <lightning-button label="Cancel" onclick={handleCancel}></lightning-button>
+                    <lightning-button label="Save" variant="brand" onclick={handleSave}></lightning-button>
+                </div>
+            </div>
+            <!-- Member list -->
+            <div lwc:if={loading} class="crew-list crew-message">
+                <div class="crew-spinner"><lightning-spinner alternative-text="Loading crew" size="small"></lightning-spinner></div>
+                <p aria-hidden="true">Loading crew</p>
+            </div>
+            <div lwc:elseif={hasShown} class="crew-list" role="region" aria-label="Crew list" tabindex="0">
+                <table class="slds-table slds-table_cell-buffer slds-table_bordered slds-table_fixed-layout">
+                    <thead>
+                        <tr>
+                            <th scope="col">Name</th>
+                            <th scope="col">Role</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <template for:each={shown} for:item="member">
+                            <tr key={member.name}>
+                                <td><div class="slds-truncate" title={member.name}>{member.name}</div></td>
+                                <td><div class="slds-truncate" title={member.role}>{member.role}</div></td>
+                            </tr>
+                        </template>
+                    </tbody>
+                </table>
+            </div>
+            <div lwc:elseif={hasMembers} class="crew-list crew-message">
+                <p>No crew match that name</p>
+            </div>
+            <div lwc:else class="crew-list crew-message">
+                <p class="slds-text-heading_small">No crew yet</p>
+                <p lwc:if={canChange}>Add a person or load the sample crew.</p>
+                <p lwc:else>Ask the crew lead to change this list.</p>
+            </div>
+            <!-- Count, Load sample crew and Send plan -->
+            <div class="crew-line crew-toolbar">
+                <p><template lwc:if={hasMembers}>{count}</template></p>
+                <div class="crew-line crew-buttons">
+                    <lightning-button lwc:if={canChange} label="Load sample crew" onclick={handleLoad}></lightning-button>
+                    <lightning-button label="Send plan" disabled={cannotSend} onclick={handleSend}></lightning-button>
+                </div>
+            </div>
+            <!-- Status line -->
+            <p role="status" class="crew-said">{said}</p>
+        </div>
+    </article>
+</template>

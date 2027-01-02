@@ -131,6 +131,7 @@ The browser has already turned the SLDS classes and styling hooks into a compute
 | A colour, a font, a corner radius, a shadow | `sf_measure` with `styles`: the computed value, such as `background-color` or `border-radius` |
 | An SLDS class or styling hook | `sf_measure` with a `selector`, such as `button.slds-button_brand`, or a hook such as `--slds-g-color-accent-container-1` in `styles` |
 | A size or a position | `sf_measure`'s box, in CSS px, with a tolerance |
+| One element against another: left of, in one row, aligned, centred | `sf_measure` with `relations` |
 | Shown, not covered or cut off | `sf_on_top`, and `visible` in `sf_measure` |
 | Not faded, by its own CSS or a parent's | `drawnOpacity` in `sf_measure`: 1 is not faded |
 | A hover or focus style | `sf_hover`, then `sf_measure` |
@@ -139,8 +140,8 @@ The browser has already turned the SLDS classes and styling hooks into a compute
 
 - **The expected value comes from the spec,** the design system or the prototype, never from the first run's screen.
 - **A value is compared exactly as the browser writes it,** letter case included. A computed colour reads as `rgb(6, 106, 254)`. A styling hook reads with any `var()` resolved and in the letter case the org declares, so the SLDS docs' `#066AFE` is `#066afe` in the org.
-- **Only a box size or position takes a px tolerance.** A style such as `border-radius: 240px` must match exactly.
-- **A relation between two elements isn't a check yet,** such as "left of the Add button" or "in one row". Comparing two readings from the same run proves nothing.
+- **Only a box size, a position or a relation takes a px tolerance,** and of the relations "in one row" takes none. A style such as `border-radius: 240px` must match exactly.
+- **A relation between two elements is one check,** such as "left of the Add button" or "in one row". It reads both boxes together, and a miss returns both. It compares where they sit, not whether a user sees them ([L67](docs/known-limits.md#layout-readings)).
 - **CSS says what was set, not that a user sees it.** `sf_on_top` checks that nothing covers the element.
 - **Style checks are new.** One tested route checks a style: a brand button's SLDS class, styling hook, colours, radius and height against the SLDS 2 styling hooks, and each check fails when its expected value changes ([measured](bench/README.md#other-measurements-the-readme-quotes)). Most of my runs check what shows.
 
