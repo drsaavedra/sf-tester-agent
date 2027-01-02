@@ -22,11 +22,16 @@ const SHARED = `
     const top = all.findIndex((e) => e.matches(':modal, :popover-open'));
     return (top < 0 ? all : all.slice(0, top + 1)).filter((e) => effect(e).fade < 1 || effect(e).why);
   };
+  // hiderOf: what hides n from assistive tech, itself or an element that holds it. tagOf: an element as its opening tag.
+  const hiderOf = (n) => chain(n).find((e) => e.nodeType === 1 && e.getAttribute('aria-hidden') === 'true');
+  const tagOf = (e) => '<' + e.localName + (e.className ? ' class="' + String(e.className).slice(0, 60) + '"' : '') + '>';
   const hitAt = (x, y) => {
     let hit = document.elementFromPoint(x, y);
     for (let in_; hit?.shadowRoot && (in_ = hit.shadowRoot.elementFromPoint(x, y)) && in_ !== hit;) hit = in_;
     return hit;
   };
+  // The native modal on top, if one is open: opened last, wherever the page holds it, and its backdrop takes the mouse in the middle too.
+  const topModal = () => chain(hitAt(innerWidth / 2, innerHeight / 2)).find((n) => n.nodeType === 1 && n.matches(':modal')) ?? [...document.querySelectorAll(':modal')].at(-1);
   const labelOf = (d) => (d.getAttribute('aria-label')
     || (d.getAttribute('aria-labelledby') || '').split(' ').map((id) => id && d.getRootNode().querySelector('[id="' + id + '"]')?.textContent.trim()).filter(Boolean).join(' ')
     || d.querySelector('h1, h2')?.textContent.trim() || d.innerText).replace(/\\s+/g, ' ').trim().slice(0, 80);

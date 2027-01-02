@@ -7,7 +7,7 @@ const CLASSES = {
     'sf_combinations', 'sf_improvements', 'sf_cancel', 'sf_end', 'sf_set_fields'],
   // These open a record page or an object home, directly or to reach a component.
   readSideEffect: ['sf_actions', 'sf_open_record', 'sf_open_tab', 'sf_open_list', 'sf_open_related_list', 'sf_search', 'sf_form_model', 'sf_lwc_read', 'sf_assert_field',
-    'sf_edit_record', 'sf_edit_inline', 'sf_create_record', 'sf_on_top', 'sf_hover', 'sf_measure', 'sf_wait', 'sf_watch'],
+    'sf_edit_record', 'sf_edit_inline', 'sf_create_record', 'sf_on_top', 'sf_hover', 'sf_measure', 'sf_prototype', 'sf_wait', 'sf_watch'],
   login: ['sf_start', 'sf_login_as'],
   // sf_fill: a component that saves on change saves what it types.
   // sf_go: a flow runs as its page opens, and can save before its first screen.
@@ -20,7 +20,7 @@ const CLASSES = {
 };
 
 // A route step skips the agent's tools line and its hooks, so a tool that writes a record of the run never is one;
-// sf_verify_checks reads a local file, so agents/guard.js judges its steps in sf_run_route and sf_save_route.
+// sf_verify_checks and sf_prototype read a local file, so agents/guard.js judges their steps in sf_run_route and sf_save_route.
 // sf_preflight names its own org, which a step on the route session's org must not; sf_improvements is for maintainers.
 const NOT_A_STEP = ['sf_start', 'sf_end', 'sf_run_route', 'sf_preflight', 'sf_improvements', ...CLASSES.localFile.filter((t) => t !== 'sf_screenshot')];
 

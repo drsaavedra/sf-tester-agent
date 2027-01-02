@@ -425,12 +425,14 @@ test('sf_save_route promotes in auto mode, the default; sf_promote_route is how 
 });
 
 // A replay runs a red route's cleanup as it runs the route, so a check file in it resolves from the catalogue's folder too.
-test('list resolves an sf_verify_checks path in a cleanup as in its route', { timeout: 30_000 }, (t) => {
+test('list resolves the local file of a step in a cleanup as in its route', { timeout: 30_000 }, (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-tester-cleanup-'));
   t.after(() => fs.rmSync(dir, { recursive: true }));
   const file = path.join(dir, 'combinations.json');
   const check = { tool: 'sf_verify_checks', args: { checksFile: 'checks.json' } };
-  fs.writeFileSync(file, JSON.stringify({ placeholders: {}, candidates: [], combinations: [{ id: 'a@x', component: 'a', container: 'x', task: 't', needs: [], status: 'tested', route: [check], cleanup: [check] }] }));
+  const drawn = { tool: 'sf_prototype', args: { path: 'crew.html', root: 'main' } };
+  fs.writeFileSync(file, JSON.stringify({ placeholders: {}, candidates: [], combinations: [{ id: 'a@x', component: 'a', container: 'x', task: 't', needs: [], status: 'tested', route: [check, drawn], cleanup: [check, drawn] }] }));
   const [e] = combinations.list({ file });
+  assert.deepEqual([e.route[1].args, e.cleanup[1].args], Array(2).fill({ path: path.join(dir, 'crew.html'), root: 'main' }));
   assert.deepEqual([e.route[0].args.checksFile, e.cleanup[0].args.checksFile], [path.join(dir, 'checks.json'), path.join(dir, 'checks.json')]);
 });

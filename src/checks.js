@@ -3,7 +3,7 @@
 // Typed check records: what a checking tool compared and with which oracle. Pure, so the server and a route share it.
 const { SfUiError } = require('./errors');
 const { GONE_MS, oneAim } = require('./act');
-const FAIL = { sf_assert_field: ['FIELD_VALUE_MISMATCH', 'FIELD_NOT_SHOWN'], sf_api: ['VALUE_MISMATCH'], sf_wait: ['TIMEOUT', 'TEXT_COVERED', 'TEXT_LEFT'], sf_measure: ['MEASURE_MISMATCH'], sf_on_top: ['MEASURE_MISMATCH'], sf_press: ['NOT_REACHED', 'FOCUS_NOT_SHOWN'], sf_list: ['SORT_NOT_APPLIED', 'LIST_MISMATCH', 'SEARCH_NOT_APPLIED', 'SELECTION_MISMATCH', 'NOT_DELETED', 'ROW_STILL_SHOWN', 'NOT_SAVED', 'FILTER_NOT_SAVED', 'NOT_MOVED', 'RECORD_NOT_SHOWN', 'OWNER_NOT_CHANGED'] };
+const FAIL = { sf_assert_field: ['FIELD_VALUE_MISMATCH', 'FIELD_NOT_SHOWN'], sf_api: ['VALUE_MISMATCH'], sf_wait: ['TIMEOUT', 'TEXT_COVERED', 'TEXT_LEFT'], sf_measure: ['MEASURE_MISMATCH'], sf_on_top: ['MEASURE_MISMATCH'], sf_press: ['NOT_REACHED', 'FOCUS_NOT_SHOWN'], sf_prototype: ['PROTOTYPE_MISMATCH'], sf_list: ['SORT_NOT_APPLIED', 'LIST_MISMATCH', 'SEARCH_NOT_APPLIED', 'SELECTION_MISMATCH', 'NOT_DELETED', 'ROW_STILL_SHOWN', 'NOT_SAVED', 'FILTER_NOT_SAVED', 'NOT_MOVED', 'RECORD_NOT_SHOWN', 'OWNER_NOT_CHANGED'] };
 // The code of a check whose value the page does not let it read: its record passes nothing and fails nothing.
 const CANNOT_TELL = 'CANNOT_TELL';
 // sf_list actions that confirm only that a view rendered (display) or a dialog opened (mass): no check.
@@ -11,9 +11,9 @@ const LIST_UNCHECKED = ['display', 'mass'];
 // Tools that check only when called with expect; without it they are readings.
 const LAYOUT = ['sf_measure', 'sf_on_top'];
 const NEEDS_EXPECT = ['sf_api', ...LAYOUT];
-// Whether a call is a check, and whether what it finds depends on the page size. sf_press is one only on the way to a control.
-const checking = (tool, args) => tool in FAIL && !(NEEDS_EXPECT.includes(tool) && !args.expect) && !(tool === 'sf_press' && !args.to) && !(tool === 'sf_list' && LIST_UNCHECKED.includes(args.action));
-const sized = (tool, args) => [...LAYOUT, 'sf_press'].includes(tool) && checking(tool, args);
+// Whether a call is a check, and whether what it finds depends on the page size. sf_press is one only on the way to a control, sf_prototype only to compare.
+const checking = (tool, args) => tool in FAIL && !(NEEDS_EXPECT.includes(tool) && !args.expect) && !(tool === 'sf_press' && !args.to) && !(tool === 'sf_prototype' && args.action !== 'compare') && !(tool === 'sf_list' && LIST_UNCHECKED.includes(args.action));
+const sized = (tool, args) => [...LAYOUT, 'sf_press', 'sf_prototype'].includes(tool) && checking(tool, args);
 // The value at a dotted path of keys, or undefined.
 const at = (obj, path) => path.split('.').reduce((o, k) => o?.[k], obj);
 
@@ -193,12 +193,13 @@ const latest = (checks) => {
   return [...last.values()];
 };
 // What sf_end hands back before the ledger goes: the records since the last scenario start or end, one still open, and
-// the run's improvements, and the failed access checks no ended scenario had. Nothing at all when none has anything.
+// the run's improvements, its prototypes, and the failed access checks no ended scenario had. Nothing at all when none has anything.
 function drain(led) {
   const access = (led?.access ?? []).filter((f) => !f.met).map((f) => f.line);
   const out = {
     ...(access.length && { access }),
     ...((led?.checks.length || led?.open) && { checks: led.checks, ...(led.open && { open: led.open }) }),
+    ...(led?.prototypes && { prototypes: led.prototypes }),
     ...((led?.recorded || led?.errors.length) && { improvements: { recorded: led.recorded, errors: led.errors, ...(led.dropped && { dropped: led.dropped }) } }),
   };
   return Object.keys(out).length ? out : undefined;
@@ -378,6 +379,12 @@ function map(tool, args, out, err) {
     const reached = code !== 'NOT_REACHED';
     return make('rendered', { reached: true, ...(args.focusShows && { focusShows: true }) }, { reached, ...pick(got, ['presses', 'stops', 'focusShows', 'shownBy', 'offPage']) }, { key: args.key, ...args.to }, doubt);
   }
+  if (tool === 'sf_prototype') {
+    // ignored rides outside the key, as more sample data named is the same check; only is in it, so a part never replaces the whole.
+    // An element that the focus or a hidden dialog kept from being compared leaves the whole not proved.
+    const open = pass && got.notCompared && { weak: true, reason: `notCompared: ${got.notCompared} elements were not compared, as unread says` };
+    return make('prototype', 'as the prototype draws it', pick(got, ['compared', 'passed', 'notCompared', 'failed', 'moreFailed', 'unread', 'moreUnread']), pick(args, ['path', 'root', 'press', 'text', 'only', ...AIM]), { ...pick(got, ['ignored']), ...doubt, ...open });
+  }
   if (tool === 'sf_wait') {
     const cond = waited(args);
     const actual = pass ? (args.any ? (got.matched ? { ...got.matched, ...pick(got, ['found']) } : null) : got.found ?? cond) : code === 'TEXT_COVERED' ? { covered: got.covered } : code === 'TEXT_LEFT' ? pick(got, ['afterMs', 'coveredBy', 'movedTo']) : null; // covered: the text was there, under a layer; afterMs: it showed for so long
@@ -400,4 +407,4 @@ function map(tool, args, out, err) {
   }
 }
 
-module.exports = { CANNOT_TELL, noteAccess, accessOf, samePersona, keyed, words, decide, isPx, LAYOUT, told, at, AIM, RELATIONS, checkExpect, checkPress, checking, sized, expectFocus, expectRelations, expectReading, record, proves, SAVES_DENSITY, weak, ledger, noteError, noteApex, free, sweep, begin, finish, latest, drain, recorded, waited, map, FAIL };
+module.exports = { CANNOT_TELL, noteAccess, accessOf, samePersona, keyed, words, decide, isPx, LAYOUT, told, at, AIM, RELATIONS, RELATION_PX, checkExpect, checkPress, checking, sized, expectFocus, expectRelations, expectReading, record, proves, SAVES_DENSITY, weak, ledger, noteError, noteApex, free, sweep, begin, finish, latest, drain, recorded, waited, map, FAIL };

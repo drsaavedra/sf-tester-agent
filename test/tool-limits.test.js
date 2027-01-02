@@ -231,6 +231,23 @@ test('the agent checks accessibility only when asked, and reports what cannot be
   assert.match(agent, /Report `CANNOT_TELL` as not measured, with its reason, never as a pass, and do not rerun for its `weak`\./);
 });
 
+// Nothing else tells a tester when to draw the prototype, what it may leave out, or that the list at the end is not a pass.
+test('the agent holds the page to a prototype the brief names, and reports what no check read', () => {
+  const raw = fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8');
+  const agent = raw.replace(/\s+/g, ' ');
+  assert.match(raw.match(/^description: .*$/m)[0], /add the line `Prototype: <absolute path>` to its `\.html` file \(save an artifact link to a file first\)/);
+  assert.match(agent, /a `Prototype: <path>` line: the absolute path of an `\.html` file that draws the screen\. What it draws is a requirement/);
+  assert.match(agent, /`sf_prototype` when it has a `Prototype:` line/);
+  assert.match(agent, /`read` it with `sf_prototype` after `sf_start` and before the plan, so that the scenarios come from what it draws: one for each state \(`press` for one behind a click\), as each user it is for\./);
+  assert.match(agent, /In each, bring the page to that state, wait for it \(`sf_wait`\), then `compare`; for a component opened with `sf_go`, give no place\./);
+  // An ignore is the way to hide a fault, so its use is bounded, and a control a user must not see still gets a check.
+  assert.match(agent, /Leave out notes and sample data with `root` or `ignore`, each `ignore` with its reason, never because an element differs\./);
+  assert.match(agent, /What the brief or a note says a user does not see is an `ignore` too, proved with `sf_wait` `gone: true`\./);
+  // A tester that read the file's CSS made a check of text-align from it, which failed a good page.
+  assert.match(agent, /The file's source can show which states there are, but take no check from it, only from `sf_prototype`: a style or a structure in it is not the page's\./);
+  assert.match(agent, /a prototype's `unread`, `pictures` and `noCheck` \(`prototypes` in what `sf_end` or `closed` returns\) as not checked/);
+});
+
 // Every literal no('X') reason end gives is named in sf_scenario's description; a no(code) from an error is not scanned.
 test('sf_scenario names every route reason end can give', { timeout: 30_000 }, async () => {
   const { tools: listed } = await client.listTools();
@@ -308,7 +325,8 @@ test('sf_wait and sf_save say which passes prove less than they seem to', { time
   assert.match(said('sf_wait'), /coverUnchecked: true on a pass means that not every copy's cover was read in time/);
   assert.match(said('sf_wait'), /For one that was not there it looks until 3 s after it began, as a late card or message can still come; cutShort: true means that timeoutMs ended that look, so the check is weak/);
   assert.match(said('sf_wait'), /neverSeen: true on a gone pass means that this session never read it: .* and no part of this page shows it now\. .* neverSeenSince, in its place in a long session, means not since that time/);
-  assert.match(said('sf_scenario'), /compared since start, each with its user and viewport, with the neverSeen, neverSeenSince, coverUnchecked, inBox or maybeUnsaved of an sf_wait\. .* or only by a box whose value is possibly not saved, or because timeoutMs cut the look of a gone sf_wait short/);
+  assert.match(said('sf_scenario'), /compared since start, each with its user and viewport, with the neverSeen, neverSeenSince, coverUnchecked, inBox or maybeUnsaved of an sf_wait\. .* or only by a box whose value is possibly not saved, or because timeoutMs cut the look of a gone sf_wait short, or because an sf_prototype gave notCompared/);
+  assert.match(said('sf_prototype'), /notCompared counts elements that .* kept out, so the check is weak, and CANNOT_TELL means that all were: do what unread says, then compare again\./);
   assert.match(said('sf_wait'), /What an input or a textarea holds is text too, never a password, nor a box that this session typed in while it can still be edited: the TIMEOUT then says so, and only a gone counts what the page wrote in it since\. inBox: true means that only a box showed it\. With maybeUnsaved: true, .* and nothing better showed in 3 s, or in timeoutMs when that is shorter: it proves no save and the check is weak, so read the saved value with sf_api or sf_assert_field\./);
   assert.match(said('sf_wait'), /no page had it just before an action, a page open or a login, and no part of this page shows it now\./);
   assert.match(said('sf_save'), /With no values in the result, nothing was compared with the record: read the field back/);
@@ -476,4 +494,16 @@ test('sf_start says which aliases start without the Login As policy', { timeout:
   const said = listed.find((t) => t.name === 'sf_start').description;
   assert.match(said, /loginAsEnabled, whether sf_login_as can work \(null: an alias not known to hold View All Data, such as a persona's own, could not read the policy, as loginAsUnread says: go on, sf_login_as reads it again\)/);
   assert.match(fs.readFileSync(path.join(REPO, 'agents', 'sf-tester.md'), 'utf8').replace(/\s+/g, ' '), /If a requirement needs another persona and `loginAsEnabled` is false, stop and report/);
+});
+
+test('sf_prototype draws only a local .html file, and a call or a route step that cannot work is refused before it starts', { timeout: 30_000 }, async () => {
+  const file = path.join(__dirname, 'prototype', 'crew.html');
+  for (const [args, said] of [[{ path: 'crew.html' }, /absolute path/], [{ path: __filename }, /\.html file/], [{ path: '/none/crew.html' }, /that exists/], [{ path: 'https://x.invalid/a.html' }, /absolute path/],
+    [{ path: file, action: 'read', only: ['text:A'], lwcApiName: 'crew' }, /only, lwcApiName goes with compare/], [{ path: file, ignore: [{ reason: 'a note' }] }, /ids or a selector/], [{ path: file, ignore: [{ ids: ['text:A'], reason: ' ' }] }, /the reason/]]) {
+    const given = { action: 'compare', ...args };
+    for (const r of [await answer('sf_prototype', given), await answer('sf_run_route', { steps: [{ tool: 'sf_page_snapshot' }, { tool: 'sf_prototype', args: given }] })]) {
+      assert.deepEqual([r.code, said.test(r.message)], ['BAD_ARGS', true], JSON.stringify(r));
+    }
+  }
+  assert.equal((await answer('sf_prototype', { action: 'read', path: file })).code, 'NO_SESSION', 'control: one that can work reaches the session');
 });

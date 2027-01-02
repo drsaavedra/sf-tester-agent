@@ -71,4 +71,4 @@ async function read(els) {
   })));
 }
 
-module.exports = { read, held };
+module.exports = { read, held, gone };

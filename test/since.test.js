@@ -102,3 +102,67 @@ test('a --since that starts with - is bad usage in verify and replay, and git wr
     }
   }
 });
+
+test('replay --since selects the route whose prototype changed, from the folder of the catalogue', { timeout: 60_000 }, async (t) => {
+  const r = repo(t, 'app');
+  const step = (file) => ({ tool: 'sf_prototype', args: { action: 'compare', path: file } });
+  r.put('routes/own.json', JSON.stringify({ combinations: [{ ...ROUTE, route: [...ROUTE.route, step('../design/crew.html')] }, { ...ROUTE, id: 'other@x', route: [...ROUTE.route, step('../design/other.html')] }] }));
+  r.put('design/crew.html', '<h1>Crew</h1>');
+  r.put('design/other.html', '<h1>Other</h1>');
+  const base = r.commit();
+  const plan = () => run(r, ['replay', '--plan', '--catalogue', path.join(r.root, 'routes/own.json'), `--since=${base}`]);
+  assert.equal((await plan()).out.at(-1), 'total 0', 'control: nothing changed');
+  r.put('design/crew.html', '<h1>Crew list</h1>');
+  const { out } = await plan();
+  assert.deepEqual([out.find((l) => l.includes('catalogue 1')), out.at(-1)], ['  catalogue 1: app/design/crew.html', 'total 1'], 'the other route names another file');
+  fs.rmSync(path.join(r.root, 'design/crew.html'));
+  assert.equal((await plan()).out.at(-1), 'total 1', 'one that is gone changed too');
+});
+
+test('replay --since finds a prototype from the folder of the catalogue as given, through links as the replay does', { timeout: 60_000 }, async (t) => {
+  const r = repo(t, 'app');
+  const step = { tool: 'sf_prototype', args: { action: 'compare', path: '../design/crew.html' } };
+  r.put('shared/deep/own.json', JSON.stringify({ combinations: [{ ...ROUTE, route: [...ROUTE.route, step] }] }));
+  r.put('design/crew.html', '<h1>Crew</h1>');
+  fs.mkdirSync(path.join(r.root, 'routes'));
+  fs.symlinkSync('../shared/deep/own.json', path.join(r.root, 'routes/own.json'));
+  const beside = `${r.top}-link`;
+  fs.symlinkSync(r.top, beside);
+  t.after(() => fs.rmSync(beside));
+  const base = r.commit();
+  const total = async (top) => (await run(r, ['replay', '--plan', '--catalogue', path.join(top, 'app/routes/own.json'), `--since=${base}`])).out.at(-1);
+  assert.equal(await total(r.top), 'total 0', 'control: nothing changed');
+  r.put('design/crew.html', '<h1>Crew list</h1>');
+  assert.deepEqual([await total(r.top), await total(beside)], ['total 1', 'total 1'], 'the catalogue is a link, and so is a folder above it');
+  fs.rmSync(path.join(r.root, 'design/crew.html'));
+  assert.equal(await total(beside), 'total 1', 'one that is gone, through a link');
+});
+
+test('replay --since selects a route by each link on the way to its prototype, and by what the last one leads to', { timeout: 60_000 }, async (t) => {
+  const r = repo(t, 'app');
+  const step = { tool: 'sf_prototype', args: { action: 'compare', path: '../design/now/crew.html' } };
+  r.put('routes/own.json', JSON.stringify({ combinations: [{ ...ROUTE, route: [...ROUTE.route, step] }] }));
+  for (const v of ['v1', 'v2']) r.put(`design/${v}/crew-${v}.html`, `<h1>${v}</h1>`);
+  const at = (p) => path.join(r.root, 'design', p);
+  const link = (to, p) => { fs.rmSync(at(p), { force: true }); fs.symlinkSync(to, at(p)); };
+  fs.mkdirSync(at('links'));
+  link('links', 'now');
+  link('../latest.html', 'links/crew.html');
+  link('v1/crew-v1.html', 'latest.html');
+  const base = r.commit();
+  const total = async () => (await run(r, ['replay', '--plan', '--catalogue', path.join(r.root, 'routes/own.json'), `--since=${base}`])).out.at(-1);
+  const back = () => r.git(['checkout', '-q', base, '--', r.root]);
+  assert.equal(await total(), 'total 0', 'control: nothing changed');
+  for (const [name, change, expected] of [
+    ['the file that the links lead to', () => r.put('design/v1/crew-v1.html', '<h1>new</h1>'), 1], ['a file that they do not', () => r.put('design/v2/crew-v2.html', '<h1>new</h1>'), 0],
+    ['the link that the step names', () => link('../v1/crew-v1.html', 'links/crew.html'), 1], ['the link after it', () => link('v2/crew-v2.html', 'latest.html'), 1],
+    ['a link of its folder', () => link('links/.', 'now'), 1], ['the last file, now gone', () => fs.rmSync(at('v1/crew-v1.html')), 1],
+  ]) {
+    change();
+    assert.equal(await total(), `total ${expected}`, name);
+    back();
+    assert.equal(await total(), 'total 0', `control: after ${name}`);
+  }
+  link('crew.html', 'links/crew.html');
+  assert.equal(await total(), 'total 1', 'a link that leads to itself ends');
+});

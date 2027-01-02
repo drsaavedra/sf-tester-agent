@@ -11,13 +11,13 @@ This page holds the detail that the [README](../README.md) leaves out. Start wit
 - [Experience Cloud sites](#experience-cloud-sites): why a site cannot be tested yet
 - [What is in the repo](#what-is-in-the-repo)
 - [Setup](#setup): what the install commands rely on
-- [Running a test](#running-a-test): the brief, headed runs and production orgs
+- [Running a test](#running-a-test): the brief, headed runs, production orgs and prototypes
 - [Explain a FAIL](#explain-a-fail): the likely cause of a FAIL, its five families and its line format
 - [Verify a metadata change with no browser](#verify-a-metadata-change-with-no-browser): the nine check kinds, `--matrix`, `--cascade` and the cascade map
   - [Tested versions](#tested-versions)
 - [Replay in CI](#replay-in-ci): the replay flags, `--since`, `validity`, personas, `--baseline` and placeholders
   - [This repo's validation org](#this-repos-validation-org)
-- [All tools](#all-tools): the 52 tools with their safety class, and the `sf_start` parameters
+- [All tools](#all-tools): the 53 tools with their safety class, and the `sf_start` parameters
 - [Error codes](#error-codes)
 - [Environment variables](#environment-variables)
 - [Tests](#tests)
@@ -255,6 +255,71 @@ the first text of each new record with the brief's prefix (`SMOKE TEST` by defau
 and the ones the brief names, and saves no route unless the brief asks. It leaves what it made in the org unless the
 brief says to delete it. Its tools still write through the UI, so saves fire real flows, triggers and emails. Use test
 accounts that can edit only test records.
+
+### Check a page against a prototype
+
+When the screen has a prototype, add the line `Prototype: <absolute path>` to the brief. The path is that of an `.html` file on your disk. If the
+prototype is an artifact, save it to a file first. Save it as one file: the tool gives it no network, thus a script or a style from the web does not load.
+The tool reads the file in the charset that a `<meta>` in its head, or in its first 1,024 bytes, gives. Without one, it reads the file as UTF-8. In a file
+with no `<head>` tag, the head ends at the first tag that cannot be in a head.
+
+The tester uses `sf_prototype`, which has two actions:
+
+- `read` draws the file in a separate browser, at the size of the tested page. It lists each control, each heading, and each text that no control
+  holds. An element has an `id`, its label and its state. It also has the nearest element on its left (`rightOf`) and above it (`below`). `style` has
+  only the colours and the sizes that a CSS rule of the file sets on that element. An inherited value or a rule for `*` does not count. A rule that needs `:hover`, `:focus` or `:active` does not count
+  either, also when a different rule holds it. One with that state in `:not()` counts.
+  The tool reads the file with each animation at its end, thus an element that fades in later is in the list. An animation that did not start stays
+  so, unless its end shows an element that is hidden now: a message that fades out later is in the list too, also when a script or a `press` shows it first.
+- `compare` holds each element to the component, the modal or the page. It compares the label, the state, the position and the
+  `style`. Sizes and positions have a tolerance of 1 px, and a font size has 0.1 px. It uses no page coordinates, thus the screen can be at a different
+  position on the page.
+  When the mouse is on the part that the tool compares, the tool moves it off the page and reads each `style` again. That second read counts, thus a
+  style that only the mouse gives does not pass and does not fail. An element that shows only under the mouse keeps its first read. Then the tool moves the
+  mouse back to the middle of the element that it was on. A panel that closes when the mouse leaves it can be closed after a `compare`.
+
+The tool draws a file one time in a run for each `root`, state and page size, and again only after the file changes or for a new `selector` of `ignore`.
+Thus a date or a random value that a script of the file draws stays the same in the run.
+
+These parameters tell the tool what to compare:
+
+- `root`: a CSS selector of the one part of the file that is the screen, when the file also holds notes. When a `<dialog>` is open, the tool reads only the
+  dialog on top, which is the one that opened last. A `compare` takes the same one on the page, also with `inModal`. For a dialog that the file draws with a different element, give its selector as `root`.
+- `press`: the names of the buttons to click in the prototype first, for a state behind a click. `text`: a text to wait for after that.
+- `ignore`: the elements that are not the design, such as sample data, by `ids` or by a `selector` of the prototype. Each one must have a `reason`.
+- `only`: the `ids` to compare now, when the page shows the other elements in a different state.
+
+The answer of a `compare` has these parts:
+
+- `PROTOTYPE_MISMATCH` fails the check. `failed` gives each element that is different, with the expected value and the value of the page. When no
+  element has the label, `failed` names the element in its place: one of the same role with the same neighbours. If there is none, it is `not shown`.
+- `told` is a difference that is not a failure: a different role, more elements with the same label, or a label on a different side of its control.
+- `unread` gives each part that the tool could not compare, with the reason. A style that is different on an element that has the focus, or on a text or
+  a box in a control that has it, is also in `unread`, because the focus can change a style. The cause can be the last click of the tester. Press `Tab`
+  with `sf_press` to move the focus, then compare again. The tool does not move the focus.
+- `notCompared` is the number of elements that the focus or a hidden dialog kept from the check. They are not in `passed` and stay in
+  `noCheck`. The check record is then weak: it does not prove a PASS and does not remove an earlier FAIL. Do the step in `unread`, then compare again. A replay
+  does not stop on such a check. When all the elements are in this number, the answer is `CANNOT_TELL`, and a replay stops there and fails.
+  An element that also has a different part is in `failed` and not in this number. When the page hides the dialog or the component from assistive technology, or an element that holds
+  it (`aria-hidden`), the tool cannot read its controls. The same occurs when the component has the open dialog in its own template and the page hides that dialog: each one is in `unread`, is not in `passed`, and stays in `noCheck`. When no other element is left to compare, the answer is `NOT_FOUND`.
+  `unread` has the first 10 elements, and `moreUnread` is the number of the others, also in that `NOT_FOUND`.
+- `pictures` counts the images, the icons outside a control, the canvases and the iframes: the tool does not compare them. `blocked` of a `read` gives the
+  addresses that the file asked for. `the file itself, again` is a form or a link that loads the file again: the tool does not let it, thus the state
+  that a `press` brought stays. It has the first 10 addresses, and `moreBlocked` is the number of the others. Report these and `unread` as not checked.
+
+A `compare` is a check of its scenario and a step of its saved route. The route has no `read` step, because a `compare` draws the file when the run did not draw it. The
+catalogue keeps the path of the file relative to its own folder, thus keep the two together. A replay compares the page with the file as it is at that time.
+
+`sf_end` returns `prototypes`, and `sf_scenario` `end` with `close: true` returns it in `closed`. It has one entry for each file, `root`, state and page size. An
+entry gives the number of `elements`, and how many of them a check `compared` or an `ignore` named (`ignored`). `noCheck` gives the `ids` with neither.
+An element that two states draw the same needs one check. In one state the tool tells an element by its place in the file, thus an element that you
+compared with one `root` is not in the `noCheck` of a read with a different `root` or with none. When the file changes, the entries of the older file
+go. An element that one user compared is not in `noCheck`, also when a different user did not compare it. The `user` of each check record shows who did.
+When the elements and the `rows` of a `read` are together too long for one answer, it gives `ids` in place of the elements, and `cut` says so.
+For a list of more than 8 rows, `rows` gives the number of rows, and only the first row has its `ids` in the answer. When the `ids` and the `rows` of all the
+entries are too long for one answer, each entry gives its first ones, and `more` and `moreRows` are the numbers of the others.
+
+What a `compare` does not see is in [known limits](known-limits.md#prototypes).
 
 ## Explain a FAIL
 
@@ -1078,7 +1143,10 @@ request is measured from where it branched. In a local checkout, it also reads t
 new files that git does not ignore. A renamed file counts under both names. It reads every `sfdx-project.json`
 in the repo, tracked or new, a project in a subfolder too, and takes each one's package directories under its folder.
 
-- A new or changed catalogue entry selects itself. A changed placeholder selects every route whose `needs` reach it.
+- A new or changed catalogue entry selects itself. A changed placeholder selects every route whose `needs` reach it. A changed file that a step names
+  (the prototype of `sf_prototype`, the `checksFile` of `sf_verify_checks`) selects the routes with that step. `catalogue` prints its path.
+  The path of that file starts at the folder of the catalogue that you gave, as in a replay. Each link on the way to the file counts as the file too: a link that now leads to a different file
+  selects the route, and so does a file that is gone and that a link still leads to.
 - A changed file under the fixture's `force-app/main/default/`, or under a package directory's `main/default/` (or
   `<folder>/main/default/`), selects the routes that name its component as a whole word: an LWC folder, a flow, a quick
   action, a list view, else its object. A field, validation rule or record type also adds the smoke slice, because
@@ -1281,7 +1349,7 @@ why it holds the routes between pushes. One-time setup, for whoever owns the org
 
 ## All tools
 
-The server has 52 tools. This table comes from `src/server.js` and `src/tool-limits.js`. The text is the start of each tool's own description, and `...` marks a cut. The full description is what the agent reads, in `src/server.js`.
+The server has 53 tools. This table comes from `src/server.js` and `src/tool-limits.js`. The text is the start of each tool's own description, and `...` marks a cut. The full description is what the agent reads, in `src/server.js`.
 
 The safety class says what a tool can do to the org and the disk. The classes are defined in [tool-guidelines.md](tool-guidelines.md):
 
@@ -1334,6 +1402,7 @@ The safety class says what a tool can do to the org and the disk. The classes ar
 | `sf_hover` | `readSideEffect` | Put the mouse over an element aimed as sf_click aims (role and name, or exact text, narrowed by row and column, in a component, the newest modal or the page) or by selector, so a tooltip opens or a hover style applies ... |
 | `sf_viewport` | `read` | Resize the page viewport in CSS px so the layout reflows (a breakpoint, a narrower window), and return viewport as the page reads it. |
 | `sf_measure` | `readSideEffect` | Layout readings in CSS px of the viewport ... |
+| `sf_prototype` | `readSideEffect` | Hold the built page to its prototype, an .html file, element by element. |
 | `sf_toasts` | `read` | The toasts raised since the last action ... |
 | `sf_wait` | `readSideEffect` | Wait until text shows (or, with gone, leaves) in a component, the newest modal or the page: a result, a status line, a spinner. |
 | `sf_modal` | `read` | Read the newest open modal (snapshot) or close it. |
@@ -1409,6 +1478,7 @@ A restart of the session on the same org keeps the `headed`, `budget`, `saveRout
 leaves out, but not `app`. A restart on another org keeps only `headed` and `budget`. Only a restart of a live browser
 on the same org keeps the access check that leads saved routes, so run `sf_verify_checks` again after any other start. A start on the
 same org keeps the failed access checks, but the default session drops them when its browser was gone, and lists them in `accessDropped`.
+It then also drops what `sf_prototype` compared, because that can be the work of another tester, and lists the files in `prototypesDropped`.
 
 ## Error codes
 
@@ -1419,16 +1489,16 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `ACTION_NOT_AVAILABLE` | 8 | `action.js`, `form.js`, `modal.js`, `nav.js` | no {label} action on this record as this user |
 | `ACTION_NOT_OPENED` | 1 | `list.js` | {button} opened no dialog and no page |
 | `ALREADY_REPLACED` | 1 | `combinations.js` | {...} was retired by {by.id}: run the remap again against that route, or leave this draft |
-| `AMBIGUOUS` | 18 | `act.js`, `action.js`, `assert.js`, `discover.js`, `files.js`, `form.js`, `layer.js`, `lwc.js`, `nav.js`, `preflight.js`, `session.js` | {n} {label} buttons on this record |
+| `AMBIGUOUS` | 19 | `act.js`, `action.js`, `assert.js`, `discover.js`, `files.js`, `form.js`, `layer.js`, `lwc.js`, `nav.js`, `preflight.js`, `prototype.js`, `session.js` | {n} {label} buttons on this record |
 | `AMBIGUOUS_ROW` | 3 | `act.js`, `list.js` | {count} of {of} rows contain "{row}" |
 | `API_ERROR` | 11 | `api.js`, `errors.js`, `list.js`, `replay.js`, `session.js`, `verify.js` | {path} answered {res.status} |
 | `APP_NOT_OPENED` | 2 | `session.js` | {name} did not open in {...} s: the page shows app {...} at {...} |
 | `APP_UNAVAILABLE` | 1 | `session.js` | {name} is not a Lightning app this user can open |
 | `AUTH_UNREADABLE` | 1 | `session.js` | {alias} has auth, but it could not be read (keychain or file access); try sf org display -o {alias} |
-| `BAD_ARGS` | 86 | `access.js`, `act.js`, `checks.js`, `combinations.js`, `drag.js`, `form.js`, `go.js`, `improvements.js`, `layer.js`, `list.js`, `lwc.js`, `nav.js`, `navmap.js`, `replay.js`, `server.js`, `watch.js` | give a name ("" for an unnamed icon button), a text, or a row for a role alone |
+| `BAD_ARGS` | 94 | `access.js`, `act.js`, `checks.js`, `combinations.js`, `drag.js`, `form.js`, `go.js`, `improvements.js`, `layer.js`, `list.js`, `lwc.js`, `nav.js`, `navmap.js`, `prototype.js`, `replay.js`, `server.js`, `watch.js` | give a name ("" for an unnamed icon button), a text, or a row for a role alone |
 | `BUDGET_SPENT` | 1 | `server.js` | this session used its budget of {led.budget} tool calls: end an open scenario with a reason that starts "not tested:", then call sf_end |
 | `CANCELLED` | 2 | `server.js` | the caller cancelled sf_start, so {id} was closed |
-| `CANNOT_TELL` | 2 | `checks.js` | {path} cannot be told for "{text}": {unknown}. This is no pass and no fail: report it as not measured |
+| `CANNOT_TELL` | 3 | `checks.js`, `prototype.js` | {path} cannot be told for "{text}": {unknown}. This is no pass and no fail: report it as not measured |
 | `CLICK_MISSED` | 2 | `act.js` | "{...}" took the press, but the release did not reach it, so no click did: {why} |
 | `COLUMN_NOT_FOUND` | 1 | `list.js` | the list has no column {label} |
 | `CONTROL_DISABLED` | 1 | `act.js` | "{...}" is disabled, and stayed so for {...} s, so it was not pressed: a user cannot press it either until the page enables it |
@@ -1465,7 +1535,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `NOT_ADMIN_ALIAS` | 1 | `preflight.js` | {org} connects as {user}, who lacks View All Data: these reads need an admin, as a user's own access hides objects and apps from them; give an admin's alias |
 | `NOT_DELETED` | 1 | `list.js` | {recordId} still answers {st} |
 | `NOT_FOCUSABLE` | 1 | `act.js` | the element took no focus (focus is on {landed}); aim at the button or link that holds it |
-| `NOT_FOUND` | 17 | `act.js`, `combinations.js`, `discover.js`, `files.js`, `improvements.js`, `layer.js`, `list.js`, `lwc.js`, `navmap.js`, `semantics.js` | no candidate {id} in {file} |
+| `NOT_FOUND` | 23 | `act.js`, `combinations.js`, `discover.js`, `files.js`, `improvements.js`, `layer.js`, `list.js`, `lwc.js`, `navmap.js`, `prototype.js`, `semantics.js` | no candidate {id} in {file} |
 | `NOT_MOVED` | 1 | `list.js` | no picklist of {recordId} took the value {to} |
 | `NOT_ON_LIST` | 2 | `list.js` | no list view is open: open one with sf_open_list first |
 | `NOT_ON_PAGE` | 5 | `lwc.js` | {lwcApiName} is not placed on {page} and no component showing now renders it; a parent on a closed tab is not searched, so open the parent first (sf_lwc_read it) |
@@ -1495,6 +1565,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `PAGE_NOT_OPENED` | 1 | `window.js` | the browser dropped this page load three times: another page load was on its way, or the address gives no page, as a download does. See what the page shows with sf_page_snapshot, then open it again |
 | `PATH_REFUSED` | 1 | `api.js` | a read reaches only {...}, not {path} |
 | `PLACE_UNAVAILABLE` | 3 | `go.js` | {what} did not open: {...} |
+| `PROTOTYPE_MISMATCH` | 1 | `prototype.js` | {n} of {asked} elements differ from the prototype: {id} ({what} {...}, not {...}) |
 | `QUERY_TOO_LARGE` | 1 | `validity.js` | more rows than one page: {...} |
 | `RECORD_NOT_SHOWN` | 3 | `list.js` | the list searched for "{text}" shows no row (noRow: true is for a search that must find none) |
 | `RECORD_TYPE_REQUIRED` | 1 | `form.js` | {objectApiName} asks for a record type first; pass recordType |
@@ -1523,7 +1594,7 @@ A tool error carries a `code`, and its message starts with that code. This table
 | `TARGET_MOVED` | 2 | `act.js`, `layer.js` | "{...}" moved during the click ({...} px {...}), so the release missed it and no click reached it: a layout shift, such as a validation line opening or closing when the click took focus from a field |
 | `TEXT_COVERED` | 1 | `act.js` | "{c.text}" is on the page but covered by {...} |
 | `TEXT_LEFT` | 1 | `act.js` | "{text}" showed, but left after {ms} ms: with stays it must still show there after {STAYS_MS} ms |
-| `TIMEOUT` | 10 | `act.js`, `action.js`, `form.js` | "{text}" did not {...} within {timeout} ms |
+| `TIMEOUT` | 11 | `act.js`, `action.js`, `form.js`, `prototype.js` | "{text}" did not {...} within {timeout} ms |
 | `TOO_MANY_SESSIONS` | 1 | `server.js` | {MAX_SESSIONS} sessions are open ({...}); sf_end one, or raise SF_TESTER_MAX_SESSIONS |
 | `UNEXPECTED` | 1 | `form.js` | {field.label}: {e.message} |
 | `UNREAD` | 1 | `form.js` | no user id or no Subject to find the new Task by |
@@ -1692,8 +1763,20 @@ Some codes have cases that their message in the table does not show:
   `pass: null` and `weak: true`. It does not remove an earlier FAIL. A saved route that gets it stops there and fails.
   After a `CANNOT_TELL` from `sf_press`, the focus is usually on the control. Thus the saved route of a PASS keeps that press, without `focusShows`, and the next key goes to the same control.
   When the control does not have the focus at the end, for example because the page moved it, the evidence has `focusLost: true`, and the next key goes to a different place. The saved route does not keep such a press, as for an action that failed.
+- `CANNOT_TELL` from `sf_prototype`: the tool compared no element, because of the focus or a hidden dialog. Do the step in `unread`, then compare again. The check record and a saved
+  route are as for the other `CANNOT_TELL`.
 - `TARGET_MOVED` from `sf_measure` with `relations`: one of the two elements continued to move for 5 s, thus the tool did not read the two boxes together.
   Wait until it stops, then measure again.
+- `BAD_ARGS` from `sf_prototype`: the path is not the absolute path of an `.html` file that exists, `root` or a `selector` is not a CSS selector, or an `ignore` has no `reason`. It is also the answer
+  when `ids` or `only` name an element that the file does not have, or when `only` names an ignored element. No element left to compare gives it too.
+- `NOT_FOUND` from `sf_prototype`: `root`, a name in `press` or the `selector` of an `ignore` matches nothing, or the file draws no element. If the file needs the web to draw, the
+  message tells you to save it as one file. It is also the answer when an open dialog is above `root`, or above the part of the page to compare: use `inModal` for the dialog, or close it.
+  A component that has the open dialog in its own template is compared whole. When that dialog is a `<dialog>` that is open as a modal, the tool reads only the dialog.
+- `AMBIGUOUS` from `sf_prototype`: more than one element of the file matches `root`. `TIMEOUT`: the file did not load in 30 s, or a `press` or a `text` took more than 5 s.
+  The start of the separate browser is in the 30 s, also when it must start again. A browser that gave no page, that quit, or that did not close the page of the file in 2 s, is closed, and the next call starts another one.
+  `TIMEOUT` is also the answer when the page does not give its elements in 30 s. Then nothing was compared, and the call is not a check.
+- `NOT_FOUND` with `detached: true` from a `compare`: the page drew an element again during each read. The tool reads the page again for 30 s before it gives this
+  answer. With `inModal`, it then reads the dialog that is open at that time. When the component or the dialog does not come back in 1 s, the answer comes at once. Nothing was compared: wait until the page is still, then compare again.
 - `AMBIGUOUS` for a component (`lwcApiName`): more than one copy shows. `copies` gives the text of each copy and the components that it is in. When the page
   has the component in more than one place, `places` gives them. Give `lwcNth`, a number from 1. `nth` counts the elements in the component, not
   the components. An `lwcNth` with no `lwcApiName` is `BAD_ARGS`.
@@ -1747,7 +1830,7 @@ Some codes have cases that their message in the table does not show:
 - `NO_CHECK`: no check ran in the scenario, none ran after its page opened, or each one is weak. A check is weak when its `expect` copies
   a reading of the same run. The `name` that an `sf_press` with `to` gave is such a reading too, unless it was the `name` or the `text` in `to`. An `sf_wait` with `any` is weak when only an error toast met it and the condition names no `type`. The
   types are `success`, `error`, `warning` and `info`. An `sf_wait` with `gone` is weak when it has `cutShort: true`: `timeoutMs` ended before the 3 s.
-  An `sf_wait` with `maybeUnsaved: true` is weak too, and a check that gave `CANNOT_TELL`. A check of only `density` does not count: it can fail a scenario, but it does not prove the layout. An `sf_wait` with `gone: true` on `Refresh Now`
+  An `sf_wait` with `maybeUnsaved: true` is weak too, and a check that gave `CANNOT_TELL`, and an `sf_prototype` `compare` with `notCompared`. A check of only `density` does not count: it can fail a scenario, but it does not prove the layout. An `sf_wait` with `gone: true` on `Refresh Now`
   does not count either: it only shows that the density was saved.
 - `NO_ENTRY`: the route does not open its own page, so it cannot replay alone. With a `message`, `sf_go` with `to: "back"` went to a page, or closed a window, that no step of the scenario opened.
 - Any code from the table, when saving threw it, such as `NO_CATALOGUE` or `DUPLICATE_ID`.
@@ -1768,6 +1851,7 @@ Two records are the same check when all of these are the same:
   same condition in a different component is the same check. A wait that passes with `lwcNth` also removes an earlier FAIL of the same condition without
   `lwcNth`. A pass without `lwcNth` does not remove a FAIL with one, because it does not tell which copy passed.
   The target of an `sf_press` with `to` is the `key` and `to`. A call with `focusShows: true` and a call without it are two checks.
+  The target of an `sf_prototype` `compare` is the file, `root`, `press`, `text`, `only` and the place on the page. `ignore` is not in it.
 - The user, in `user`. An `sf_api` read with `as: "admin"` has the owner of the org alias as its user.
 - The page size, in `viewport`, when the check reads the page. An `sf_wait` in a popup has the size of the first page. After `sf_viewport` resizes a popup
   that opened with its own size, a wait in it has the size of the popup and `popup: true`, thus it is a different check. An `sf_api` check and an `sf_assert_field` with `via: "api"` have no `viewport`.

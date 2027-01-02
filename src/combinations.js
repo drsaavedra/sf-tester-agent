@@ -14,13 +14,16 @@ const BUNDLED = path.join(__dirname, 'combinations.json');
 // A session's own catalogue is sf_start's, kept on its ledger by the server and passed as file; this is the one with none.
 const ownFile = () => process.env.SF_TESTER_COMBINATIONS || undefined; // empty is unset, so a default parameter applies
 const defaultFile = () => ownFile() || BUNDLED;
-// The one place a verify step's checksFile and project change form: stored relative to the catalogue's folder, loaded absolute.
+const FILES = { sf_verify_checks: ['checksFile', 'project'], sf_prototype: ['path'] }; // the arguments of a step that name a local file
+// The one place they change form: stored relative to the catalogue's folder, loaded absolute.
 function checkPaths(route, file, store = false) {
   const dir = path.dirname(path.resolve(file));
   const to = store ? (p) => (path.isAbsolute(p) ? path.relative(dir, p) || '.' : p) : (p) => path.resolve(dir, p);
-  return route.map((s) => (s.tool !== 'sf_verify_checks' ? s : {
-    ...s, args: Object.fromEntries(Object.entries(s.args || {}).map(([k, v]) => [k, ['checksFile', 'project'].includes(k) && typeof v === 'string' ? to(v) : v])) }));
+  return route.map((s) => (!Object.hasOwn(FILES, s.tool) ? s : {
+    ...s, args: Object.fromEntries(Object.entries(s.args || {}).map(([k, v]) => [k, FILES[s.tool].includes(k) && typeof v === 'string' ? to(v) : v])) }));
 }
+// The local files that steps name, as the catalogue holds them.
+const filesOf = (steps) => steps.flatMap((s) => (Object.hasOwn(FILES, s.tool) ? FILES[s.tool].map((k) => s.args?.[k]).filter((v) => typeof v === 'string') : []));
 // Read on every call, so a route saved since the server started is listed.
 const filled = (doc) => ({ placeholders: {}, combinations: [], candidates: [], ...doc });
 function catalogue({ file = defaultFile() } = {}) {
@@ -211,4 +214,4 @@ function baseline(reads, { file }) {
   return carried;
 }
 
-module.exports = { list, index, afford, fill, describe, save, promote, literalIds, argStrings, holdsName, literalMessage, refuseLiterals, baseline, catalogue, own, ownFile, bundled, readOwn, slug, BUNDLED };
+module.exports = { list, index, afford, fill, describe, save, promote, literalIds, argStrings, holdsName, literalMessage, refuseLiterals, baseline, catalogue, own, ownFile, bundled, readOwn, slug, filesOf, BUNDLED };

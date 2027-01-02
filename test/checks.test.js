@@ -204,6 +204,32 @@ test('noteError keeps the newest 20 and drain lists them with the recorded count
   assert.deepEqual(checks.drain(recordedOnly), { improvements: { recorded: 2, errors: [] } }, 'no checks key beside it');
 });
 
+test('sf_prototype records a compare and no read: what was ignored is beside the key, a part of the elements is a check of its own', () => {
+  const args = { action: 'compare', path: '/a.html', root: '#screen', press: ['Add'], lwcApiName: 'crew' };
+  const target = { path: '/a.html', root: '#screen', press: ['Add'], lwcApiName: 'crew' };
+  const expected = 'as the prototype draws it';
+  assert.equal(checks.map('sf_prototype', { ...args, action: 'read' }, { count: 2 }), null);
+  const miss = Object.assign(new Error('x'), { code: 'PROTOTYPE_MISMATCH', evidence: { compared: 2, passed: 1, failed: [{ id: 'text:A' }] } });
+  const bad = checks.map('sf_prototype', args, null, miss);
+  assert.deepEqual(bad, { tool: 'sf_prototype', oracle: 'prototype', target, expected, actual: { compared: 2, passed: 1, failed: [{ id: 'text:A' }] }, pass: false });
+  assert.equal(checks.map('sf_prototype', args, null, Object.assign(new Error('x'), { code: 'NOT_FOUND' })), null, 'nothing was compared');
+  const ignored = [{ reason: 'sample data', count: 1, ids: ['text:A'] }];
+  const good = checks.map('sf_prototype', { ...args, ignore: [{ ids: ['text:A'], reason: 'sample data' }] }, { compared: 1, passed: 1, unread: { 'text:B': { style: 'a gradient' } }, ignored });
+  assert.deepEqual(good, { tool: 'sf_prototype', oracle: 'prototype', target, expected, actual: { compared: 1, passed: 1, unread: { 'text:B': { style: 'a gradient' } } }, pass: true, ignored });
+  const part = checks.map('sf_prototype', { ...args, only: ['text:B'] }, { compared: 1, passed: 1 });
+  assert.deepEqual([checks.latest([bad, good]).length, checks.latest([bad, part]).length], [1, 2]);
+
+  // One that the focus or a hidden dialog kept from being compared: the rest passed, but the whole is not proved.
+  const some = checks.map('sf_prototype', args, { compared: 1, passed: 1, notCompared: 1, unread: { 'text:A': { style: 'the focus' } } });
+  assert.deepEqual([some.pass, some.weak, some.actual.notCompared, /^notCompared: 1 /.test(some.reason)], [true, true, 1, true]);
+  assert.deepEqual([checks.weak('PASS', [some]), checks.decide([bad, some], 'positive', 'PASS'), checks.decide([bad, some, good], 'positive', 'PASS')], [true, 'FAIL', 'PASS'], 'it proves no PASS and clears no fail');
+  const none = checks.map('sf_prototype', args, null, Object.assign(new Error('x'), { code: 'CANNOT_TELL', evidence: { unknown: 'nothing was compared', compared: 0, passed: 0, notCompared: 1, unread: { 'text:A': { style: 'the focus' } }, ignored } }));
+  assert.deepEqual([none.pass, none.weak, none.reason, none.actual.notCompared, none.ignored], [null, true, 'cannot tell: nothing was compared', 1, ignored]);
+  assert.equal(checks.decide([bad, none], 'positive', 'PASS'), 'FAIL', 'it clears no fail');
+  const both = checks.map('sf_prototype', args, null, Object.assign(new Error('x'), { code: 'PROTOTYPE_MISMATCH', evidence: { compared: 1, passed: 0, notCompared: 1, failed: [{ id: 'text:B' }] } }));
+  assert.deepEqual([both.pass, both.weak], [false, undefined], 'a fail is a fail');
+});
+
 test('drain hands sf_end the records since the last start or end, with a scenario still open, and nothing when there are none', () => {
   assert.equal(checks.drain(undefined), undefined, 'a session with no ledger');
   const led = checks.ledger(new Map(), 'default');
@@ -216,6 +242,8 @@ test('drain hands sf_end the records since the last start or end, with a scenari
   assert.deepEqual([checks.drain(led).checks.map((c) => c.tool), checks.drain(led).open], [['x'], 'A']);
   checks.finish(led, 'A', 'PASS');
   assert.equal(checks.drain(led), undefined, 'what an sf_scenario end returned is not handed back again');
+  led.prototypes = [{ path: '/a.html', noCheck: { ids: ['text:A'] } }];
+  assert.deepEqual(checks.drain(led), { prototypes: led.prototypes });
 });
 
 test('an end naming another title than the open one is BAD_ARGS naming the open one, and changes nothing', () => {

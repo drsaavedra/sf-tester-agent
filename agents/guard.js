@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 
-// PreToolUse guard for the tester agents: no file read, search, upload or check file (a route's steps too) or non-web page reaches the bench answer key
+// PreToolUse guard for the tester agents: no file read, search, upload, check file or prototype (a route's steps too) or non-web page reaches the bench answer key
 // (a bench/ that holds defects.json, the test beside it, the bench folders, session transcripts). Only denies, exit 2.
 const fs = require('node:fs');
 const os = require('node:os');
@@ -39,9 +39,10 @@ const steps = routeSteps.filter((s) => s?.tool === 'sf_upload_file');
 const verifySteps = routeSteps.filter((s) => s?.tool === 'sf_verify_checks');
 const uploads = routed || ['browser_file_upload', 'browser_drop', 'sf_upload_file'].includes(name);
 const checkFile = name === 'sf_verify_checks';
+const prototypes = (routed ? routeSteps.filter((s) => s?.tool === 'sf_prototype').map((s) => s.args) : name === 'sf_prototype' ? [args] : []).map((a) => a?.path);
 // A catalogue sf_combinations reads and a save writes; sf_combinations, sf_save_route and sf_promote_route can name one too.
 const startFile = ['sf_start', 'sf_combinations', 'sf_save_route', 'sf_promote_route'].includes(name) && args.catalogue !== undefined;
-if (!uploads && !checkFile && !startFile && !['Read', 'Grep', 'Glob'].includes(tool)) process.exit(0);
+if (!uploads && !checkFile && !startFile && !prototypes.length && !['Read', 'Grep', 'Glob'].includes(tool)) process.exit(0);
 
 const repo = path.join(__dirname, '..');
 const search = tool === 'Grep' || tool === 'Glob';
@@ -116,6 +117,8 @@ function judgeChecks({ checksFile, project }) {
 for (const { args: a = {} } of verifySteps) judgeChecks({ checksFile: a.checksFile, project: a.project });
 // A catalogue is judged like a Read; absolute only, as the server's folder is not the guard's to see. Before uploads, which ends sf_save_route.
 if (startFile && (!path.isAbsolute(String(args.catalogue)) || inKey(target(String(args.catalogue))))) deny(`catalogue ${args.catalogue}`);
+// A prototype too, in a route as well: no value that only a run fills, as no hook sees it then.
+for (const p of prototypes) if (!path.isAbsolute(String(p)) || String(p).includes('{{') || inKey(target(String(p)))) deny(`prototype ${p}`);
 if (uploads) {
   // The server resolves a relative path against its own folder, which the guard cannot see: absolute paths only.
   // A {{stepN.x}} value is not known yet, so nothing can judge that path. A saved route's {{name}} is the catalogue's own file.
@@ -130,7 +133,7 @@ if (checkFile) {
   judgeChecks(args);
   process.exit(0);
 }
-if (startFile) process.exit(0);
+if (startFile || prototypes.length) process.exit(0);
 if (tool === 'Read') {
   if (inKey(target(args.file_path))) deny(`Read ${args.file_path}`);
   process.exit(0);

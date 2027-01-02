@@ -12,7 +12,7 @@ Apex and Jest tests while I build. Test Driven Verification after.
 
 ## What it checks
 
-- **[What each user sees.](#the-page-as-that-user)** 52 MCP tools, one per thing a user does, driven by Playwright in your installed Chrome, as the real user through Login As. It checks what a page, a modal or a hover panel shows that user. It finds its way from the org's metadata and the accessibility tree, never from screenshots. Lookups, Dynamic Forms, list views, vanishing toasts and covered text are handled once, in code.
+- **[What each user sees.](#the-page-as-that-user)** 53 MCP tools, one per thing a user does, driven by Playwright in your installed Chrome, as the real user through Login As. It checks what a page, a modal or a hover panel shows that user. It finds its way from the org's metadata and the accessibility tree, never from screenshots. Lookups, Dynamic Forms, list views, vanishing toasts and covered text are handled once, in code.
 - **[How it looks, from the CSS.](#look-and-layout-from-the-css)** It reads each element's computed style: an SLDS class, an exact colour, a corner radius, a size in px. The expected value comes from the design system or the prototype, never from the screen.
 - **[Keyboard, focus, name and contrast.](#look-and-layout-from-the-css)** When the brief asks for accessibility, it checks that Tab reaches a control and its focus shows, that a screen reader gets its name and state, and that its text meets WCAG AA contrast.
 - **[Each user's access, layer by layer.](#access-layer-by-layer)** The reason a thing doesn't show. Before any page opens, it reads whether each user is set up. Then it checks permissions, field security, sharing, Apex class access and screen flows, for the persona's profile and permission sets. A failed check names its layer, and a missing permission names the permission sets that give it. When a page test fails, explain names the likely cause.
@@ -85,13 +85,13 @@ I could have written a skill and given my agent the Playwright MCP server. For o
 - **It finds its way from metadata.** The FlexiPage, the layout and the permission sets say where a component is and who can use it, so the agent doesn't explore the screen.
 - **A failure has a name.** A tool fails with a code a developer can act on, such as `FIELD_NOT_ON_FORM`. Not every catch gets one yet: in my defect runs, some came back as raw timeouts. The generic agent kept no check records, so its catches were only in the prose of its reports.
 - **A route is a list of tool calls, so it replays with no model.** A passing run saves its calls. CI replays them, and refuses the route with a named cause when the org changed. With nothing saved to compare, it runs and says the check was unknown. A generic agent can save its run too, if its instructions tell it to write the steps down as a Playwright script; I haven't measured that setup. What I measured is a route against a generic agent that drove the page again with the route as its guide: 4 model turns against 11, and 169k cache-read tokens against 440k ([bench](bench/README.md#results-of-the-run-on-2026-10-20), 18 runs per arm, where an arm is one agent setup).
-- **The tester changes the org only the way its user can.** Each of the 52 tools has a safety class, writes data only through the UI as the session's user, and takes no free URL or request body. No tool writes metadata, except a list view filter the same test removes. The generic Playwright server can open local files, so my bench wrapped it in a guard hook that refuses any page that isn't `http` or `https`.
+- **The tester changes the org only the way its user can.** Each of the 53 tools has a safety class, writes data only through the UI as the session's user, and takes no free URL or request body. No tool writes metadata, except a list view filter the same test removes. The generic Playwright server can open local files, so my bench wrapped it in a guard hook that refuses any page that isn't `http` or `https`.
 
 The cost is real. In the same bench, the tool schemas added about 10k tokens of starting context over the generic agent ([measured](bench/README.md#other-measurements-the-readme-quotes)). They load on demand now, but the agent still carries each schema it loads. And a run where I tried to break the tools found 93 problems ([docs/known-limits.md](docs/known-limits.md)).
 
 ## The page, as that user
 
-The page tells you what a user gets. There's one MCP tool per user action, 52 in all, and a run's calls become its route.
+The page tells you what a user gets. There's one MCP tool per user action, 53 in all, and a run's calls become its route.
 
 | What a user does | Tools |
 |---|---|
@@ -133,6 +133,7 @@ The browser has already turned the SLDS classes and styling hooks into a compute
 | An SLDS class or styling hook | `sf_measure` with a `selector`, such as `button.slds-button_brand`, or a hook such as `--slds-g-color-accent-container-1` in `styles` |
 | A size or a position | `sf_measure`'s box, in CSS px, with a tolerance |
 | One element against another: left of, in one row, aligned, centred | `sf_measure` with `relations` |
+| A whole screen, drawn as a prototype | `sf_prototype`: each element's label, state and place, and the colours and sizes the prototype's own CSS sets |
 | Shown, not covered or cut off | `sf_on_top`, and `visible` in `sf_measure` |
 | Not faded, by its own CSS or a parent's | `drawnOpacity` in `sf_measure`: 1 is not faded |
 | A hover or focus style | `sf_hover`, then `sf_measure` |
@@ -143,6 +144,7 @@ The browser has already turned the SLDS classes and styling hooks into a compute
 | Tab reaches it, and its focus shows | `sf_press` with `to` and `focusShows` |
 
 - **The expected value comes from the spec,** the design system or the prototype, never from the first run's screen.
+- **A prototype is checked element by element.** Add a `Prototype: /path/to/screen.html` line to the brief. `sf_prototype` draws the file and compares each control, heading and text with the built page. The run ends with the elements that got no check. It doesn't compare alignment, distances or pictures, or see that something covers an element ([L73](docs/known-limits.md#prototypes)). It's new, and I've tested it on one screen ([how it works](docs/reference.md#check-a-page-against-a-prototype)).
 - **A value is compared exactly as the browser writes it,** letter case included. A computed colour reads as `rgb(6, 106, 254)`. A styling hook reads with any `var()` resolved and in the letter case the org declares, so the SLDS docs' `#066AFE` is `#066afe` in the org.
 - **Only a box size, a position or a relation takes a px tolerance,** and of the relations "in one row" takes none. A style such as `border-radius: 240px` must match exactly.
 - **A relation between two elements is one check,** such as "left of the Add button" or "in one row". It reads both boxes together, and a miss returns both. It compares where they sit, not whether a user sees them ([L67](docs/known-limits.md#layout-readings)).
@@ -207,7 +209,7 @@ A passing run's tool calls are saved as a route. `cli.js replay` runs them with 
 - **A route starts with its access check.** Flip that check and the route fails at step 0.
 - **Expected values come from the requirement,** never from the first run's screen, so a renamed tab fails the replay.
 - **The agent is held to a known route.** When a tested route matches a positive scenario, the page tools are refused with `ROUTE_FIRST` until the agent replays it.
-- **A PR replays what it can reach.** `--since <ref>` picks routes by component, catalogue change, tool file and renamed label, plus a smoke slice of about 36. It errs toward more routes, never fewer.
+- **A PR replays what it can reach.** `--since <ref>` picks routes by component, catalogue change, prototype file, tool file and renamed label, plus a smoke slice of about 36. It errs toward more routes, never fewer.
 - **Flakes are counted.** A failed route runs once more on fresh records. A pass there counts as `passed on rerun`, and a route that fails twice stays failed.
 - **A person approves three kinds of route before CI runs them:** a route saved as a logged-in persona, a remap (the route the agent saves to replace a stale one), and a doubtful route. That's one that edits a record it didn't make, met an error toast, waited for any of several results and got something other than a success toast, had a blocked save put right along the way, or holds a save that a replay would refuse. A replay counts the routes still waiting.
 - **Measured.** 356 routes on a scratch org: 353 passed, 0 failed, 3 skipped (routes marked `sideEffects`, which replay runs only when asked), 56 min ([measured](bench/README.md#other-measurements-the-readme-quotes)).

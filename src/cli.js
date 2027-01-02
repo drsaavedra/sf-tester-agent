@@ -26,14 +26,29 @@ function affected(ref, file, git, warn) {
   const top = git(['rev-parse', '--show-toplevel']).trim();
   const files = verify.changedFiles(ref, top, git); // first: it refuses a ref git would read as an option
   const base = git(['merge-base', ref, 'HEAD']).trim();
-  const rel = path.relative(fs.realpathSync(top), fs.realpathSync(file));
+  const [root, own] = [top, file].map((p) => fs.realpathSync(p));
+  const rel = path.relative(root, own);
   let then = '{}';
   try { then = git(['show', `${base}:${rel}`]); } catch (e) {
     // Not in the base, so every entry is new; any other git failure is reported.
     if (!/does not exist in|exists on disk, but not in/.test(String(e.stderr))) throw e;
   }
   const dirs = packages(top, git, warn);
-  return { ref, base, files, ...select(files, JSON.parse(then), combinations.catalogue({ file }), tabLabels(files, base, git, top, dirs), dirs) };
+  // A step's file is found from the folder of the catalogue as it was given, as a replay finds it. A link on the way that changed changes it too.
+  const at = (p) => trail(path.resolve(path.dirname(path.resolve(file)), p)).map((x) => path.relative(root, x));
+  return { ref, base, files, ...select(files, JSON.parse(then), combinations.catalogue({ file }), tabLabels(files, base, git, top, dirs), dirs, at) };
+}
+// The paths by which a file is reached: each link on the way to it, in its real folder, then the file, one that is gone included.
+function trail(file) {
+  const [root, met] = [path.parse(file).root, []];
+  let [at, rest] = [root, file.split(path.sep).filter(Boolean)];
+  while (rest.length && met.length < 40) { // links can go round
+    const next = path.join(at, rest.shift());
+    if (!fs.lstatSync(next, { throwIfNoEntry: false })?.isSymbolicLink()) { at = next; continue; }
+    met.push(next);
+    [at, rest] = [root, [...path.resolve(at, fs.readlinkSync(next)).split(path.sep).filter(Boolean), ...rest]];
+  }
+  return [...met, at];
 }
 
 // The package directories of every sfdx-project.json in the repo (tracked, or new and not ignored), each prefixed with

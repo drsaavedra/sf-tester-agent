@@ -18,6 +18,7 @@ module.exports = {
   layer: require('./layer'),
   semantics: require('./semantics'),
   contrast: require('./contrast'),
+  prototype: require('./prototype'),
   drag: require('./drag'),
   apex: require('./apex'),
   fit: require('./fit'),
