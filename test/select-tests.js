@@ -1,8 +1,7 @@
 'use strict';
 
-// The test files a diff reaches. test/reach.json says which functions each test file ran; what it does not know comes from
-// the require graph and the paths built on __dirname. Prints them one per line, the word ALL, or nothing; CI runs the whole
-// suite on ALL. Paths: argv, else stdin. test/run.js also gives the text before and after, for a choice by declaration.
+// The test files a diff reaches, by test/reach.json (which functions each ran), else by the require graph: one per line, ALL or
+// nothing. Paths: argv, else stdin. test/run.js also gives the text before and after, for a choice by declaration.
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -46,7 +45,8 @@ function edges(root, file) {
   return { out: [...out], reads: [...reads], dynamic };
 }
 
-// Every test file with what it reaches, files and folders, through every .js it reaches.
+// Every test file with what it reaches, files and folders, through every .js it reaches. One that the map does not know goes
+// through the hubs too: what it runs of src/ is not known.
 function graph(root = ROOT, map = readMap(root)) {
   root = fs.realpathSync(root); // require.resolve answers real paths, as macOS's /var is /private/var
   const memo = new Map();
@@ -57,7 +57,7 @@ function graph(root = ROOT, map = readMap(root)) {
     const seen = new Set([t]);
     for (const todo = [t]; todo.length;) {
       const from = todo.pop();
-      if (!HUBS.includes(from)) for (const n of own(from).out) if (!seen.has(n)) { seen.add(n); todo.push(n); }
+      if (!HUBS.includes(from) || (map && !map.tests.includes(t))) for (const n of own(from).out) if (!seen.has(n)) { seen.add(n); todo.push(n); }
     }
     reach.set(t, seen);
   }
@@ -77,9 +77,8 @@ function readMap(root) {
   return { tests, ran: (f, name) => (Object.hasOwn(files[f] ?? {}, name) ? list(files[f][name]) : undefined), files };
 }
 
-// A file cut into its top-level declarations. In this repo's style each one starts in column 0 and what continues it does
-// not, so no parser is needed. A tool('sf_x', ...) call is named sf_x; a line with no name of its own is named by its text.
-// Not a line of text in column 0, as generated Apex inside a template literal is.
+// A file cut into its top-level declarations: in this repo each starts in column 0, and text there (Apex in a template) does not
+// look like one. A tool('sf_x', ...) call is named sf_x; a line with no name of its own is named by its text.
 const STARTS = /^(?:(?:async|function|const|let|class|if|for|while|try|throw)\b|[\w.$]+(?:\[[^\]]*\])? = |[\w.$]+\()/;
 // The line without its // comment; what stands in a string is none.
 function uncommented(line) {
@@ -105,10 +104,15 @@ function units(text) {
 // An import line: it takes a module or names of one, and does nothing else.
 const IMPORTS = /^(?:const|let)\b[^=]*=\s*(?:lib\.\w+|require\([^)]*\));?\s*$/;
 const EXPORTS = /^module\.exports\b/;
-const words = (s) => new Set(s.match(/\w+/g) ?? []);
+// Each local name that import lines make, with what it stands for: the module, or one name of it.
+const imported = (text) => new Map([...text.matchAll(/(?:const|let)\s*(?:\{([^}]*)\}|(\w+))\s*=\s*(lib\.\w+|require\([^)]*\))/g)].flatMap(([, taken, held, from]) => (held ? [[held, from]]
+  : taken.split(',').map((x) => x.split(':').map((y) => y.trim())).filter(([n]) => n).map(([n, as = n]) => [as, `${from}.${n}`]))));
 
-// What an export line hands on: each name with its entry, as name, name: value or name(...) { }.
+// What an export line hands on: each name with its entry, as name, name: value or name(...) { }. Another value than an object
+// (an array) is one entry, *: the whole file.
 function exported(text) {
+  if (!text) return new Map();
+  if (!/^module\.exports = (?:Object\.freeze\()?\{/.test(text)) return new Map([['*', text]]);
   const parts = [''];
   let [depth, quote] = [0, ''];
   for (const c of text.slice(text.indexOf('{') + 1, text.lastIndexOf('}'))) {
@@ -120,7 +124,7 @@ function exported(text) {
   return new Map(parts.map((p) => [/^\s*(?:async\s+)?(\w+)/.exec(p)?.[1], p.trim()]).filter(([n]) => n));
 }
 
-// The names whose declaration differs. In an import line only the names that came or went count, in an export line each entry.
+// The names whose declaration differs: in an import line each name that now stands for something else, in an export line each entry.
 function changedNames(before = '', after = '') {
   const [was, is] = [before, after].map((t) => {
     const by = new Map();
@@ -132,7 +136,7 @@ function changedNames(before = '', after = '') {
   for (const k of new Set([...was.keys(), ...is.keys()])) {
     if (was.get(k) === is.get(k)) continue;
     if (k === 'export line') differ(k, exported);
-    else if (k === 'import line') differ(k, (t) => new Map([...words(t)].map((w) => [w, true])));
+    else if (k === 'import line') differ(k, imported);
     else k.split(',').forEach((n) => out.add(n));
   }
   return out;
@@ -156,9 +160,8 @@ function useOf(file, name, text, { same, handed }) {
   return new RegExp([...ways, `(?:(?<![\\w$])(?:${holders.join('|')})|${from})\\??\\.${esc(name)}${end}`].join('|'));
 }
 
-// The tests a changed .js file reaches by declaration. A function that Node calls is known by what ran it. A constant, or a
-// function that something hands on by name (into the page, as a callback), is known by the tests of what names it. So is a
-// function that each of many tests ran: loading its file did that, to make a constant.
+// The tests a changed .js file reaches by declaration, or ALL. A function is known by what ran it. A constant, a function handed on
+// by name (into the page) and one that loading its file ran for each of many tests are known by what names them.
 const MANY = 20;
 function byDeclaration(f, { before = '', after = '' }, g, sources) {
   const picked = new Set();
@@ -170,9 +173,10 @@ function byDeclaration(f, { before = '', after = '' }, g, sources) {
     const [file, name] = todo.pop();
     if (seen.has(`${file} ${name}`)) continue;
     seen.add(`${file} ${name}`);
-    const loaded = g.map.ran(file, '') ?? [];
+    const loaded = g.map.ran(file, ''); // undefined: a file newer than the map
+    if (name === '*') { if (!loaded) return 'ALL'; loaded.forEach((t) => picked.add(t)); continue; }
     const all = g.map.ran(file, name);
-    const ran = all?.length === loaded.length && all.length > MANY ? undefined : all;
+    const ran = all?.length > MANY && all.length === loaded.length ? undefined : all;
     ran?.forEach((t) => picked.add(t));
     const at = (x) => (x === f ? own : sources.get(x) ?? { text: '', cut: [] });
     const mine = at(file).cut.filter((u) => u.names.includes(name) && !IMPORTS.test(u.text));
@@ -193,9 +197,9 @@ function byDeclaration(f, { before = '', after = '' }, g, sources) {
       }
     }
     if (leaves) for (const t of g.tests) if (useOf(file, name, g.text(t), { handed }).test(g.text(t))) { held = true; picked.add(t); }
-    // It runs when the file loads and nothing names it: every test that loads the file. Not a name that only came into or
-    // left an import or export line, or a declaration that is gone.
-    if (!ran && !held && mine.some((u) => !u.named || !gone.includes(u))) loaded.forEach((t) => picked.add(t));
+    // It runs when the file loads and nothing names it: every test that loads the file. Not a name only in an import or export
+    // line, or a declaration that is gone.
+    if (!ran && !held && mine.some((u) => !u.named || !gone.includes(u))) { if (!loaded) return 'ALL'; loaded.forEach((t) => picked.add(t)); }
   }
   return picked;
 }
@@ -207,30 +211,37 @@ function sameInstall({ before, after }) {
 }
 
 // ALL, or the test files to run (none for a diff no test reaches). texts: a file's { before, after }, for a choice by
-// declaration; without them a changed file selects each test that ran anything in it.
+// declaration; without them a changed file selects each test that loaded it.
 function select(changed, g = graph(), texts) {
   const picked = new Set();
-  const sources = texts && g.map && new Map(Object.keys(g.map.files).filter((f) => fs.existsSync(path.join(g.root, f))).map((f) => [f, { text: g.text(f), cut: units(g.text(f)) }]));
+  const exists = (f) => fs.existsSync(path.join(g.root, f));
+  const inSrc = () => fs.readdirSync(path.join(g.root, 'src'), { recursive: true }).filter((f) => f.endsWith('.js')).map((f) => `src/${f.split(path.sep).join('/')}`);
+  const sources = texts && g.map && new Map([...new Set([...Object.keys(g.map.files), ...inSrc()])].filter(exists).map((f) => [f, { text: g.text(f), cut: units(g.text(f)) }]));
   for (const f of changed) {
     const text = texts?.[f];
     if ((ALL_OF.some((re) => re.test(f)) && !(text && sameInstall(text))) || g.opaque.some((o) => o.file === f)) return 'ALL';
     const names = (t) => [...g.reach.get(t)].some((n) => f === n || f.startsWith(`${n}/`));
+    const known = g.map?.files[f];
+    const code = !known && g.map && /^src\/.*\.js$/.test(f); // newer than the map
+    // By its path alone, a file that is gone or newer than the map reaches what nothing here can say.
+    if (!text && (code || (known && !exists(f)))) return 'ALL';
     let hits;
-    if (g.map?.files[f]) {
-      const ran = text ? byDeclaration(f, text, g, sources) : new Set(Object.keys(g.map.files[f]).filter(Boolean).flatMap((n) => g.map.ran(f, n)));
-      // A test that names the file or its folder reads its text. One newer than the map is known by its requires alone.
+    if (known || code) {
+      const ran = text ? byDeclaration(f, text, g, sources) : new Set(g.map.ran(f, ''));
+      if (ran === 'ALL') return ran;
+      // A test that names the file or its folder reads its text. One newer than the map is known by its requires.
       hits = g.tests.filter((t) => ran.has(t) || g.reads(t, f) || (!g.map.tests.includes(t) && names(t)));
     } else hits = g.tests.filter(names);
     if (!texts && hits.length > SHARE * g.tests.length) return 'ALL';
-    if (hits.length || g.map?.files[f]) { hits.forEach((t) => picked.add(t)); continue; }
+    if (hits.length || known || code) { hits.forEach((t) => picked.add(t)); continue; }
     if (OUTSIDE.some((re) => re.test(f)) || ALL_OF.some((re) => re.test(f))) continue;
-    // Unknown, deleted or renamed away (CI diffs with --no-renames, so the old path shows): run everything.
+    // Unknown, or deleted or renamed away with no text before it: run everything.
     return 'ALL';
   }
   return [...picked].sort();
 }
 
-module.exports = { select, graph, units, changedNames };
+module.exports = { select, graph, units, changedNames, esc };
 
 if (require.main === module) {
   const args = process.argv.slice(2);

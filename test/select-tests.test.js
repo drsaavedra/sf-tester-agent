@@ -167,14 +167,47 @@ test('a new function selects the tests of what calls it, and a removed one the t
   assert.deepEqual(reached('src/a.js', (s) => s.replace('const read = (page) => page.evaluate(inPage);\n', '')), ['read', 'server']);
 });
 
-test('without the text a changed file selects every test that ran a function of it', () => {
-  assert.deepEqual(select(['src/c.js'], mapped), ['test/over.test.js']);
-  assert.equal(select(['src/a.js'], mapped), 'ALL', 'four of five tests');
+test('an import that now takes another module, or another name of it, selects the tests of what uses it', () => {
+  assert.deepEqual(reached('src/a.js', (s) => s.replace("require('./b')", "require('./b2')")), ['click', 'server', 'wait']);
+  assert.deepEqual(reached('src/a.js', (s) => s.replace('{ b } =', '{ c: b } =')), ['click', 'server', 'wait']);
+  assert.deepEqual(reached('src/c.js', (s) => s.replace("require('./a')", "require('./b')")), ['over'], 'the module under one name');
 });
 
-test('a test file the map does not know is selected by what it requires', () => {
+test('without the text a changed file selects every test that loaded it, and one that is gone or newer than the map runs everything', () => {
+  const files = { ...MAPPED, 'src/d.js': '', 'src/new.js': '' };
+  const { tests, files: ran } = JSON.parse(MAPPED['test/reach.json']);
+  files['test/reach.json'] = JSON.stringify({ tests, files: { ...ran, 'src/d.js': { '': '1-2', x: '1' }, 'src/gone.js': { '': '1' } } });
+  const at = graph(repo(files));
+  assert.deepEqual(select(['src/d.js'], at), ['test/over.test.js', 'test/read.test.js'], 'its constants too');
+  assert.equal(select(['src/a.js'], at), 'ALL', 'five of five tests');
+  assert.equal(select(['src/gone.js'], at), 'ALL');
+  assert.equal(select(['src/new.js'], at), 'ALL');
+});
+
+test('a source file newer than the map selects the tests of what uses it, and everything when nothing names its change', () => {
+  const late = "const LATE = 3;\nconst add = (x) => x + LATE;\nmodule.exports = { add };\n";
+  const at = graph(repo({ ...MAPPED, 'src/late.js': late, 'src/c.js': "const a = require('./a');\nconst late = require('./late');\nconst over = (n) => late.add(n) > a.LIMIT;\nmodule.exports = { over };\n" }));
+  const diff = (from, to) => select(['src/late.js'], at, { 'src/late.js': { before: late, after: late.replace(from, to) } });
+  assert.deepEqual(diff('= 3', '= 4'), ['test/over.test.js']);
+  assert.equal(diff('const LATE', 'process.on(1);\nconst LATE'), 'ALL');
+  const before = MAPPED['src/a.js'];
+  const through = graph(repo({ ...MAPPED, 'src/late.js': "const a = require('./a');\nconst add = () => a.LIMIT;\nmodule.exports = { add };\n", 'src/c.js': "const late = require('./late');\nconst over = () => late.add();\nmodule.exports = { over };\n" }));
+  assert.deepEqual(select(['src/a.js'], through, { 'src/a.js': { before, after: before.replace('= 10', '= 11') } }), ['test/click.test.js', 'test/over.test.js', 'test/server.test.js'], 'and a change that reaches a test through it');
+  assert.equal(diff('{ add }', '[add]'), 'ALL');
+});
+
+test('a changed export that is no object selects every test that loads the file', () => {
+  const list = "const row = 1;\nmodule.exports = [\n  { a: 1 },\n  { b: row },\n];\n";
+  const { tests, files: ran } = JSON.parse(MAPPED['test/reach.json']);
+  const at = graph(repo({ ...MAPPED, 'test/cases.js': list, 'test/reach.json': JSON.stringify({ tests, files: { ...ran, 'test/cases.js': { '': '0,2' } } }) }));
+  for (const [from, to] of [['a: 1', 'a: 2'], ['row = 1', 'row = 2']]) {
+    assert.deepEqual(select(['test/cases.js'], at, { 'test/cases.js': { before: list, after: list.replace(from, to) } }), ['test/click.test.js', 'test/read.test.js'], to);
+  }
+});
+
+test('a test file the map does not know is selected by what it requires, through the barrel too', () => {
   const g2 = graph(repo({ ...MAPPED, 'test/new.test.js': "require('../src/c');", 'test/other.test.js': "require('..');" }));
-  assert.deepEqual(select(['src/b.js'], g2, { 'src/b.js': { before: B, after: B.replace('2', '3') } }), ['test/new.test.js', 'test/wait.test.js']);
+  assert.deepEqual(select(['src/b.js'], g2, { 'src/b.js': { before: B, after: B.replace('2', '3') } }), ['test/new.test.js', 'test/other.test.js', 'test/wait.test.js']);
 });
 
 // Each way a file takes a name from another: a table of values, the module, one name under another, and through the barrel.
