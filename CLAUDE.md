@@ -1,4 +1,6 @@
-Run the full route replay once per goal, not once per pull request: before you close a goal whose pull requests changed `src/`, run `node src/cli.js replay --org <org> --catalogue src/combinations.json` (about 60 min) at the goal's final commit, and rerun each red route alone with `--only` to trace it. A pull request does not wait for it, since CI replays the routes its diff reaches (`docs/reference.md`, "This repo's validation org"). While you build, check the changed behaviour on an org directly; `--since main` is optional.
+Run only the tests that a change reaches: `node test/run.js --since main` names them, runs them, and prints the command for the routes that the change reaches. To run one test, use `node test/run.js --name "<test name>" <test file>`, never `node --test --test-name-pattern`, which passes when no test has that name. Run `npm test`, the whole suite, once at the end of a round of pull requests, over all of them together.
+
+Before you close a goal whose pull requests changed `src/`, run `node src/cli.js replay --org <org> --catalogue src/combinations.json --since <commit the goal started from>`, and rerun each red route alone with `--only` to trace it. Run the full replay (the same command with no `--since`, about 60 min) once at the end of a round, or by hand for a change that `--since` cannot follow: a new Salesforce release, a new Chrome, or a change to the org itself.
 
 Before you open a pull request that adds an `sf_*` tool or changes what a tool can do, read `docs/tool-guidelines.md` and follow it.
 
