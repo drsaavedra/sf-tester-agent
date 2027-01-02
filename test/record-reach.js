@@ -31,13 +31,13 @@ function record() {
   const post = (method, params) => { let out; s.post(method, params, (e, r) => { if (e) throw e; out = r; }); return out; };
   post('Profiler.enable');
   post('Profiler.startPreciseCoverage', { callCount: true, detailed: false });
-  const root = `file://${REACH_ROOT}/`;
+  const root = `${require('node:url').pathToFileURL(REACH_ROOT)}/`;
   process.on('exit', () => {
     const ran = {};
     for (const { url, functions } of post('Profiler.takePreciseCoverage').result) {
       if (!url.startsWith(root) || url.includes('/node_modules/')) continue;
       const hit = functions.filter((f) => f.ranges[0].count).map((f) => f.ranges[0].startOffset);
-      if (hit.length) ran[url.slice(root.length)] = hit;
+      if (hit.length) ran[decodeURIComponent(url.slice(root.length))] = hit;
     }
     fs.writeFileSync(path.join(REACH_DIR, `${process.pid}-${Date.now()}.json`), JSON.stringify(ran));
   });

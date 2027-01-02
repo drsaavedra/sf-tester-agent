@@ -9,13 +9,12 @@ const { execFileSync, spawnSync } = require('node:child_process');
 const { parseArgs } = require('node:util');
 const { run } = require('node:test');
 const { spec } = require('node:test/reporters');
-const { select, units } = require('./select-tests');
+const { select, graph, units, esc } = require('./select-tests');
 
 const ROOT = fs.realpathSync(path.join(__dirname, '..'));
 const USAGE = `usage: node test/run.js [--since <git-ref>] [--list]        the test files the diff reaches (since main), and its routes
        node test/run.js --name "<test name>" <test file>    one test; a subtest as its own name or "parent > subtest"
        node test/run.js --record                            every test file, and a new test/reach.json`;
-const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const git = (args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
 
 // Runs the files one at a time, as npm test does, and never with Node's force exit, which drops tests. Resolves to each test that ran: { name, nesting, file, ok, skip }.
@@ -33,21 +32,23 @@ function runTests(files, { patterns, root = ROOT } = {}) {
   });
 }
 
-// The name patterns that reach a test: Node runs a subtest only when its parent's name matches too. A subtest named
-// alone is found in the file's text.
-function patternsFor(name, text) {
+// Where a test stands: its own name alone, or under its parent's. A subtest named alone is found in the file's text, and there
+// can be more than one.
+function trailsOf(name, text) {
   const quoted = [`'${name.replace(/'/g, "\\'")}'`, JSON.stringify(name), `\`${name}\``];
-  const trail = quoted.some((q) => text.includes(q)) ? [name] : name.split(' > ');
-  if (trail.length === 1) {
-    const parent = units(text).find((u) => u.text.startsWith('test(') && quoted.some((q) => u.text.includes(`.test(${q}`)));
-    const own = parent && /^test\((['"`])(.*?)(?<!\\)\1/.exec(parent.text)?.[2].replace(/\\(['"`])/g, '$1');
-    if (own) trail.unshift(own);
-  }
-  return trail.map((_, i) => new RegExp(`^${trail.slice(0, i + 1).map(esc).join(' ')}$`));
+  if (!quoted.some((q) => text.includes(q))) return [name.split(' > ')];
+  const tests = units(text).filter((u) => u.text.startsWith('test('));
+  const nameOf = (u) => /^test\((['"`])(.*?)(?<!\\)\1/.exec(u.text)?.[2].replace(/\\(['"`])/g, '$1');
+  const parents = tests.filter((u) => quoted.some((q) => u.text.includes(`.test(${q}`))).map(nameOf).filter(Boolean);
+  return tests.some((u) => nameOf(u) === name) || !parents.length ? [[name]] : parents.map((p) => [p, name]);
 }
+// Node runs a subtest only when its parent's name matches too.
+const patternsFor = (trail) => trail.map((_, i) => new RegExp(`^${trail.slice(0, i + 1).map(esc).join(' ')}$`));
 
 async function byName(name, file, { log = console.log, root = ROOT } = {}) {
-  const ran = await runTests([file], { patterns: patternsFor(name, fs.readFileSync(path.resolve(root, file), 'utf8')), root });
+  const trails = trailsOf(name, fs.readFileSync(path.resolve(root, file), 'utf8'));
+  if (trails.length > 1) { log(`NOT RUN: ${trails.length} tests in ${file} have the name "${name}". Give one as ${trails.map((t) => `"${t.join(' > ')}"`).join(' or ')}`); return 1; }
+  const ran = await runTests([file], { patterns: patternsFor(trails[0]), root });
   if (ran.some((t) => t.whole && !t.ok)) { log(`NOT RUN: ${file} broke outside its tests, as it says above`); return 1; }
   const mine = ran.filter((t) => [name, name.split(' > ').at(-1)].includes(t.name));
   const did = mine.filter((t) => t.skip === undefined || t.skip === false);
@@ -75,15 +76,22 @@ function changedSince(ref) {
   return { files, base, texts };
 }
 
+const ORG_TEST = /\bskip\b[^}]*\} = require\('\.\/helpers'\)|SF_TESTER_ORG/;
 async function since(ref, { list, log = console.log }) {
   const { files, base, texts } = changedSince(ref);
-  const picked = select(files, undefined, texts);
-  const every = fs.readdirSync(__dirname).filter((f) => f.endsWith('.test.js')).map((f) => `test/${f}`).sort();
+  const g = graph();
+  const picked = select(files, g, texts);
+  const every = g.tests;
   const run = picked === 'ALL' ? every : picked;
   log(`since ${ref} (merge base ${base.slice(0, 7)}), ${files.length} files changed: ${run.length} of ${every.length} test files${picked === 'ALL' ? ', as the change reaches every test' : ''}`);
   run.forEach((f) => log(`  ${f}`));
-  log('routes, for node src/cli.js replay --org <org> with the same flags:');
-  const plan = spawnSync(process.execPath, ['src/cli.js', 'replay', '--plan', '--catalogue', 'src/combinations.json', '--since', ref], { cwd: ROOT, encoding: 'utf8' });
+  // An org test skips while the record is made, so the record cannot say what it runs.
+  const loads = new Set(files.flatMap((f) => g.map?.ran(f, '') ?? (f.startsWith('src/') ? g.map?.ran('src/index.js', '') : undefined) ?? []));
+  const org = every.filter((t) => !run.includes(t) && loads.has(t) && ORG_TEST.test(g.text(t)));
+  if (org.length) log(`not chosen, though they load a changed file and have tests that need an org, which the record does not know: ${org.join(' ')}`);
+  const flags = ['--catalogue', 'src/combinations.json', '--since', ref];
+  log(`routes, for node src/cli.js replay --org <org> ${flags.join(' ')}:`);
+  const plan = spawnSync(process.execPath, ['src/cli.js', 'replay', '--plan', ...flags], { cwd: ROOT, encoding: 'utf8' });
   log(`${plan.stdout}${plan.stderr}`.trim().split('\n').map((l) => `  ${l}`).join('\n'));
   if (plan.status) return 1;
   if (list || !run.length) return 0;
@@ -110,10 +118,12 @@ function reachOf(tests, records, root = ROOT) {
   return { tests, files: sorted(files, (names) => sorted(names, ranges)) };
 }
 
-const allTests = () => fs.readdirSync(__dirname).filter((f) => f.endsWith('.test.js')).map((f) => `test/${f}`).sort();
+// NODE_OPTIONS with the recorder behind what is set already; quoted, since the path can hold a space.
+const preload = (own = process.env.NODE_OPTIONS) => [own, `--require="${path.join(__dirname, 'record-reach.js').replace(/[\\"]/g, '\\$&')}"`].filter(Boolean).join(' ');
 
 async function record({ log = console.log } = {}) {
-  const tests = allTests();
+  const { tests } = graph();
+  const options = preload();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sf-tester-reach-'));
   const records = [];
   let failed = 0;
@@ -121,7 +131,7 @@ async function record({ log = console.log } = {}) {
     for (const [i, t] of tests.entries()) {
       const own = path.join(dir, String(i));
       fs.mkdirSync(own);
-      Object.assign(process.env, { REACH_DIR: own, REACH_ROOT: ROOT, NODE_OPTIONS: `--require=${path.join(__dirname, 'record-reach.js')}` });
+      Object.assign(process.env, { REACH_DIR: own, REACH_ROOT: ROOT, NODE_OPTIONS: options });
       failed += (await runTests([t])).filter((x) => !x.ok).length;
       const merged = {};
       for (const f of fs.readdirSync(own)) for (const [file, at] of Object.entries(JSON.parse(fs.readFileSync(path.join(own, f), 'utf8')))) merged[file] = [...new Set([...(merged[file] ?? []), ...at])];
@@ -141,7 +151,8 @@ async function main(argv) {
     const { values, positionals } = parseArgs({ args: argv, allowPositionals: true, options: { since: { type: 'string' }, list: { type: 'boolean' }, name: { type: 'string' }, record: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } } });
     a = values;
     if (a.help) { console.log(USAGE); return 0; }
-    if (a.name !== undefined ? positionals.length !== 1 || !a.name || a.since || a.record : positionals.length) throw new Error(a.name !== undefined ? '--name takes one test name and one test file' : `unexpected ${positionals.join(' ')}`);
+    if (a.name !== undefined ? positionals.length !== 1 || !a.name || a.since || a.list || a.record : positionals.length) throw new Error(a.name !== undefined ? '--name takes one test name and one test file' : `unexpected ${positionals.join(' ')}`);
+    if (a.record && (a.since || a.list)) throw new Error('--record runs every test file, so it takes no other flag');
     if (a.name !== undefined && !fs.existsSync(path.resolve(ROOT, positionals[0]))) throw new Error(`no test file ${positionals[0]}`);
     a.file = positionals[0];
   } catch (e) { console.error(`${e.message}\n${USAGE}`); return 2; }
@@ -150,6 +161,6 @@ async function main(argv) {
   return since(a.since ?? 'main', { list: a.list });
 }
 
-module.exports = { byName, patternsFor, reachOf, changedSince };
+module.exports = { patternsFor, preload, reachOf };
 
 if (require.main === module) main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (e) => { console.error(e.stderr ? String(e.stderr).trim() : e); process.exitCode = 2; });

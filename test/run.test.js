@@ -7,9 +7,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { patternsFor, reachOf } = require('./run');
+const { patternsFor, preload, reachOf } = require('./run');
 
-const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'sf-run-test-'));
+const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'sf run test-')); // a space, as a checkout can have
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 fs.writeFileSync(path.join(root, 'made.js'), `const test = require('node:test');
 test('alone', () => {});
@@ -20,6 +20,10 @@ test('parent (a+b)', async (t) => {
 });
 test('needs an org', { skip: 'set SF_TESTER_ORG' }, () => {});
 test('a > b', () => {});
+test('first', async (t) => { await t.test('same', () => {}); });
+test('second', async (t) => { await t.test('same', () => { throw new Error('broke'); }); });
+test('twice', () => {});
+test('holds twice', async (t) => { await t.test('twice', () => { throw new Error('broke'); }); });
 `);
 fs.writeFileSync(path.join(root, 'broken.js'), "require('node:test')('alone', () => {}); throw new Error('no load');");
 // The command as a person runs it: Node starts no test run inside another, so without this run's own context.
@@ -47,6 +51,13 @@ test('--name runs a test whose own name holds " > "', { timeout: 60_000 }, () =>
   assert.deepEqual(named('a > b'), { code: 0, said: 'ran "a > b" once: passed' });
 });
 
+test('--name asks which one when subtests of two parents have the name, and takes the test over a subtest', { timeout: 60_000 }, () => {
+  assert.deepEqual(named('same'), { code: 1, said: 'NOT RUN: 2 tests in made.js have the name "same". Give one as "first > same" or "second > same"' });
+  assert.equal(named('second > same').code, 1);
+  assert.deepEqual(named('first > same'), { code: 0, said: 'ran "first > same" once: passed' });
+  assert.deepEqual(named('twice'), { code: 0, said: 'ran "twice" once: passed' });
+});
+
 test('--name says that the file broke, not that the test is missing', { timeout: 60_000 }, () => {
   assert.deepEqual(named('alone', 'broken.js'), { code: 1, said: 'NOT RUN: broken.js broke outside its tests, as it says above' });
 });
@@ -56,11 +67,11 @@ test('--name reports a test that fails', { timeout: 60_000 }, () => {
 });
 
 test('a name is matched as text, not as a pattern', () => {
-  assert.deepEqual(patternsFor('a.b', ''), [/^a\.b$/]);
+  assert.deepEqual(patternsFor(['a.b']), [/^a\.b$/]);
 });
 
 test('bad usage exits 2 and prints the usage', () => {
-  for (const args of [['--name', 'x'], ['--name', 'x', 'test/gone.test.js'], ['--name', '', 'test/run.test.js'], ['stray'], ['--since', '--list']]) {
+  for (const args of [['--name', 'x'], ['--name', 'x', 'test/gone.test.js'], ['--name', '', 'test/run.test.js'], ['stray'], ['--since', '--list'], ['--name', 'x', '--list', 'test/run.test.js']]) {
     const r = cli(...args);
     assert.equal(r.status, 2, args.join(' '));
     assert.match(r.stderr, /usage: node test\/run\.js/, args.join(' '));
@@ -81,20 +92,73 @@ test('the map names the declaration that each recorded function starts in', () =
 test('the recorder sees what a test ran, and what a process it started ran', { timeout: 60_000 }, () => {
   const dir = path.join(root, 'reach');
   fs.mkdirSync(dir);
-  fs.writeFileSync(path.join(root, 'child.js'), 'const far = () => 1;\nfar();\nprocess.on("SIGTERM", () => process.exit(143));\nsetTimeout(() => {}, 200);\n');
+  fs.writeFileSync(path.join(root, 'far child.js'), 'const far = () => 1;\nfar();\nprocess.on("SIGTERM", () => process.exit(143));\nconsole.log("up");\nsetTimeout(() => {}, process.argv[2] ? 30000 : 1);\n');
   fs.writeFileSync(path.join(root, 'own.js'), `const near = () => 1;
 const never = () => 2;
 near();
 const cp = require('node:child_process');
-cp.spawnSync(process.execPath, [__dirname + '/child.js'], { env: { PATH: '' } });
-const c = cp.spawn(process.execPath, [__dirname + '/child.js'], { env: { PATH: '' } });
-setTimeout(() => c.kill(), 120);
+cp.spawnSync(process.execPath, [__dirname + '/far child.js'], { env: { PATH: '' } });
+const c = cp.spawn(process.execPath, [__dirname + '/far child.js', 'stay'], { env: { PATH: '' } });
+c.stdout.on('data', () => c.kill());
 `);
-  const r = spawnSync(process.execPath, [path.join(root, 'own.js')], { encoding: 'utf8', env: { ...process.env, REACH_DIR: dir, REACH_ROOT: root, NODE_OPTIONS: `--require=${path.join(__dirname, 'record-reach.js')}` } });
+  const r = spawnSync(process.execPath, [path.join(root, 'own.js')], { encoding: 'utf8', env: { ...process.env, REACH_DIR: dir, REACH_ROOT: root, NODE_OPTIONS: preload('--no-warnings') } });
   assert.equal(r.status, 0, r.stderr);
   const records = fs.readdirSync(dir).map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')));
   assert.equal(records.length, 3, 'its own process and two children');
   const merged = reachOf(records.map((_, i) => `${i}`), records, root).files;
-  assert.deepEqual(Object.keys(merged['own.js']).sort(), ['', 'near', 'setTimeout(() => c.kill(), 120);']);
-  assert.equal(merged['child.js'].far.split(/[-,]/).length, 2, 'both children');
+  assert.deepEqual(Object.keys(merged['own.js']).sort(), ['', "c.stdout.on('data', () => c.kill());", 'near']);
+  assert.equal(merged['far child.js'].far.split(/[-,]/).length, 2, 'both children');
+});
+
+// A repo of its own with this repo's source and command, and two small tests.
+test('--record writes the map when every test passes, and --since runs what the diff reaches and says what fails', { timeout: 120_000 }, () => {
+  const at = path.join(root, 'repo');
+  const write = (f, text) => fs.writeFileSync(path.join(at, f), text);
+  const extra = (two) => `const twice = (n) => n * ${two};\nconst other = () => 1;\nmodule.exports = { twice, other };\n`;
+  const one = (want) => `const { twice } = require('../src/extra');\nrequire('node:test')('one', () => require('node:assert').equal(twice(2), ${want}));\n`;
+  fs.mkdirSync(path.join(at, 'test'), { recursive: true });
+  for (const f of ['src', 'automation-scan', 'bench/paths.js', 'package.json', 'test/run.js', 'test/select-tests.js', 'test/record-reach.js']) fs.cpSync(path.join(__dirname, '..', f), path.join(at, f), { recursive: true });
+  fs.symlinkSync(fs.realpathSync(path.join(__dirname, '..', 'node_modules')), path.join(at, 'node_modules'));
+  write('.gitignore', 'node_modules\n');
+  write('src/extra.js', extra(2));
+  write('test/one.test.js', one(5));
+  write('test/two.test.js', "require('../src/extra').other();\nrequire('node:test')('two', () => {});\n");
+  write('test/four.test.js', "// SF_TESTER_ORG, and nothing of src/\nrequire('node:test')('four', () => {});\n");
+  write('test/three.test.js', "require('../src/extra');\nrequire('..');\nrequire('node:test')('three', { skip: !process.env.SF_TESTER_ORG }, () => {});\n");
+  const go = (...args) => { const r = spawnSync(process.execPath, [path.join(at, 'test/run.js'), ...args], { encoding: 'utf8', env: { ...env, SF_TESTER_ORG: '' } }); return { code: r.status, out: r.stdout + r.stderr }; };
+  const git = (...args) => assert.equal(spawnSync('git', ['-C', at, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { encoding: 'utf8' }).status, 0, args[0]);
+
+  for (const more of [['--list'], ['--since', 'main']]) assert.equal(go('--record', ...more).code, 2, more[0]); // here, so that a broken check runs three small tests
+  const red = go('--record');
+  assert.equal(red.code, 1);
+  assert.match(red.out, /test\/reach\.json is unchanged: 1 tests failed\n$/);
+  assert.equal(fs.existsSync(path.join(at, 'test/reach.json')), false);
+  write('test/one.test.js', one(4));
+  assert.equal(go('--record').code, 0);
+  const map = JSON.parse(fs.readFileSync(path.join(at, 'test/reach.json'), 'utf8'));
+  assert.deepEqual([map.tests, map.files['src/extra.js']], [['test/four.test.js', 'test/one.test.js', 'test/three.test.js', 'test/two.test.js'], { '': '1-3', other: '3', twice: '1' }]);
+
+  git('init', '-q', '-b', 'main');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'x');
+  assert.match(go().out, /^since main \(merge base \w{7}\), 0 files changed: 0 of 4 test files\n/);
+  write('src/extra.js', extra('2 * 1'));
+  const green = go();
+  assert.equal(green.code, 0, green.out);
+  assert.match(green.out, /1 files changed: 1 of 4 test files\n {2}test\/one\.test\.js\nnot chosen, [^\n]*: test\/three\.test\.js\nroutes, for node src\/cli\.js replay --org <org> --catalogue src\/combinations\.json --since main:\n/);
+  assert.match(green.out, /✔ one/);
+  assert.doesNotMatch(green.out, /✔ two/);
+  write('src/extra.js', extra(3));
+  assert.equal(go().code, 1, 'the test that the change breaks');
+  const list = go('--list');
+  assert.equal(list.code, 0);
+  assert.doesNotMatch(list.out, /✖ one/, 'it only prints them');
+  write('src/late.js', 'const late = () => 1;\nmodule.exports = { late };\n');
+  write('src/extra.js', extra("require('./late').late()"));
+  git('add', '-A');
+  git('commit', '-q', '-m', 'y');
+  write('src/late.js', 'const late = () => 2;\nmodule.exports = { late };\n');
+  assert.match(go('--list').out, /: 1 of 4 test files\n {2}test\/one\.test\.js\nnot chosen, [^\n]*: test\/three\.test\.js\n/, 'a source file newer than the map');
+  write('src/combinations.json', '{');
+  assert.equal(go('--list').code, 1, 'the routes could not be read');
 });
